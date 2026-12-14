@@ -1,0 +1,22 @@
+/* Preview only, layered over the classic report. */
+@media screen {
+  .topbar { flex-wrap: wrap; column-gap: 12px; }
+  .topbar .win { flex-wrap: wrap; gap: 2px 8px; white-space: normal; }
+  .topbar .win > :last-child { font-size: 13px; color: var(--muted); }
+  .topbar .db { flex: 1 1 90px; }
+  .topbar .sp { display: none; }
+  nav.toc a.vdim, nav.toc b.vdim { opacity: 1; color: var(--muted); }
+  nav.toc b { font-size: 11px; letter-spacing: .09em; }
+  .ashx .axlg { row-gap: 4px; }
+  .ashx .axch + .axch { margin-block-start: 16px; }
+  .ashx .axn2 {
+    margin-block-start: 12px;
+    padding-block-start: 10px;
+    border-block-start: 1px solid var(--hairline);
+    font-size: 13px;
+    line-height: 1.55;
+  }
+}
+@media screen and (981px <= width < 1242px) {
+  .topbar .win { flex-basis: calc(100% - 110px); }
+}
