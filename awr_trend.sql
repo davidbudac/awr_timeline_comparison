@@ -582,6 +582,7 @@ END;
 -- The design's fonts + stylesheet (quiet / dashboard); the no-op stub for
 -- classic, so a classic report is byte-identical to before the option.
 @@~design_head
+@@sql/lib/css_navigation.plsql
 
 BEGIN
     DBMS_OUTPUT.PUT_LINE('</head><body>');
@@ -617,6 +618,7 @@ END;
 -- sections can rely on globals defined here.
 @@sql/lib/js_wait_colors.plsql
 @@sql/lib/js_microstrip.plsql
+@@sql/lib/js_navigation.plsql
 
 -- Optional user-defined timeline markers (milestones).  js_markers.plsql
 -- inits window.AWR_MARKERS=[] and defines window.AWR_markLine(); the

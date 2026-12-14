@@ -556,14 +556,23 @@ and a table of its numbers. They explain; none of them adds a finding.
 
 ### The navigation rail & dark mode
 
-The **rail** on the left follows the view: Summary lists the verdict, one
-link per finding card and the library; Timeline lists its lanes; the rest
-of the links dim when their section is not in the current view, with a
-"+ N more in All sections" line. Each link carries a live status dot; the
-Findings link also counts the large / moderate finding cards, and each
-card's link shows its share of the DB-time rise; `J` / `K` jump between
-large findings (the cards in Summary); the row filter
-(`⌘K` / `Ctrl+K`, `Esc` to clear) narrows every table to matching rows.
+In **classic** and **quiet**, click a sidebar heading to expand or collapse
+its links. The number beside it counts the links in that group. As you
+scroll, the sidebar highlights the current section and keeps it in view.
+An ↗ marks a link that switches views. On phones, open the ☰ menu to see
+the sidebar controls.
+
+- **Find section** searches across groups, including collapsed ones. Press
+  `Enter` to open the first match or `Esc` to clear the search.
+- **Filter rows** (`⌘K` / `Ctrl+K`, `Esc` to clear) narrows the rows in
+  report tables independently of the section search.
+- **Back to …** returns to the previous view and reading position after
+  following an internal link or using **↑ Top**. This history lasts until
+  the page is reloaded.
+
+The Findings link counts large and moderate finding cards. Each card's
+link shows its share of the DB-time rise. Use `J` / `K` to jump between
+large findings.
 
 The sun/moon button in the top bar toggles **dark mode**. The first load
 follows your OS `prefers-color-scheme`; after that your choice is

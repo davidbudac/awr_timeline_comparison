@@ -673,7 +673,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('  else if(sec.querySelector("tbody tr:not(.skip) td, .ash-sql-card:not(.insufficient)")) dot.className+=" ok";');
     DBMS_OUTPUT.PUT_LINE('  a.insertBefore(dot,a.firstChild);');
     DBMS_OUTPUT.PUT_LINE('});');
-    DBMS_OUTPUT.PUT_LINE('var pending=false;');
+    DBMS_OUTPUT.PUT_LINE('var pending=false, previous=null;');
     DBMS_OUTPUT.PUT_LINE('function spy(){');
     DBMS_OUTPUT.PUT_LINE('  pending=false;');
     DBMS_OUTPUT.PUT_LINE('  var y=window.scrollY+window.innerHeight*0.25;');
@@ -686,11 +686,13 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('  });');
     DBMS_OUTPUT.PUT_LINE('  if(!best) best=firstVis;');
     DBMS_OUTPUT.PUT_LINE('  pairs.forEach(function(p){ p[0].classList.toggle("on",p===best); });');
+    DBMS_OUTPUT.PUT_LINE('  if(best!==previous){ previous=best; nav.dispatchEvent(new Event("awr:section")); }');
     -- B8: mirror the active section name into the narrow-screen top bar.
     DBMS_OUTPUT.PUT_LINE('  var cur=nav.querySelector(".rail-cur");');
     DBMS_OUTPUT.PUT_LINE('  if(cur) cur.textContent=best?(best[0].getAttribute("data-label")||""):"";');
     DBMS_OUTPUT.PUT_LINE('}');
     DBMS_OUTPUT.PUT_LINE('function onScroll(){ if(!pending){ pending=true; setTimeout(spy,80); } }');
+    DBMS_OUTPUT.PUT_LINE('document.addEventListener("awr:view",onScroll);');
     DBMS_OUTPUT.PUT_LINE('window.addEventListener("scroll",onScroll,{passive:true});');
     DBMS_OUTPUT.PUT_LINE('window.addEventListener("resize",onScroll);');
     -- Fallback for embedded webviews that suppress scroll events
@@ -1269,6 +1271,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('  if(m){ ev.preventDefault(); setView(m[1],true); window.scrollTo(0,0); return; }');
     DBMS_OUTPUT.PUT_LINE('  var id=h.split("!")[0], el=id?doc.getElementById(id):null; if(!el) return;');
     DBMS_OUTPUT.PUT_LINE('  ev.preventDefault();');
+    DBMS_OUTPUT.PUT_LINE('  if(rememberJump) rememberJump();');
     DBMS_OUTPUT.PUT_LINE('  goTo(el,a.classList.contains("ent")||a.classList.contains("xlink")||el.tagName==="TR",true);');
     DBMS_OUTPUT.PUT_LINE('  try{ history.replaceState(null,"","#"+id); }catch(e){}');
     DBMS_OUTPUT.PUT_LINE('  if(nav) nav.classList.remove("menu-open");');
@@ -1348,6 +1351,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('doc.addEventListener("click",function(ev){ if(closest(ev.target,".tabs [data-t]")) pushState(); });');
     DBMS_OUTPUT.PUT_LINE('doc.addEventListener("awr:window",pushState);');
     DBMS_OUTPUT.PUT_LINE('setView(curView(),false);');
+    DBMS_OUTPUT.PUT_LINE('var rememberJump=nav && window.AWR_DESIGN!=="dashboard" && window.AWR_initRail(nav,viewOf);');
     DBMS_OUTPUT.PUT_LINE('applyState();');
     DBMS_OUTPUT.PUT_LINE('/* ---- P5: on phones the Top SQL detail tables open by default (the bump chart is unreadable there) ---- */');
     DBMS_OUTPUT.PUT_LINE('if(doc.documentElement.clientWidth<=700){ doc.querySelectorAll("#topsql .tabpanel details").forEach(function(d){ d.open=true; }); }');

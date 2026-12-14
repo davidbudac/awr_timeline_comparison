@@ -129,6 +129,7 @@ sql/
     ├── js_timeline.plsql     -- GENERATED (src/js_timeline.js): window.AWR_TL, lanes, the two
     │                         --   Activity charts (one chart factory, linked zoom / crosshair / pin)
     ├── js_microstrip.plsql   -- GENERATED (src/js_microstrip.js): data-spark → 13-bar micro strips
+    ├── js_navigation.plsql / css_navigation.plsql -- GENERATED from src/ for the single-report rail and chrome
     ├── src/*.js              -- readable sources of the generated scripts (tools/js2plsql.sh)
     ├── src/css_design.css    -- readable source of css_design.plsql (the quiet / dashboard stylesheet)
     ├── no_design.sql         -- empty stub: design_head / design_tail for design=classic
@@ -347,6 +348,14 @@ lint check 18 bans the old hooks). Spec: `design/report_mock_d_hybrid.html`
   background and font weight only — no `border-left` / inset
   `box-shadow` (it drew a crescent on the rounded pill; lint check 32,
   verify_report's `railMarker`).
+  Classic and quiet call `AWR_initRail(nav, viewOf)` after the first
+  `setView`. Keep group headings and links as direct children of
+  `.rail-list`. Search and group folds use `.rail-hide` so they never
+  override a section's own `hidden` flag. The scrollspy emits
+  `awr:section` on the rail when the active link changes. The delegated
+  link handler records the view, hash and reading position before a jump.
+  Dashboard keeps its own palette. The navigation stylesheet loads after
+  the design stylesheet in the single-report driver only.
 - **Top bar** `div.topbar#topbar` (sticky, 00, before `<main>`): DB · host ·
   version · DBID, the Current window chip + "vs N prior windows, every …",
   the view switch and `#theme-toggle`. `measure()` sets `--navh` (html +

@@ -106,6 +106,7 @@ def prologue(w, echarts_src: str, design: str = "classic") -> str:
         # sql/lib/design_head.sql: the fonts, then the design stylesheet
         out.append(chrome.lib_script("css_fonts.plsql"))
         out.append(chrome.lib_script("css_design.plsql"))
+    out.append(chrome.lib_script("css_navigation.plsql"))
     out.append("</head><body>")
     out.append('<script src="' + echarts_src
                + '" onerror="document.body.classList.add(\'no-charts\')"></script>')
@@ -118,6 +119,7 @@ def prologue(w, echarts_src: str, design: str = "classic") -> str:
     out.append("<script>window.AWR_DATA = window.AWR_DATA || {};</script>")
     out.append(chrome.lib_script("js_wait_colors.plsql"))
     out.append(chrome.lib_script("js_microstrip.plsql"))
+    out.append(chrome.lib_script("js_navigation.plsql"))
     out.append(chrome.lib_script("js_markers.plsql"))
     # sql/lib/markers_inline.sql: one push per milestone
     for t, label in w.markers:

@@ -466,6 +466,41 @@ const LABEL_BAND = () => {
     });
     toggles.rail = rail;
     if (/^FAIL/.test(rail)) fail('rail dimmed link: ' + rail);
+    if (DESIGN !== 'dashboard') {
+      const nav = await page.evaluate(async () => {
+        const wait = () => new Promise(resolve => setTimeout(resolve, 350));
+        const list = document.querySelector('.rail-list');
+        const search = list.querySelector('.rail-jump input');
+        if (!search) return 'missing section search';
+        window.AWR_setView('summary', false);
+        window.scrollTo(0, 100);
+        await wait();
+        const y = window.scrollY, hash = location.hash;
+        const group = list.querySelector('b button');
+        const link = list.querySelector('a[href="#activity"]');
+        if (group.getAttribute('aria-expanded') === 'true') group.click();
+        if (link.getClientRects().length) return 'group failed to collapse';
+        group.click();
+        if (!link.getClientRects().length) return 'group failed to expand';
+        const rowFilter = document.getElementById('row-filter');
+        const previous = rowFilter.value;
+        search.value = 'Headline and load';
+        search.dispatchEvent(new Event('input'));
+        const lane = list.querySelector('a[href="#lane-metrics"]');
+        if (!lane.getClientRects().length || link.getClientRects().length ||
+            rowFilter.value !== previous) return 'section search';
+        search.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter'}));
+        await wait();
+        const back = list.querySelector('.rail-back');
+        if (document.body.dataset.view !== 'timeline' || back.hidden || search.value) return 'jump';
+        back.click();
+        await wait();
+        if (document.body.dataset.view !== 'summary' || Math.abs(window.scrollY - y) > 2 ||
+            location.hash !== hash) return 'back did not restore view, hash and position';
+        return 'ok';
+      });
+      if (nav !== 'ok') fail('rail navigation: ' + nav);
+    }
     await page.evaluate(() => window.AWR_setView && window.AWR_setView('all', false));
     await page.waitForTimeout(300);
     const tab = await page.$('.tabs:not(.dtabs) [data-t]:nth-child(2)');
