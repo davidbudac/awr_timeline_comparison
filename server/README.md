@@ -5,8 +5,7 @@ on a schedule and on demand, serves the generated HTML, and keeps a run
 history with live log tails. Pure Python 3.9+ stdlib -- nothing to `pip
 install`, no build step. It is **orchestration only**: it never edits or
 reimplements any of the SQL/bash generator code at the repo root (see
-CLAUDE.md's "Fleet report" section for the cardinal rule this tree
-respects).
+CONTRIBUTING.md, "Ground rules").
 
 ## Quick start
 

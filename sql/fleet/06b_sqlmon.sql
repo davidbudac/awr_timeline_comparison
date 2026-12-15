@@ -6,7 +6,7 @@
 -- executions captured in the Current window vs. the full compared span,
 -- errors in Current, plan changes and DOP downgrades. Fleet-owned copy of
 -- the "new" / floor logic in sql/18_sqlmon.sql (single-DB file, never
--- edited to add a fleet feature -- see CLAUDE.md's cardinal rule).
+-- edited to add a fleet feature -- see CONTRIBUTING.md's cardinal rule).
 --
 -- Always on: unlike sql/fleet/06_day_profile.sql (gated by profile_days),
 -- this band has no opt-in var -- it's a plain aggregate scan of

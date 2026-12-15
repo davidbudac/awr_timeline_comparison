@@ -9,7 +9,7 @@
 -- verdict sentence at the top of the Summary view. The recompute
 -- mirrors the LOAD / METRIC / WAIT shape from sql/07_summary.sql:
 -- per the "Findings are recomputed, not shared" convention in
--- CLAUDE.md, every consumer of findings owns its own recompute.
+-- CONTRIBUTING.md, every consumer of findings owns its own recompute.
 -- The verdict needs to be visible before section 07 runs, so we
 -- duplicate the relevant query here (narrower projection -- just
 -- z_score, pct_delta and n_prior per metric).
@@ -737,7 +737,7 @@ BEGIN
     --       scroll, flash) and the same for a #hash on load
     --   B8  the narrow-screen hamburger dropdown
     -- No literal tilde anywhere below: this file runs under
-    -- SET DEFINE tilde (see the CLAUDE.md tilde gotcha).
+    -- SET DEFINE tilde (see the CONTRIBUTING.md tilde gotcha).
     -- =========================================================
     DBMS_OUTPUT.PUT_LINE('<script>');
     DBMS_OUTPUT.PUT_LINE('document.addEventListener("DOMContentLoaded",function(){');

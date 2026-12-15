@@ -1529,7 +1529,7 @@ const LABEL_BAND = () => {
       out.durOk = [...document.querySelectorAll('article.fc[id^="f-plan-"] .big .v')]
         .every(v => /^-?\d+(\.\d)? (ms|s|m|h|d)( \d+ (s|m|h))?$/.test(v.textContent.trim()));
       out.aasOk = [...document.querySelectorAll('[id^="tl-we-"]')].every(r => r.getAttribute('data-unit') === 'AAS');
-      // dbmint follow-up: an event row never reads above its own wait-class
+      // Test-DB follow-up: an event row never reads above its own wait-class
       // row in any window -- both are AAS over that window's real snapshot
       // span, and the class sums its events (same view, same wait list)
       {

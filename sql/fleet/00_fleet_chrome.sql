@@ -42,7 +42,7 @@ END;
 -- findings + Top-SQL detail tables, drill-down).  Every color is a CSS var
 -- already declared by sql/_style.sql's :root / body.dark token set above, so
 -- this block needs no dark-mode overrides of its own -- adapted from
--- design/fleet_mock_b_ops_console.html (which reuses the same token names).
+-- the fleet "ops console" design mock (which reuses the same token names).
 SET DEFINE OFF
 BEGIN
     DBMS_OUTPUT.PUT_LINE('<style>');

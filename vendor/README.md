@@ -28,7 +28,7 @@ ECHARTS=vendor/echarts.min.js ./run_awr_trend.sh user/pw@svc
 ```
 
 Leaving `echarts` empty keeps the default public CDN (smaller report, needs
-network). See the `echarts` section in `CHEATSHEET.md` / `CLAUDE.md` for the
+network). See the `echarts` section in `CHEATSHEET.md` / `README.md` for the
 full behaviour matrix.
 
 ### Updating the pinned version

@@ -87,7 +87,7 @@ DECLARE
     -- seconds waited / its REAL snapshot span (valid_windows dur_sec, MAX
     -- over the instances), the divisor of 07's wait-class rows, so an
     -- event row never reads above its own class row when a span is longer
-    -- than win_hours (dbmint: 3846 s, the event read 8.60 AAS against its
+    -- than win_hours (test DB: 3846 s, the event read 8.60 AAS against its
     -- class card's 8.06).  v_span: week_offset -> span (s), valid windows
     -- only; v_aas: one row's prior AAS values.
     TYPE t_num_tab IS TABLE OF NUMBER INDEX BY PLS_INTEGER;

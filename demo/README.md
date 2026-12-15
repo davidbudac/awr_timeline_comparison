@@ -101,5 +101,5 @@ more than 14 events); checks no rail link state draws a left bar; walks
 the Timeline (lanes, `data-tl` jumps, label links, ruler pin); checks plan cards, the evidence library rows and their toggle,
 the rail sub-links, that All sections shows every section in full, and the
 micro strips; and writes a screenshot per view x theme. It runs against
-any report (dbmint's too) in ~3 minutes; run one instance at a time
+any report (a real database's too) in ~3 minutes; run one instance at a time
 (parallel runs hang Chrome).

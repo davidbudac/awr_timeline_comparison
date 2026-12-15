@@ -743,7 +743,7 @@ BEGIN
             -- would repeat every window label once per container in the LISTAGG
             -- below AND, worse, invent phantom changes when the arbitrary
             -- per-window pick alternates between the root value and a PDB's.
-            -- (Verified on dbmint: sga_target reads 1610612736 in the root and
+            -- (Verified on the test DB: sga_target reads 1610612736 in the root and
             -- 0 in both PDBs at EVERY compared snapshot, so it never changed.)
             -- A non-CDB has a single con_id, so this is a no-op there.
             SELECT w.week_offset, p.parameter_name,
@@ -1081,7 +1081,7 @@ BEGIN
             -- Both columns as independent scalar subqueries, not an outer
             -- COUNT(*) alongside one: Oracle raises ORA-00937 on
             -- `SELECT COUNT(*), (SELECT <agg> FROM ...) FROM t` even when the
-            -- subquery is uncorrelated -- verified live on dbmint.
+            -- subquery is uncorrelated -- verified live on the test DB.
             SELECT
                 (SELECT COUNT(*) FROM per_sql WHERE n_cur > 0 AND n_prior = 0) AS new_n,
                 (SELECT LISTAGG(sql_id, ', ') WITHIN GROUP (ORDER BY sql_id) FROM (

@@ -2,7 +2,7 @@
 #
 # sql/fleet/src/fleet_js2plsql.sh -- fleet-owned twin of tools/js2plsql.sh
 # for the fleet's generated client files (the fleet may not edit the
-# single-DB tool, see CLAUDE.md "Fleet report"):
+# single-DB tool, see CONTRIBUTING.md "Fleet report"):
 #
 #   sql/fleet/src/js_fleet_coanom.js   -> sql/fleet/js_fleet_coanom.plsql
 #   sql/fleet/src/css_fleet_coanom.css -> sql/fleet/css_fleet_coanom.plsql

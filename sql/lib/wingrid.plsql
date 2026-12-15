@@ -59,7 +59,7 @@
         v_i := v_i + LENGTH(v_key);
         v_j := INSTR(v_s, ';', v_i);
         IF v_j <= v_i THEN RETURN NULL; END IF;
-        -- the driver pins NLS_NUMERIC_CHARACTERS to '.,' (see CLAUDE.md), and
+        -- the driver pins NLS_NUMERIC_CHARACTERS to '.,' (see CONTRIBUTING.md), and
         -- wg_tok writes a dot decimal, so the plain TO_NUMBER round-trips
         RETURN TO_NUMBER(SUBSTR(v_s, v_i, v_j - v_i));
     END wg_val;

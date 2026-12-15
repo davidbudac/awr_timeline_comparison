@@ -22,7 +22,7 @@
 -- complete by construction.
 --
 -- Usage: invoked by run_awr_fleet.sh's run_one_db() as a two-command
--- heredoc (never two @files on one line -- see the CLAUDE.md heredoc trap):
+-- heredoc (never two @files on one line -- see the CONTRIBUTING.md heredoc trap):
 --
 --   sqlplus -s "$connect" <<SQL
 --   @sql/defaults.sql
@@ -72,7 +72,7 @@
 --                                                  demotes the DB to an
 --                                                  error card).
 --
--- Dropped vs awr_trend.sql (deliberately, per CLAUDE.md "never touch
+-- Dropped vs awr_trend.sql (deliberately, per CONTRIBUTING.md "never touch
 -- single-DB files for fleet features"):
 --   markers      -- no dated ECharts axis exists in the fleet report to
 --                    attach a markLine to.

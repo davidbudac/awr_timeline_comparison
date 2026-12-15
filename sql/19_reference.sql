@@ -15,7 +15,7 @@
 -- Emitted after section 12 and before 17 (17 must stay last).  No cursor,
 -- no DML: only DEFINEs already resolved by the driver.  Twin:
 -- demo/awrdemo/sections/s19_reference.py (lifts the literal PUT_LINEs).
--- Generated once from design/report_mock_d_hybrid.html; edit here.
+-- Generated once from the v1.6.0 design mock; edit here.
 --
 
 SET DEFINE '~'

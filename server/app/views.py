@@ -1,10 +1,9 @@
 """Server-rendered HTML via string.Template. No template engine dependency
 (stdlib only) -- every dynamic value goes through html.escape before it
 touches a template, mirroring the SQL side's DBMS_XMLGEN.CONVERT convention
-(CLAUDE.md "HTML emission").
+(CONTRIBUTING.md, "SQL*Plus traps").
 
-Deliberately plain for this pass (CLAUDE.md build-order step 8: "just make
-the pages clean and functional... a dedicated polish pass happens later").
+Deliberately plain: clean and functional pages, no styling framework.
 One inline <style> block loosely echoes the fleet report's dark palette
 (sql/_style.sql's --panel/--crit/--warn/--ok tokens) without trying to be a
 byte-for-byte copy.
