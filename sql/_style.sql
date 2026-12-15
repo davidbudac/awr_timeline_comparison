@@ -12,8 +12,7 @@
 -- so the restyle is purely a CSS swap (no data-section changes).
 --
 -- Design tokens, section-level layout, table conventions, severity
--- semantics are documented in design.md at the project root -- read
--- that before iterating.
+-- semantics follow the v1.6.0 design ("Mock D").
 --
 
 SET DEFINE OFF
@@ -62,7 +61,7 @@ BEGIN
         || ' --wc-cpu:#3FB344;'
         -- v1.6.0 (Mock D) tokens: the mock's names, aliased onto the
         -- workbench palette where one exists, so the band glyph / guide CSS
-        -- below is lifted from design/report_mocks_src/hybrid/style.css as is.
+        -- below is lifted from the v1.6.0 design mock's stylesheet as is.
         || ' --ink-4:#a3acb9;'
         || ' --zone1:#bec7d2; --zone2:#dce1e7; --tick:#aab3bf; --mean:#4f5b6c; --bar:#c5ccd6;'
         || ' --acc:#5a43df; --acc-ink:#4633c4; --acc-band:rgba(90,67,223,.07); --acc-soft:rgba(90,67,223,.11);'
@@ -1085,11 +1084,11 @@ BEGIN
         || ' nav.toc .rail-brand > span { display:none; } }');
 
     -- =========================================================
-    -- v1.6.0 redesign ("Mock D", design/report_mock_d_hybrid.html):
+    -- v1.6.0 redesign ("Mock D"):
     -- the top bar with the view switch, the baseline band glyph, the
     -- one Delta rule, entity links + the jump flash, the "Reading the
     -- charts" guide and the "About this report" fold.  Lifted from
-    -- design/report_mocks_src/hybrid/style.css; the guide's example SVGs
+    -- the v1.6.0 design mock's stylesheet; the guide's example SVGs
     -- (sql/19_reference.sql) must stay in lockstep with these rules.
     -- =========================================================
     -- Top bar (v1.6.0): identity, the Current window, the view switch, theme
@@ -1248,7 +1247,7 @@ BEGIN
     -- window component .wg (sql/lib/wingrid.plsql + js_wingrid.plsql; the
     -- hero strip 08, the card charts 07, the config card 12 and the
     -- Timeline grid of phase 3), finding cards and the checked-and-normal
-    -- grid (07).  Lifted from design/report_mocks_src/hybrid/style.css;
+    -- grid (07).  Lifted from the v1.6.0 design mock's stylesheet;
     -- generic class names are scoped under .wg / .fc / .hero because the
     -- fleet report includes this file too.
     -- =========================================================
@@ -1316,7 +1315,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('.wg .l .nm{font-size:13px;font-weight:500;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px}');
     -- .nm is a flex box, so its own text-overflow never reaches the name
     -- link inside it: the link itself must shrink and ellipsise (a long
-    -- segment name was clipped mid-letter on dbmint)
+    -- segment name was clipped mid-letter on the test DB)
     DBMS_OUTPUT.PUT_LINE('.wg .l .nm > a{min-width:0;overflow:hidden;text-overflow:ellipsis}');
     DBMS_OUTPUT.PUT_LINE('.wg .l .sub{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.4}');
     DBMS_OUTPUT.PUT_LINE('.wg .r > .g{border-left:1px solid var(--hairline);padding:4px 12px;display:flex;flex-direction:column;justify-content:center;gap:2px;min-width:0;white-space:nowrap;overflow:hidden;background:var(--panel);--row-bg:var(--panel)}');
@@ -1571,7 +1570,7 @@ BEGIN
     -- (#tl: sticky ruler, lanes of .wg rows, pin / hover / flash), the
     -- stacked activity columns (.r.ash, also the DB time card) and the
     -- shared tooltip (#tip).  Client half: sql/lib/js_timeline.plsql.
-    -- Lifted from design/report_mocks_src/hybrid/style.css; scoped to
+    -- Lifted from the v1.6.0 design mock's stylesheet; scoped to
     -- single-DB ids / classes (the fleet report includes this file).
     -- No sibling combinator "tilde" here: SET DEFINE makes it a
     -- substitution character (the gin negative margin hides the first

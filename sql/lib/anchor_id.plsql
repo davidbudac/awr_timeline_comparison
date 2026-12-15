@@ -9,7 +9,7 @@
 --   anchor_id('we', 'db file sequential read')   -> 'we-db-file-sequential-read'
 --   anchor_id('sg', 'ORDERS_APP.ORDER_LINES')    -> 'sg-orders-app-order-lines'
 --
--- Kinds (v1.6.0, design/HANDOFF_report_redesign.md "entity links"):
+-- Kinds (v1.6.0, "entity links"):
 --   07  fr-<d>-<name>   findings row; <d> = l / m / w (LOAD / METRIC /
 --                       WAIT domain) -- use finding_anchor(domain, name)
 --   04  we-<event>      foreground event, time-waited table

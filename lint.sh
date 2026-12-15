@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# lint.sh -- static checks for the SQL*Plus footguns documented in CLAUDE.md.
+# lint.sh -- static checks for the SQL*Plus footguns documented in CONTRIBUTING.md.
 #
 # Every check here encodes a "Things NOT to do" rule or a gotcha that has
 # actually bitten a session: bad @@ include paths, stray tilde substitutions
@@ -43,7 +43,7 @@ while IFS= read -r hit; do
     case "$inc" in
         @@sql/*|@@~template_dir/*|@@~marker_include*|@@~sqlmon_include*|@@~design_head*|@@~design_tail*) : ;;
         *) finding include-path "$file:$lineno" \
-             "include '$inc' does not resolve from the project root; use @@sql/lib/<file> or @@~template_dir/<file> (see CLAUDE.md)";;
+             "include '$inc' does not resolve from the project root; use @@sql/lib/<file> or @@~template_dir/<file> (see CONTRIBUTING.md)";;
     esac
 done < <(sql_files | xargs grep -nE '^[[:space:]]*@@' /dev/null 2>/dev/null)
 
@@ -157,7 +157,7 @@ done < <(sql_files | xargs grep -n -A4 'LISTAGG *(' /dev/null 2>/dev/null \
 #     flags fail -- often silently when stderr is discarded.  Bit us twice
 #     (2026-07-22): grep -oE broke FLEET-COUNTS scoring, then
 #     find -maxdepth/-print0 broke the detail-report harvest ("found 0"
-#     with the report sitting right there).  dbmint has GNU coreutils and
+#     with the report sitting right there).  the test DB host has GNU coreutils and
 #     will NEVER surface this class.  Flag: grep -o, sed -E/-r,
 #     find -maxdepth/-mindepth/-print0, date -d outside the guarded probe
 #     idiom (a line that self-tests `date -d "2000-01-01 ..."` first is
@@ -178,7 +178,7 @@ done < <(grep -nE 'grep +(-[A-Za-z]+ +)*-[A-Za-z]*o|sed +(-[a-z]+ +)*-[Er]\b|fin
 # 11. Fleet detail-report links must stay bare relative names inside the
 #     per-run folder (detail_<alias>.html), never the old flat
 #     awr_fleet_detail_<alias>_run<id>.html naming or a reports/-prefixed
-#     href -- either would break the folder's relocatability (CLAUDE.md
+#     href -- either would break the folder's relocatability (CONTRIBUTING.md
 #     "Fleet report" per-run-folder layout).
 # ----------------------------------------------------------------------
 while IFS= read -r hit; do
@@ -230,7 +230,7 @@ done
 #     procedure").  Every sql/lib/*.plsql include declares subprograms, so
 #     inside a top-level DECLARE ... BEGIN block nothing that looks like a
 #     declaration may follow the first such include or FUNCTION/PROCEDURE.
-#     Bit 00/02/03/07/17 live on dbmint (v1.5.0).
+#     Bit 00/02/03/07/17 live on the test DB (v1.5.0).
 # ----------------------------------------------------------------------
 for f in $(sql_files); do
     awk -v file="$f" '
@@ -252,7 +252,7 @@ done
 
 # ----------------------------------------------------------------------
 # 15. Oracle reserved words used as PL/SQL identifiers / SQL aliases.
-#     SHARE (LOCK TABLE ... IN SHARE MODE) bit the findings record on dbmint.
+#     SHARE (LOCK TABLE ... IN SHARE MODE) bit the findings record on the test DB.
 # ----------------------------------------------------------------------
 for f in $(sql_files); do
     grep -n -i -E '(^[[:space:]]+share[[:space:]]+(NUMBER|VARCHAR2|PLS_INTEGER)|[[:space:]]AS[[:space:]]+share[[:space:]]*(,|$)|\.share\)|,[[:space:]]*share[[:space:]]*(,|$))' "$f" \
@@ -309,7 +309,7 @@ done
 for f in awr_trend.sql sql/*.sql sql/lib/*.plsql; do
     grep -n -E 'data-normal|full-only|"awr-mode"|data-dev=|dev_attr\(' "$f" | grep -v -E '^[0-9]+:[[:space:]]*--' \
       | while IFS= read -r line; do
-        finding retired-view-hook "$f:${line%%:*}" "v1.5.0 view hook (data-normal / full-only / awr-mode / data-dev) -- use class=\"vw in-s|in-t|in-a\" (CLAUDE.md, views)"
+        finding retired-view-hook "$f:${line%%:*}" "v1.5.0 view hook (data-normal / full-only / awr-mode / data-dev) -- use class=\"vw in-s|in-t|in-a\" (CONTRIBUTING.md, views)"
     done
 done
 
@@ -402,7 +402,7 @@ rm -f "${TMPDIR:-/tmp}/lint_js2plsql.$$"
 # ----------------------------------------------------------------------
 # 25. No non-ASCII byte in anything the single-DB report emits.  SQL*Plus
 #     converts PUT_LINE text to the client character set, and on a client
-#     that is not UTF-8 (dbmint's) every multi-byte character arrives as
+#     that is not UTF-8 (the test DB's) every multi-byte character arrives as
 #     "?" -- phase 3/4 shipped literal dashes / triangles in js_timeline
 #     and the Timeline's skipped-window cells read "???".  Use an HTML
 #     entity (&ndash; &sigma;) in markup and a \uXXXX escape in JS.
@@ -524,7 +524,7 @@ done
 #     never TRUE and "IF x IS NOT NULL AND x <> '' THEN" never runs its
 #     branch.  That dead guard hid 06's plan-change badges, the prior-window
 #     rank chips of 04 / 05 / 06 / 14 / 15 and made every 14 / 15 row "new"
-#     (found on dbmint 2026-09-27).  "IS NOT NULL" is the whole test.
+#     (found on the test DB 2026-09-27).  "IS NOT NULL" is the whole test.
 #     ('''' -- an escaped quote -- is not an empty string and is skipped.)
 # ----------------------------------------------------------------------
 for f in $(sql_files); do

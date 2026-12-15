@@ -53,9 +53,8 @@
 -- section 07's `scored` CASE verbatim (z-score / %-delta / change bucket),
 -- via the shared sql/lib/score_cells.plsql function.
 --
--- Sampling caveats (also stated in the section's caption -- see
--- design/SQLMON_DESIGN.md "Sampling caveats"): only completed, "expensive
--- enough" or parallel executions are ever persisted by MMON's SQL Monitor
+-- Sampling caveats (also stated in the section's caption): only
+-- completed, "expensive enough" or parallel executions are ever persisted by MMON's SQL Monitor
 -- repository capture policy, so absence of a sql_id here does NOT mean it
 -- ran fast, and row counts are not execution-rate counts (never read `n` as
 -- a throughput number). An execution still running at target_end has no
@@ -1084,7 +1083,7 @@ BEGIN
         -- plan_hash with the most captured executions, ties to the lowest
         -- hash, NULL when every capture has plan_hash 0) is an analytic
         -- over the same row set, not a second XML-parsing self-join.  The
-        -- LEFT JOIN this replaced was pushed into a nested loop on dbmint
+        -- LEFT JOIN this replaced was pushed into a nested loop on the test DB
         -- (WRP$_REPORTS stats say 1 row), re-parsing every report's XML
         -- once per outer row -- 10+ minutes over a 4-week span.
         SELECT * FROM (

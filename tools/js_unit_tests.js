@@ -40,7 +40,7 @@ function sd(a) { const m = mean(a); return Math.sqrt(a.reduce((s, v) => s + (v -
               4850.898, 5072.253, 4809.715, 4868.913, 22240.52];
   test('demo physical reads: jump after 4.2, step at 4.1', () =>
     assert.strictEqual(tags(PR, ALL, MARKS), 'jump+[Release 4.2] step+@8[Release 4.1]'));
-  /* dbmint follow-up: a step on Current's side explains the spike, so no
+  /* Test-DB follow-up: a step on Current's side explains the spike, so no
      "Current only" (a jump names its marker and stays, above) */
   test('no markers: the step explains the spike', () => assert.strictEqual(tags(PR, ALL, []), 'step+@8'));
   test('test DB: two high windows before Current, step not spike', () =>

@@ -1,6 +1,6 @@
 """Python ports of run_awr_fleet.sh's mask_conn / parse_conf.
 
-Kept in behavioral lockstep with the bash originals (see CLAUDE.md /
+Kept in behavioral lockstep with the bash originals (see
 run_awr_fleet.sh:248 mask_conn, :392 parse_conf) so the server's validation
 and display never disagree with what the wrapper itself would do. This file
 is read-only tooling -- it never writes fleet.conf, only parses it.

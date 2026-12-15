@@ -58,7 +58,7 @@ DECLARE
 
     -- F5: a fleet-local twin of sql/lib/score_cells.plsql's cell renderer
     -- (a SHARED lib file -- off limits to a fleet-only visual change per
-    -- CLAUDE.md's cardinal no-touch rule).  The bucket comes in from the
+    -- CONTRIBUTING.md's cardinal no-touch rule).  The bucket comes in from the
     -- caller (policy_bucket); the z-score and %-delta cells render an
     -- up/down direction glyph + absolute value instead of a signed number;
     -- color still comes only from the badge's crit/warn/ok class below,

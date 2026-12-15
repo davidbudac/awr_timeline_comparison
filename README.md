@@ -874,6 +874,11 @@ SQL> @side/create_weekly_baselines.sql
 ├── side/
 │   ├── baselines_defaults.sql      -- canonical defaults for the baselines script
 │   └── create_weekly_baselines.sql -- optional, AWR baselines (writes)
+├── server/                          -- optional fleet scheduler web app (Python stdlib)
+├── vendor/                          -- pinned ECharts + Geist fonts (offline use) and their licenses
+├── tools/                           -- check.sh (CI), script generators, JS unit tests
+├── demo/                            -- synthetic demo report generator + browser smoke test (docs only)
+├── docs/                            -- project website (GitHub Pages), example reports
 └── reports/                         -- generated HTML files
 ```
 
@@ -898,3 +903,17 @@ SQL> @side/create_weekly_baselines.sql
   scratch schema to query. If you need persisted facts, pipe the
   generated HTML through a parser or spool the relevant
   `DBA_HIST_*` queries yourself.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the checks to run and the
+SQL\*Plus / AWR traps this code base works around. Security issues: see
+[SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE). Bundled third-party files keep their own licenses: Apache
+ECharts (Apache-2.0, `vendor/echarts-LICENSE.txt`) and the Geist fonts
+(SIL OFL 1.1, `vendor/fonts/`). Running the toolkit needs Oracle Database
+with the Diagnostic + Tuning Pack license, which this project does not
+provide.

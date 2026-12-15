@@ -26,7 +26,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('   over the classic one at equal specificity.  Pure ASCII, no tilde. */');
     DBMS_OUTPUT.PUT_LINE('/* ==== 1. tokens: zinc neutrals, one indigo accent (= Current), red /');
     DBMS_OUTPUT.PUT_LINE('   amber severity.  Same token names as in sql/_style.sql, so every component');
-    DBMS_OUTPUT.PUT_LINE('   follows; aliases stay on body (see the gotcha in CLAUDE.md). ==== */');
+    DBMS_OUTPUT.PUT_LINE('   follows; aliases stay on body (see the gotcha in CONTRIBUTING.md). ==== */');
     DBMS_OUTPUT.PUT_LINE(':root{');
     DBMS_OUTPUT.PUT_LINE('  --paper:oklch(1 0 0);--panel:oklch(1 0 0);--panel-2:oklch(0.985 0.001 286);');
     DBMS_OUTPUT.PUT_LINE('  --ink:oklch(0.21 0.006 285.9);--ink-soft:oklch(0.37 0.013 285.8);--muted:oklch(0.552 0.016 285.9);');

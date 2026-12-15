@@ -13,7 +13,7 @@
 -- read as a smaller host or a shrunken buffer cache.  Unknown windows are
 -- empty slots (never 0) and stay out of the prior mean.
 --
--- Sources and kinds (19c Reference; plans/046-host-memory-undo-temp.md):
+-- Sources and kinds (19c Reference):
 --   DBA_HIST_OSSTAT (stat_name / value per snapshot and instance):
 --     counters, hundredths of a second summed over CPUs: BUSY_TIME,
 --       IDLE_TIME, USER_TIME, SYS_TIME, NICE_TIME, IOWAIT_TIME,

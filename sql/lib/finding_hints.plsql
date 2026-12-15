@@ -36,7 +36,7 @@
 -- over the report's DBIDs, so a plan captured only under the pre-migration
 -- DBID or in one PDB of several is still found.  con_id 0 -> NULL; from a
 -- CDB root the 3-argument call finds only plans captured in the root and
--- returns no rows for a PDB's statement (dbmint 2026-11-20).
+-- returns no rows for a PDB's statement (test DB, 2026-11-20).
 -- A rule without a query has no WHEN line in hint_sql (it returns NULL).
 --
 -- To add a rule: one WHEN line in hint_text, optionally one in hint_sql,

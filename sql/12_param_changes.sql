@@ -184,7 +184,7 @@ BEGIN
             -- (dbid, snap_id, instance_number), so a bare join fans out: it
             -- would invent phantom changes when the arbitrary per-window pick
             -- alternates between the root value and a PDB's. (Verified on
-            -- dbmint: sga_target reads 1610612736 in the root and 0 in both
+            -- Test DB: sga_target reads 1610612736 in the root and 0 in both
             -- PDBs at EVERY compared snapshot, so it never changed.) Same
             -- tiebreak as section 17 rule R3 -- keep in lockstep. A non-CDB
             -- has a single con_id, so this is a no-op there.

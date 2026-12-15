@@ -1,7 +1,7 @@
 """Job queue + worker thread: the one place that shells out to
 run_awr_fleet.sh.
 
-Serialization model (see CLAUDE.md-adjacent plan doc): a single
+Serialization model: a single
 queue.Queue consumed by exactly one worker thread, so at most one wrapper
 subprocess ever runs at a time. A manual duplicate enqueue (fleet, or a
 detail regen for an alias already queued/running) is refused with a

@@ -6,7 +6,7 @@
 # alias in a fleet.conf file, in parallel, then stitches the per-DB HTML
 # fragments it spools into a single combined report — worst database first.
 # Companion to run_awr_trend.sh (the single-DB, full-detail tool); see
-# CLAUDE.md for the fragment/sentinel/FLEET-COUNTS contract this script and
+# CONTRIBUTING.md for the fragment/sentinel/FLEET-COUNTS contract this script and
 # sql/fleet/*.sql agree on.
 #
 # Usage:
@@ -239,7 +239,7 @@ fi
 # (still cleanly pipeable).  Silenced by FLEET_QUIET=1.  Durations are measured
 # with bash's builtin $SECONDS (seconds since shell start, inherited correctly
 # by the per-DB background subshells) rather than `date +%s` -- older AIX
-# `date` lacks %s, exactly the kind of GNU-ism CLAUDE.md warns about -- while
+# `date` lacks %s, exactly the kind of GNU-ism CONTRIBUTING.md warns about -- while
 # the HH:MM:SS stamp uses a plain, portable strftime `date`.
 say() {
     [[ "$FLEET_QUIET" == 1 ]] && return 0
@@ -375,7 +375,7 @@ _pos_clean_conn() {
 }
 
 # html_escape -- pipe filter, bash-side equivalent of the SQL side's
-# DBMS_XMLGEN.CONVERT(...) convention (CLAUDE.md "HTML emission"): every
+# DBMS_XMLGEN.CONVERT(...) convention (CONTRIBUTING.md "HTML emission"): every
 # string that came from outside this script (alias, masked connect, log
 # tail) must be escaped before landing in the assembled HTML.  & first, so
 # the entities inserted by the later substitutions are not themselves
@@ -406,7 +406,7 @@ mask_conn() {
 
 # ---------------------------------------------------------------------------
 # is_url <value> / inline_fleet_echarts <html> <libfile> -- fleet-owned copies
-# of run_awr_trend.sh's is_url / inline_echarts (CLAUDE.md forbids touching
+# of run_awr_trend.sh's is_url / inline_echarts (CONTRIBUTING.md forbids touching
 # that file for a fleet feature, so the mechanism is copied here verbatim
 # rather than sourced or shared).  Used only for the optional per-DB detailed
 # report's FLEET_DETAIL_ECHARTS var -- see that file's identically-named
@@ -491,7 +491,7 @@ resolve_detail_echarts_path() {
 
 # ---------------------------------------------------------------------------
 # resolve_fleet_archive_fmt <value> -- fleet-owned copy of
-# run_awr_trend.sh's resolve_archive_fmt (CLAUDE.md forbids touching that
+# run_awr_trend.sh's resolve_archive_fmt (CONTRIBUTING.md forbids touching that
 # file for a fleet feature, so this is copied rather than sourced -- see
 # that function for the full rationale).  Validates FLEET_ARCHIVE and prints
 # the resolved format tag on stdout: '' (disabled), 'zip', 'tgz', or 'tar'.
@@ -887,7 +887,7 @@ SQLEOF
 #   (b) parallel detail runs under FLEET_PAR>1 never race on a shared
 #       reports/ dir or a shared filename,
 #   (c) no absolute project paths ever ride into the sqlplus heredoc (a
-#       tilde/ampersand substitution hazard per CLAUDE.md's tilde gotcha).
+#       tilde/ampersand substitution hazard per CONTRIBUTING.md's tilde gotcha).
 # Two separate @ start commands (defaults, then the driver) mirror
 # run_awr_trend.sh's run_report -- see that function's comment for why both
 # on one line is a silent no-op.  On success, the single resulting *.html is
