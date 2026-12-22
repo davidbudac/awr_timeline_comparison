@@ -23,6 +23,13 @@ DEFINE win_hours  = 1
 DEFINE weeks_back = 4
 DEFINE top_n      = 10
 DEFINE inst_num   = 0
+-- dbids optional comma list of the AWR DBIDs to read.  Empty (the default)
+-- chooses from the data: every history that does not overlap another one,
+-- and one of those that do (a PDB with its own snapshots also sees the CDB
+-- root's).  The rule is in sql/lib/dbid_resolve.sql.  Set it to pin the
+-- report, e.g.  DEFINE dbids = '3730626044'.  Spaces are ignored.  A list
+-- with no DBID that owns snapshots aborts the run (ORA-01722).
+DEFINE dbids      = ''
 DEFINE step       = 1
 DEFINE step_unit  = 'w'
 DEFINE template   = 'comprehensive'

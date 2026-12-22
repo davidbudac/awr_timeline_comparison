@@ -124,18 +124,20 @@ ALTER SESSION SET NLS_NUMERIC_CHARACTERS = '.,';
 -- --------------------------------------------------------------------
 COLUMN run_id              NEW_VALUE run_id              NOPRINT
 COLUMN dbid                NEW_VALUE dbid                NOPRINT
--- dbid_list: comma set of every DBID owning snapshots visible in this
--- container -- see awr_trend.sql for the full non-CDB->PDB migration
--- rationale. Every DBA_HIST_* filter here uses dbid IN (dbid_list), never
--- dbid = dbid.
+-- dbid_list: comma set of the DBIDs this extract reads, chosen by
+-- sql/lib/dbid_resolve.sql exactly as in the single-DB report. Every
+-- DBA_HIST_* filter here uses dbid IN (dbid_list), never dbid = dbid.
+-- report_dbid_list is the same list for DBA_HIST_REPORTS (06b_sqlmon).
 COLUMN dbid_list           NEW_VALUE dbid_list           NOPRINT
+COLUMN dbid_skipped        NEW_VALUE dbid_skipped        NOPRINT
+COLUMN report_dbid_list    NEW_VALUE report_dbid_list    NOPRINT
 COLUMN db_name             NEW_VALUE db_name             NOPRINT
 COLUMN host_name           NEW_VALUE host_name           NOPRINT
 COLUMN db_version          NEW_VALUE db_version          NOPRINT
 COLUMN target_end_resolved NEW_VALUE target_end_resolved NOPRINT
 -- target_end_requested is the literal requested instant, BEFORE any
--- snap-to-last-snapshot adjustment (see the snp inline view below, a
--- deliberate lockstep copy of awr_trend.sql's). 07_close's drill panel
+-- snap-to-last-snapshot adjustment (see sql/lib/dbid_resolve.sql, shared
+-- with awr_trend.sql). 07_close's drill panel
 -- compares it against target_end_resolved to decide whether to print a
 -- "snapped to last snapshot" note.
 COLUMN target_end_requested NEW_VALUE target_end_requested NOPRINT
@@ -152,17 +154,19 @@ COLUMN frag_path           NEW_VALUE frag_path           NOPRINT
 
 SELECT
     t.run_id                                                       AS run_id,
-    dbo.dbid                                                       AS dbid,
-    dbl.dbid_list                                                  AS dbid_list,
+    dbr.dbid                                                       AS dbid,
+    dbr.dbid_list                                                  AS dbid_list,
+    dbr.dbid_skipped                                               AS dbid_skipped,
+    dbr.report_dbid_list                                           AS report_dbid_list,
     TRIM(d.name)
         || CASE WHEN TO_NUMBER(SYS_CONTEXT('USERENV','CON_ID')) NOT IN (0,1)
                 THEN ' / ' || SYS_CONTEXT('USERENV','CON_NAME')
                 ELSE '' END                                        AS db_name,
     i.host_name                                                    AS host_name,
     i.version                                                      AS db_version,
-    TO_CHAR(snp.eff_ts, 'YYYY-MM-DD HH24:MI:SS')                   AS target_end_resolved,
-    TRIM(TO_CHAR(snp.eff_ts, 'Day'))                                AS dow_name,
-    TO_CHAR(snp.req_ts, 'YYYY-MM-DD HH24:MI:SS')                   AS target_end_requested,
+    TO_CHAR(dbr.eff_ts, 'YYYY-MM-DD HH24:MI:SS')                   AS target_end_resolved,
+    TRIM(TO_CHAR(dbr.eff_ts, 'Day'))                                AS dow_name,
+    TO_CHAR(dbr.req_ts, 'YYYY-MM-DD HH24:MI:SS')                   AS target_end_requested,
     -- step / step_unit -> step_hours, identical formula to awr_trend.sql
     -- (an invalid step_unit forces ORA-01722 on purpose).
     -- NB: keep inline comments inside this top-level SELECT free of a
@@ -188,71 +192,10 @@ SELECT
 FROM v$database d
 CROSS JOIN v$instance i
 CROSS JOIN (
-    -- DBID resolution, verbatim from awr_trend.sql: data-driven (the DBID
-    -- owning the freshest visible snapshot), NOT v$database.dbid, so a PDB
-    -- with local AWR resolves correctly. Falls back to CON_DBID only when
-    -- AWR is completely empty.
-    SELECT NVL(
-             (SELECT dbid FROM (
-                  SELECT dbid
-                  FROM   dba_hist_snapshot
-                  GROUP BY dbid
-                  ORDER BY MAX(end_interval_time) DESC
-              ) WHERE ROWNUM = 1),
-             TO_NUMBER(SYS_CONTEXT('USERENV','CON_DBID'))
-           ) AS dbid
-    FROM dual
-) dbo
-CROSS JOIN (
-    -- Every DBID that owns snapshots visible in this container, verbatim
-    -- from awr_trend.sql -- see that file for the full migrated-PDB
-    -- rationale.
-    SELECT NVL(
-             (SELECT LISTAGG(dbid, ',') WITHIN GROUP (ORDER BY dbid)
-              FROM   (SELECT DISTINCT dbid FROM dba_hist_snapshot)),
-             TO_CHAR(SYS_CONTEXT('USERENV','CON_DBID'))
-           ) AS dbid_list
-    FROM dual
-) dbl
-CROSS JOIN (
-    -- Snap the requested target_end down to the DB's actual snapshot grid,
-    -- verbatim (deliberate lockstep copy) from awr_trend.sql's snp inline
-    -- view -- see that file for the full rationale. req_ts is the literal
-    -- requested instant (the original, unmodified CASE); eff_ts is what
-    -- every downstream section actually sees as target_end_resolved.
-    -- The request is kept only when a snapshot also exists in
-    -- [req_ts - 5 min, req_ts + 15 min], the window rule's end test
-    SELECT
-        rs.req_ts                                                  AS req_ts,
-        CASE
-            WHEN rs.last_snap_ts IS NULL THEN rs.req_ts
-            WHEN rs.req_ts - rs.last_snap_ts <= 15/1440
-                 AND rs.edge_snaps > 0 THEN rs.req_ts
-            ELSE TRUNC(rs.last_snap_ts, 'MI')
-        END                                                        AS eff_ts
-    FROM (
-        SELECT
-            req.req_ts                                             AS req_ts,
-            (SELECT MAX(CAST(end_interval_time AS DATE))
-             FROM   dba_hist_snapshot
-             WHERE  CAST(end_interval_time AS DATE) <= req.req_ts + 5/1440)
-                                                                    AS last_snap_ts,
-            (SELECT COUNT(*)
-             FROM   dba_hist_snapshot
-             WHERE  CAST(end_interval_time AS DATE) >= req.req_ts - 5/1440
-               AND  CAST(end_interval_time AS DATE) <= req.req_ts + 15/1440)
-                                                                    AS edge_snaps
-        FROM (
-            SELECT
-                CASE
-                    WHEN UPPER('~target_end') IN ('AUTO','NOW','')
-                        THEN TRUNC(SYSDATE, 'HH24')
-                    ELSE TO_DATE('~target_end', 'YYYY-MM-DD HH24:MI')
-                END AS req_ts
-            FROM dual
-        ) req
-    ) rs
-) snp
+    -- Which DBIDs to read, and target_end snapped to their snapshots.
+    -- One shared body, see that file for the rule.
+@@sql/lib/dbid_resolve.sql
+) dbr
 CROSS JOIN (
     SELECT TO_CHAR(SYSTIMESTAMP, 'YYYYMMDDHH24MISSFF3') AS run_id
     FROM dual

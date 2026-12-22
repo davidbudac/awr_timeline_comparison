@@ -472,6 +472,14 @@
           </div>
         </div>
 
+        <div class="field" data-k="dbids" id="f_dbids" style="margin-block-start:16px">
+          <label class="lbl" for="dbids">AWR DBID(s) <code>DBIDS</code><span class="chgtag"><button type="button" data-reset="dbids">reset</button></span></label>
+          <input type="text" id="dbids" value="" placeholder="automatic" inputmode="numeric" autocomplete="off" spellcheck="false">
+          <div class="ferr">Must be one DBID or a comma list of DBIDs (digits only).</div>
+          <div class="help">Leave empty to choose from the data. A PDB with its own snapshots also sees the CDB root's for the
+            same period: the report uses one of the two and a note under the verdict says which. Set this to pick it yourself.</div>
+        </div>
+
         <div class="field" data-k="profile_days" id="f_profile_days" style="margin-block-start:16px">
           <label class="lbl" for="profile_days">Day profile: which hour of the day changed? <code>profile_days</code><span class="chgtag"><button type="button" data-reset="profile_days">reset</button></span></label>
           <div class="row2">
@@ -596,7 +604,7 @@
             <summary>Argument map: which value goes where</summary>
             <div class="argmap" id="argmap"></div>
             <div class="out-foot">Positional arguments after the last one you changed are omitted; the wrapper fills in the defaults.
-              <code>MARKERS</code>, <code>ECHARTS</code>, <code>ARCHIVE</code>, <code>SQLMON</code> and <code>DESIGN</code> ride as environment variables.</div>
+              <code>MARKERS</code>, <code>ECHARTS</code>, <code>ARCHIVE</code>, <code>SQLMON</code>, <code>DESIGN</code> and <code>DBIDS</code> ride as environment variables.</div>
           </details>
         </div>
 
@@ -667,6 +675,7 @@ const DEFAULTS = {
   markers:'',      // inline "WHEN|LABEL;;..." (MARKERS env var / DEFINE markers)
   echarts:'',      // '' = public CDN; a path the wrapper inlines; or a mirror URL
   sqlmon:'Y',      // SQLMON env var / DEFINE sqlmon
+  dbids:'',        // DBIDS env var / DEFINE dbids ('' = chosen from the data)
   design:'classic',// DESIGN env var / DEFINE design (classic | quiet | dashboard)
   archive:''       // ARCHIVE env var, wrapper-only (no DEFINE)
 };
@@ -675,8 +684,8 @@ const ARG_ORDER = ['target_end','win_hours','weeks_back','top_n','inst_num',
 // The SQL*Plus path DEFINEs every positional plus the non-positional vars the
 // driver references unconditionally (an undefined one would stall the run at
 // a silent "Enter value for" prompt).
-const SQL_DEFINES = ARG_ORDER.concat(['markers','echarts','sqlmon','design']);
-const STRING_DEFINES = new Set(['target_end','step_unit','template','debug','marker_file','markers','echarts','sqlmon','design']);
+const SQL_DEFINES = ARG_ORDER.concat(['markers','echarts','sqlmon','design','dbids']);
+const STRING_DEFINES = new Set(['target_end','step_unit','template','debug','marker_file','markers','echarts','sqlmon','design','dbids']);
 const DESIGNS = {
   classic:{help:'The report as it has always looked: the left rail, the finding cards, the Summary / Timeline / All sections views.'},
   quiet:{help:'The same layout and views in a neutral skin: zinc greys, the Geist typeface (embedded, about 70 KB), one border weight, release flags without boxes, the verdict counts as one line, severity as a dot. Wait-class / wait-event colours unchanged.'},
@@ -716,7 +725,7 @@ const CONNECT_SAMPLES = [
 ];
 /* URL hash keys (the connect string is deliberately never put in the URL). */
 const HASH_KEYS = {te:'target_end', wh:'win_hours', wb:'weeks_back', tn:'top_n', in:'inst_num', st:'step', su:'step_unit',
-                   tpl:'template', dbg:'debug', pd:'profile_days', ec:'echarts', ar:'archive', sm:'sqlmon', ds:'design', mk:'markers'};
+                   tpl:'template', dbg:'debug', pd:'profile_days', ec:'echarts', ar:'archive', sm:'sqlmon', ds:'design', db:'dbids', mk:'markers'};
 
 const $ = id => document.getElementById(id);
 let applying = false;      // programmatic writes must not deselect cards / rewrite the hash mid-way
@@ -788,6 +797,7 @@ function readConfig(){
     markers: markersInline(),
     echarts: ecMode === 'custom' ? $('echarts_path').value.trim() : ecMode,
     sqlmon: $('sqlmon').checked ? 'Y' : 'N',
+    dbids: $('dbids').value.replace(/ /g, ''),
     design: $('design').value,
     archive: $('archive').value
   };
@@ -813,6 +823,7 @@ function validate(cfg){
   else if(wb < 3) info.push('With fewer than 3 prior windows there is not enough history for z-scores: the verdict reads "Too little history to score this window" and every row shows a plain change graded "insufficient history".');
   const tn = num(cfg.top_n);
   if(tn===null || tn<1 || !Number.isInteger(tn)) fail('top_n', 'Rows per ranking (<code>top_n</code>) must be a whole number of at least 1.');
+  if(cfg.dbids && !/^\d+(,\d+)*$/.test(cfg.dbids)) fail('dbids', 'AWR DBID(s) (<code>DBIDS</code>) must be one DBID or a comma list of DBIDs.');
   const inst = num(cfg.inst_num);
   if(inst===null || inst<0 || !Number.isInteger(inst)) fail('inst_num', 'Instance (<code>inst_num</code>) must be 0 (aggregate) or a positive whole number.');
   const st = num(cfg.step);
@@ -998,6 +1009,7 @@ function renderWill(cfg, v){
     {on:cfg.sqlmon==='Y', html:'<b>SQL Monitor</b>: plan changes, DOP downgrades, errors, new statements'+(cfg.sqlmon==='Y'?'':' (skipped)'), k:'sqlmon'},
     {on:pd>0, html:'<b>Day profile</b>'+(pd>0?': each hour of the last 24 h vs '+pd+' prior day'+(pd===1?'':'s'):' (off)'), k:'profile_days'},
     {on:true, html: cfg.inst_num==='0' ? 'All RAC instances aggregated' : '<b>Instance '+esc(cfg.inst_num)+' only</b>', k:'inst_num'},
+    {on:!!cfg.dbids, html: cfg.dbids ? 'AWR DBID <b>'+esc(cfg.dbids)+'</b>' : 'AWR history chosen from the data', k:'dbids'},
     {on:nmk>0, html: nmk ? '<b>'+nmk+' milestone'+(nmk>1?'s':'')+'</b> drawn on the dated charts' : 'No timeline markers', k:'markers'},
     {on:true, html: !cfg.echarts ? 'Large charts from the public CDN; tables and inline charts work offline' : /^https?:/i.test(cfg.echarts) ? 'Large charts from <b>your mirror</b>' : '<b>Fully offline</b>: charts library inlined by the wrapper', k:'echarts'},
     {on:cfg.design!=='classic', html: cfg.design==='quiet' ? '<b>Quiet design</b>: the same layout in a neutral skin' : cfg.design==='dashboard' ? '<b>Dashboard design</b>: KPI cards, an expandable findings table, Ctrl+K palette' : 'The classic look', k:'design'},
@@ -1033,6 +1045,7 @@ function summaryComment(cfg){
   const target = (cfg.mode==='auto') ? 'the prior full hour' : (cfg.target_end || 'a specific time');
   let s = wh+' window ending '+target+' vs '+cfg.weeks_back+' prior window'+(cfg.weeks_back==='1'?'':'s')+', '+fmtHours(stepH)+' apart; top '+cfg.top_n+', '+cfg.template;
   if(cfg.inst_num!=='0') s += ', instance '+cfg.inst_num;
+  if(cfg.dbids) s += ', DBID '+cfg.dbids;
   if(Number(cfg.profile_days)>0) s += ', day profile '+cfg.profile_days+'d';
   if(cfg.sqlmon==='N') s += ', no SQL Monitor';
   if(cfg.design!=='classic') s += ', '+cfg.design+' design';
@@ -1051,7 +1064,7 @@ function buildShell(cfg){
   const c = document.createElement('span'); c.className='c'; c.textContent = '# '+summaryComment(cfg);
   pre.appendChild(c); pre.appendChild(document.createTextNode('\n'));
   const env = [
-    ['markers','MARKERS'], ['echarts','ECHARTS'], ['archive','ARCHIVE']
+    ['markers','MARKERS'], ['echarts','ECHARTS'], ['archive','ARCHIVE'], ['dbids','DBIDS']
   ];
   env.forEach(([k, name]) => {
     if(cfg[k]){ tokenSpan(pre, name+'='+shellQuote(cfg[k]), k, true, name+' (environment variable)', 'env'); pre.appendChild(document.createTextNode(' ')); }
@@ -1084,7 +1097,7 @@ function renderArgMap(cfg, last){
     const om = i > last;
     row(i+2, k, (om ? cfg[k]+'  (omitted, default)' : cfg[k]) , om ? 'om' : (chg ? 'ch' : ''));
   });
-  [['markers','MARKERS'],['echarts','ECHARTS'],['archive','ARCHIVE'],['sqlmon','SQLMON'],['design','DESIGN']].forEach(([k,n]) => {
+  [['markers','MARKERS'],['echarts','ECHARTS'],['archive','ARCHIVE'],['sqlmon','SQLMON'],['design','DESIGN'],['dbids','DBIDS']].forEach(([k,n]) => {
     const set = k==='sqlmon' ? cfg.sqlmon==='N' : k==='design' ? cfg.design!=='classic' : !!cfg[k];
     row('env', k, set ? (k==='sqlmon' ? 'N' : cfg[k]) : (k==='sqlmon' ? 'Y  (default, not emitted)' : k==='design' ? 'classic  (default, not emitted)' : 'not set'), set ? 'ch' : 'om', n+' environment variable');
   });
@@ -1151,10 +1164,10 @@ function setMarkersFromInline(s){
 
 /* ------------------------------------------------------- diff chips */
 const FIELD_LABEL = {target_end:'window end', win_hours:'window', weeks_back:'prior windows', step:'cadence', step_unit:'cadence unit',
-  top_n:'top-N', inst_num:'instance', template:'template', debug:'console', profile_days:'day profile', sqlmon:'SQL Monitor',
+  top_n:'top-N', inst_num:'instance', dbids:'AWR DBID', template:'template', debug:'console', profile_days:'day profile', sqlmon:'SQL Monitor',
   echarts:'charts', archive:'archive', markers:'markers', design:'design'};
 function changedKeys(cfg){
-  const keys = ['target_end','win_hours','weeks_back','step','step_unit','template','top_n','inst_num','profile_days','sqlmon','design','echarts','archive','debug','markers'];
+  const keys = ['target_end','win_hours','weeks_back','step','step_unit','template','top_n','inst_num','dbids','profile_days','sqlmon','design','echarts','archive','debug','markers'];
   return keys.filter(k => String(cfg[k]) !== String(DEFAULTS[k]));
 }
 function renderDiffs(cfg){
@@ -1180,7 +1193,7 @@ function renderDiffs(cfg){
     chip.appendChild(a); chip.appendChild(x); box.appendChild(chip);
   });
   const all = document.createElement('button'); all.type='button'; all.className='resetall'; all.textContent='reset all';
-  all.addEventListener('click', () => { applyShape(SHAPES[0]); resetField('template'); resetField('top_n'); resetField('inst_num'); resetField('sqlmon'); resetField('design'); resetField('echarts'); resetField('archive'); resetField('debug'); resetField('markers'); });
+  all.addEventListener('click', () => { applyShape(SHAPES[0]); resetField('template'); resetField('top_n'); resetField('inst_num'); resetField('dbids'); resetField('sqlmon'); resetField('design'); resetField('echarts'); resetField('archive'); resetField('debug'); resetField('markers'); });
   box.appendChild(all);
 }
 function resetField(k){
@@ -1192,6 +1205,7 @@ function resetField(k){
     case 'template': $('template').value = DEFAULTS.template; syncTemplateCards(); break;
     case 'debug': $('debug').checked = true; break;
     case 'sqlmon': $('sqlmon').checked = true; break;
+    case 'dbids': $('dbids').value = ''; break;
     case 'echarts': selectEcharts(''); break;
     case 'archive': $('archive').value = ''; break;
     case 'design': $('design').value = DEFAULTS.design; break;
@@ -1218,7 +1232,7 @@ function renderReadouts(cfg, v){
   $('ro_markers').innerHTML = n ? '<b>'+n+' milestone'+(n>1?'s':'')+'</b>'+(rows>n?' ('+(rows-n)+' incomplete)':'') : (rows ? '<b>'+rows+' incomplete</b>' : 'none');
   // per-section state: changed / error
   const secOf = {connect:'s-connect', target_end:'s-windows', win_hours:'s-windows', weeks_back:'s-windows', step:'s-windows', step_unit:'s-windows',
-    template:'s-content', top_n:'s-content', inst_num:'s-content', profile_days:'s-content', sqlmon:'s-content',
+    template:'s-content', top_n:'s-content', inst_num:'s-content', dbids:'s-content', profile_days:'s-content', sqlmon:'s-content',
     echarts:'s-output', archive:'s-output', debug:'s-output', design:'s-output', markers:'s-markers'};
   const chg = {}, err = {};
   changedKeys(cfg).forEach(k => chg[secOf[k]] = true);
@@ -1272,6 +1286,7 @@ function readHash(){
   const tpl = p.get('tpl'); if(tpl && TEMPLATES[tpl]) $('template').value = tpl;
   if(p.get('dbg')==='N') $('debug').checked = false;
   if(p.get('sm')==='N') $('sqlmon').checked = false;
+  const db = p.get('db'); if(db) $('dbids').value = db;
   const ds = p.get('ds'); if(ds && DESIGNS[ds]) $('design').value = ds;
   const ar = p.get('ar'); if(ar && ['zip','tgz','tar','auto'].indexOf(ar)>=0) $('archive').value = ar;
   const ec = p.get('ec'); if(ec){ if(ec==='vendor/echarts.min.js') selectEcharts(ec); else { selectEcharts('custom'); $('echarts_path').value = ec; } }
@@ -1480,7 +1495,7 @@ function init(){
     onEdit();
   }));
   // every other control
-  ['target_dt','win_hours','weeks_back','step','step_unit','top_n','inst_num','template','debug','profile_days','sqlmon','design','archive']
+  ['target_dt','win_hours','weeks_back','step','step_unit','top_n','inst_num','dbids','template','debug','profile_days','sqlmon','design','archive']
     .forEach(id => { const el=$(id); el.addEventListener('input', onEdit); el.addEventListener('change', onEdit); });
   // steppers + per-field reset
   document.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => stepNum(b.getAttribute('data-step'), Number(b.getAttribute('data-d')))));

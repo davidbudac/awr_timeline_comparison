@@ -74,7 +74,7 @@ BEGIN
                        px_alloc  NUMBER       PATH 'px_servers_allocated'
                ) x
         WHERE  r.component_name = 'sqlmonitor'
-          AND  r.dbid IN (~dbid_list)
+          AND  r.dbid IN (~report_dbid_list)
           AND  r.report_summary IS NOT NULL
           AND  r.key1 IS NOT NULL
           AND  r.period_start_time >= CAST(v_span_start AS TIMESTAMP) - INTERVAL '1' DAY
@@ -140,7 +140,7 @@ BEGIN
                                elapsed_us NUMBER        PATH 'stats[@type="monitor"]/stat[@name="elapsed_time"]'
                        ) x
                 WHERE  r.component_name = 'sqlmonitor'
-                  AND  r.dbid IN (~dbid_list)
+                  AND  r.dbid IN (~report_dbid_list)
                   AND  r.report_summary IS NOT NULL
                   AND  r.key1 IS NOT NULL
                   AND  r.period_start_time >= CAST(v_span_start AS TIMESTAMP) - INTERVAL '1' DAY

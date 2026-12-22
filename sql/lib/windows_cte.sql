@@ -52,7 +52,7 @@
 -- Substitution variables consumed (resolved once by awr_trend.sql):
 --   dbid_list ~inst_num ~target_end_resolved
 --   ~win_hours ~weeks_back ~top_n ~step_hours
--- (dbid_list is the comma set of all visible DBIDs; snaps are resolved by
+-- (dbid_list is the comma set chosen by dbid_resolve.sql; snaps are resolved by
 --  time across it so a window straddling a DBID change is detected.  Each
 --  resolved snap/window carries its own dbid -- begin_snap/end_snap expose
 --  dbid + end_ts, and windows / valid_windows / windows_rollup expose a
@@ -77,7 +77,7 @@
                    CAST(r.target_end_ts AS DATE) - (~step_hours/24)*o.week_offset                   AS win_end_dt
             FROM run_params r CROSS JOIN offsets o
         ),
-        -- Candidate snaps are resolved BY TIME across every visible DBID
+        -- Candidate snaps are resolved BY TIME across every chosen DBID
         -- (dbid IN (dbid_list)), NOT pinned to a single dbid.  We carry the
         -- snapshot's own s.dbid forward so each window's begin/end snap -- and
         -- thus the window itself -- is tagged with the DBID that actually owns
