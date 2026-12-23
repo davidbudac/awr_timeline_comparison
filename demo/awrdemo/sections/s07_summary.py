@@ -422,7 +422,7 @@ def _card(w, out, g, pos, lead, ordered, evs, flagcls, dbt, cpu, imp, open_g,
     elif g == "DBTIME":
         links = ('<a href="#waits-fg">Foreground waits</a>'
                  + ('<a href="#day-profile">Day profile</a>' if w.profile_days > 0
-                    else '<a href="#ash-timeline">ASH timeline</a>'))
+                    else '<a href="#activity">Activity</a>'))
     elif g == "WRITE":
         links = '<a href="#file-io">File I/O</a><a href="#load">Load profile</a>'
     elif g in ("NET", "COMMIT") or g.startswith("WAIT:"):

@@ -15,7 +15,7 @@ import math
 from datetime import timedelta
 
 from awrdemo import chrome
-from awrdemo.sections.s10_db_time_summary import put_clob_chunked
+from awrdemo.sections.s09_ash_timeline import put_clob_chunked
 from awrdemo.helpers import (anchor_id, band_z, band_ztxt, delta_span, esc, fmt_num,
                              json_escape, lib_ls, ora_round, policy_bucket, range_txt,
                              to_char_fixed, to_char_trim, wg_date, wg_off, wg_title)

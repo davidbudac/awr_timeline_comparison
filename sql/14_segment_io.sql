@@ -8,7 +8,7 @@
 -- per top segment across windows, toggleable to a per-object-type
 -- rollup) plus a collapsed detail table carrying every number.
 --
--- Template-INDEPENDENT on purpose, like section 13 (utilization): the
+-- Template-INDEPENDENT on purpose: the
 -- segment I/O view should look the same no matter which triage template
 -- the caller picked, so there is no targets file under templates/.
 --

@@ -13,8 +13,7 @@
 -- parses them with a regular expression.
 -- Wording: hedged ("usually"), names nothing the report did not measure,
 -- plain ASCII (HTML entities only), no tilde.  A text may link to a
--- section that is ALWAYS emitted (ROW_LOCK -> #blocking, section 24);
--- never to a row that depends on top-N.
+-- section that is ALWAYS emitted, never to a row that depends on top-N.
 --
 -- Query templates: read-only SELECTs over DBA_HIST views the report already
 -- reads, bounded like the report.  Placeholders, filled by hint_fill():
@@ -25,14 +24,14 @@
 --            skipped an instance for the Current window (RAC, inst_num 0,
 --            e.g. a restart inside it): only the valid ones; else nothing
 --   #T0#  #T1#   the Current window's nominal start / end as TIMESTAMP
---            literals (NLS-safe): ASH is cut to [T0, T1) like section 24,
---            whose snapshot range (begin .. end + 1) stays the scan bound
+--            literals (NLS-safe): ASH is cut to [T0, T1); the snapshot
+--            range (begin .. end + 1) stays the scan bound
 --   #SQLID#  #PH1#  #PH2#   the plan card's sql_id and the two plan hashes
 --   #DBIDS#  the report's DBID list (every DBID owning visible snapshots)
 --   #NL#: a line break (never put a space right before it)
 -- PLAN resolves each plan's DBID and con_id together from ONE row of
 -- DBA_HIST_SQL_PLAN (the table DISPLAY_AWR reads): the copy with the latest
--- id-0 TIMESTAMP, then the lowest dbid / con_dbid (section 23's rule),
+-- id-0 TIMESTAMP, then the lowest dbid / con_dbid,
 -- over the report's DBIDs, so a plan captured only under the pre-migration
 -- DBID or in one PDB of several is still found.  con_id 0 -> NULL; from a
 -- CDB root the 3-argument call finds only plans captured in the root and
@@ -57,7 +56,7 @@
             WHEN 'NET_PAYLOAD' THEN 'More &quot;SQL*Net more data to client&quot; or more bytes sent to clients usually means larger result sets or a smaller fetch (array) size in a client. Compare bytes sent per user call with the prior windows.'
             WHEN 'HARD_PARSE' THEN 'More hard parses usually mean statements built with literals instead of bind variables, or cursors invalidated by DDL or statistics gathering.'
             WHEN 'DBTIME_CPU' THEN 'DB time grew mostly on CPU: more work per call (plans, rows) or more calls. The statements using the most CPU in the Current window are the place to start.'
-            WHEN 'ROW_LOCK' THEN 'Row lock waits (enq: TX - row lock contention) mean sessions waiting for rows that other sessions changed and have not committed yet: usually application locking or long transactions. The <a href="#blocking">Blocking</a> view shows who blocked whom in the Current window.'
+            WHEN 'ROW_LOCK' THEN 'Row lock waits (enq: TX - row lock contention) mean sessions waiting for rows that other sessions changed and have not committed yet: usually application locking or long transactions. The query below lists the sessions that blocked others in the Current window.'
             WHEN 'PLAN' THEN 'A new plan usually follows new optimizer statistics, a different bind value at hard parse, a new or changed index, or an optimizer parameter change. Comparing the two plans shows which step changed.'
         END;
     END hint_text;

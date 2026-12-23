@@ -3,7 +3,7 @@
 -- "Host and memory" (plan 046): was the HOST out of CPU or swapping, did
 -- memory change under the workload, any ORA-01555 / undo pressure, which
 -- statement used the temp space and the PGA.  Four blocks, each a table in
--- section 13's house style (Current, the band cells with a NULL bucket, a
+-- the same style (Current, the band cells with a NULL bucket, a
 -- plain delta, a micro strip, one column per prior window).  Explains
 -- only: nothing here is scored, counted or tinted.
 --
@@ -42,7 +42,7 @@
 --     rates are over the rows' covered time.  Per window: sums of the
 --     counts, maxima of the maxima, the lowest tuned retention.
 --   DBA_HIST_ACTIVE_SESS_HISTORY (required grant, static SQL): the temp /
---     PGA block, one bounded scan joined to valid_windows (section 24 / 29).
+--     PGA block, one bounded scan joined to valid_windows (section 29).
 --   DBA_HIST_SYS_TIME_MODEL 'DB CPU' (required): the database's share of
 --     the host's busy CPU, a small private read (section 09's idiom).
 -- Per-container fan-out: OSSTAT, PGASTAT and MEM_DYNAMIC_COMP carry CON_ID;

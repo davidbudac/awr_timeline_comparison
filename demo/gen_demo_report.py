@@ -43,14 +43,12 @@ DESIGN_OUT = {d: os.path.join(ROOT, "docs", "examples",
 # (module name, AWR-SECTION tag) in driver order -- sql/awr_trend.sql's
 # @@-include order, which is the VISUAL order since v1.5.0 (phase 4):
 # Triage, Workload, SQL, Storage & config; 18 before 17 like the driver;
-# 19 (guide + About, every view) right before 17, which stays last.
+# 19 (About, every view) right before 17, which stays last.
 SECTIONS = [
     ("s00_params", "00_params"),
-    ("s10_db_time_summary", "10_db_time_summary"),
     ("s08_overview", "08_overview"),
     ("s09_ash_timeline", "09_ash_timeline"),
     ("s07_summary", "07_summary"),
-    ("s27_instance_map", "27_instance_map"),
     ("s20_load_response", "20_load_response"),
     ("s28_release_delta", "28_release_delta"),
     ("s29_who", "29_who"),
@@ -58,19 +56,15 @@ SECTIONS = [
     ("s26_window_similarity", "26_window_similarity"),
     ("s16_day_profile", "16_day_profile"),
     ("s25_onset", "25_onset"),
-    ("s13_utilization", "13_utilization"),
     ("s30_host_memory", "30_host_memory"),
     ("s02_load_profile", "02_load_profile"),
     ("s03_sysmetric", "03_sysmetric"),
     ("s04_waits_fg", "04_waits_fg"),
     ("s22_wait_histogram", "22_wait_histogram"),
     ("s05_waits_bg", "05_waits_bg"),
-    ("s24_blocking", "24_blocking"),
     ("s06_top_sql", "06_top_sql"),
-    ("s21_volume_cost", "21_volume_cost"),
     ("s11_top_sql_ash_breakdown", "11_top_sql_ash_breakdown"),
     ("s18_sqlmon", "18_sqlmon"),
-    ("s23_plan_flame", "23_plan_flame"),
     ("s14_segment_io", "14_segment_io"),
     ("s15_file_io", "15_file_io"),
     ("s12_param_changes", "12_param_changes"),
@@ -79,12 +73,11 @@ SECTIONS = [
 ]
 
 
-# sql/lib/viz_head.sql's @@ order: the stylesheets of sections 20-28, then
+# sql/lib/viz_head.sql's @@ order: the stylesheets of the visualization sections, then
 # plan 039's card qualifier, plan 043's time model table, plan 044's SQL split,
 # plan 045's section 29 (Who added the load), plan 046's section 30 (Host and memory)
-VIZ_CSS = ("loadresp", "volcost", "waithist", "planflame", "blocking",
-           "onset", "winsim", "instmap", "reldelta", "baseconf", "timemodel",
-           "sqlsplit", "who", "hostmem")
+VIZ_CSS = ("loadresp", "waithist", "onset", "winsim", "reldelta", "baseconf",
+           "timemodel", "sqlsplit", "who", "hostmem")
 
 
 def marker(tag: str, which: str) -> str:
@@ -99,7 +92,7 @@ def prologue(w, echarts_src: str, design: str = "classic") -> str:
     out.append('<meta name="viewport" content="width=device-width, initial-scale=1">')
     out.append("<title>AWR Timeline Comparison &mdash; run " + w.run_id + "</title>")
     out.append(chrome.style_block())
-    # sql/lib/viz_head.sql: one stylesheet per visualization section (20-28)
+    # sql/lib/viz_head.sql: one stylesheet per visualization section
     for base in VIZ_CSS:
         out.append(chrome.lib_script("css_" + base + ".plsql"))
     if design != "classic":

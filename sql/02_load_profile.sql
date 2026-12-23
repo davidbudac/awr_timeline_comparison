@@ -11,7 +11,7 @@
 --
 -- Plan 043: a second table, "Time model: what the sessions were doing"
 -- (table#load-time-model), from DBA_HIST_SYS_TIME_MODEL: a FIXED,
--- template-independent list (like section 13; no *_targets.sql, lint
+-- template-independent list (no *_targets.sql, lint
 -- check 2), one row per statistic in the tree order of the 19c Reference
 -- (V$SESS_TIME_MODEL: "two trees in which all the time reported by a
 -- child is contained within the parent"; children overlap and need not

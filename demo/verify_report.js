@@ -14,8 +14,8 @@
  *   - 0 page / console errors on load, in every view x theme below;
  *   - the three views (Summary / Timeline / All sections, v1.6.0): the
  *     top-bar switch flips body.vs / .vt / .va, All sections shows the
- *     most sections, Timeline shows #timeline, the guide (#guide) and the
- *     About fold (#about) show in every view, #view= hash wins on load;
+ *     most sections, Timeline shows #timeline, the About fold (#about)
+ *     shows in every view, #view= hash wins on load;
  *   - light and dark (the theme toggle) in each view; no visible link left
  *     in the browser's default blue / purple (unreadable in dark);
  *   - every href="#..." resolves to exactly one id (a target-less .xlink
@@ -38,10 +38,10 @@
  *     (ruler aria-pressed, gutter "vs <date>", amber stripe on both
  *     charts); Current unpinning + flashing, Enter / Esc; "Other events"
  *     in the event legend (required for the demo, which has > 14 events);
- *   - the visualization sections (20-28): each present once, drawn (or
+ *   - the visualization sections (20-30): each present once, drawn (or
  *     a note) in All sections and in its opened Summary row, a table of
- *     its numbers, inside its box at 1440 and 390 px; the instance map
- *     agrees with the finding cards; the window-similarity what-if's JS
+ *     its numbers, inside its box at 1440 and 390 px; the
+ *     window-similarity what-if's JS
  *     rule gives the PL/SQL buckets (skipped on an older report);
  *   - the series highlight (v1.6.1): ashe.ecls present; a class legend
  *     hover re-bases that class (band on the axis, the rest faded, the
@@ -90,9 +90,8 @@
  *     no release marker shows its reason note and its all-priors table
  *     instead of the empty split view; the demo opens on a split); the
  *     Trend cells are micro strips (svg.mw), no line left;
- *     plan 040 (block 6c): the six library rows with data-news (Top SQL,
- *     Foreground waits, Who, Plan shape, Window similarity, Volume vs unit cost) start
- *     shut exactly when everything their status names is on a card (open
+ *     plan 040 (block 6c): the four library rows with data-news (Top SQL,
+ *     Foreground waits, Who, Window similarity) start shut exactly when everything their status names is on a card (open
  *     when there is no finding card); a click / a jump opens them; and
  *     script#awr-findings parses, with one entry per finding card equal to
  *     the card's id / severity / data-impact / data-share, counts equal to
@@ -317,7 +316,7 @@ const LABEL_BAND = () => {
   }
 
   // ---- 2. every view x theme: 0 errors, the view contract --------------
-  const counts = {};
+  const counts = {}, libs = {}, onlys = {};
   for (const v of Object.keys(VIEWS)) {
     for (const scheme of ['light', 'dark']) {
       const { page, errors } = await openPage('#view=' + v, scheme);
@@ -332,7 +331,9 @@ const LABEL_BAND = () => {
           cls: document.body.classList.contains(cls),
           dark: document.body.classList.contains('dark'),
           sections: [...document.querySelectorAll('main > section')].filter(vis).length,
-          guide: vis(document.getElementById('guide')),
+          // what the views promise: the evidence library is in All sections too, and All sections has more
+          lib: [...document.querySelectorAll('main > section.lib')].filter(vis).map(x => x.id),
+          allOnly: [...document.querySelectorAll('main > section.in-a:not(.in-s)')].filter(vis).map(x => x.id),
           about: vis(document.getElementById('about')),
           timeline: vis(document.getElementById('timeline')),
           // the Activity charts: first visible section, both drawn
@@ -369,11 +370,10 @@ const LABEL_BAND = () => {
             .map(a => (a.parentElement.tagName + '.' + a.parentElement.className).slice(0, 40)).slice(0, 5),
         };
       }, VIEWS[v]);
-      counts[v] = st.sections;
+      counts[v] = st.sections; libs[v] = st.lib; onlys[v] = st.allOnly;
       const tag = v + '/' + scheme;
       if (!st.cls) fail(tag + ': body class ' + VIEWS[v] + ' missing (hash #view= must win)');
       if (st.dark !== (scheme === 'dark')) fail(tag + ': theme toggle did not reach ' + scheme);
-      if (!st.guide) fail(tag + ': #guide not visible');
       if (!st.about) fail(tag + ': #about not visible');
       if ((v === 'timeline') !== st.timeline) fail(tag + ': #timeline visible=' + st.timeline);
       if (st.act !== 'ok') fail(tag + ': Activity charts ' + st.act);
@@ -385,9 +385,13 @@ const LABEL_BAND = () => {
       await page.close();
     }
   }
-  if (!(counts.all > counts.summary && counts.summary > counts.timeline)) {
-    fail('view sizes: expected all > summary > timeline, got ' + JSON.stringify(counts));
-  }
+  // The view contract, not raw counts: Summary has blocks of its own (verdict, headings), so
+  // since the trim it can hold more <section>s than All sections does.
+  const lost = libs.summary.filter(x => !libs.all.includes(x));
+  if (!libs.summary.length || lost.length) fail('views: Summary library rows missing in All sections: ' + (lost.join(', ') || 'no library row at all'));
+  if (!onlys.all.length || onlys.summary.length) fail('views: All-only sections, in All: ' + onlys.all.length + ', leaking into Summary: ' + (onlys.summary.join(', ') || 'none'));
+  if (!(counts.all > counts.timeline && counts.summary > counts.timeline)) fail('view sizes: Timeline should be the smallest view, got ' + JSON.stringify(counts));
+  console.log('views: ' + libs.summary.length + ' library rows in Summary, all in All sections; only in All sections: ' + onlys.all.join(', '));
 
   // ---- 2b. Summary: the Activity charts open compact; "Show by wait
   // event" shows the second chart and is remembered (awr-ax) -- plan 023
@@ -1833,7 +1837,7 @@ const LABEL_BAND = () => {
       }).map(x => x.closest('article.fc').id + ':' + x.getAttribute('data-hint'));
       out.hintsOk = out.hintBad.length === 0;
       out.hintRules = HQ ? HQ.length : 'n/a';
-      // the plan card keeps section 23's "Plan shape" link in its footer
+      // the plan card keeps its footer links
       out.hintPfl = [...document.querySelectorAll('article.fc.chg[id^="f-plan-"]')].every(c => c.querySelector('.fc-f .evl a[href="#topsql"]'));
       // dashboard design: the plan card's query never widens the side column
       const side = document.querySelector('aside.dside');
@@ -1933,7 +1937,7 @@ const LABEL_BAND = () => {
     if (/^FAIL/.test(p4.reveal)) fail('evidence library reveal ' + p4.reveal);
     if (!p4.subsOk) fail('rail card sub-links ' + p4.subs);
     if (!p4.hintsOk) fail('card hints: a hint without its line, a rule with a query that shows none (or the reverse), or a next-step query not copyable / with an unfilled placeholder / not read-only SELECTs: ' + p4.hintBad.join(', '));
-    if (!p4.hintPfl) fail('card hints: a plan card lost its footer links (section 23 adds "Plan shape" there)');
+    if (!p4.hintPfl) fail('card hints: a plan card lost its footer links');
     if (!p4.hintSide) fail('card hints: the dashboard side column is wider than its box');
     if (/demo_busy_db(_quiet|_dashboard)?\.html$/.test(file) && !/f-io:IO_SCANS/.test(p4.hints)) fail('demo: the Physical I/O card should carry the IO_SCANS hint, got ' + p4.hints);
     if (/demo_busy_db(_quiet|_dashboard)?\.html$/.test(file) && !/f-plan-[a-z0-9]+:PLAN/.test(p4.hints)) fail('demo: the plan-change card should carry the PLAN hint, got ' + p4.hints);
@@ -2000,9 +2004,8 @@ const LABEL_BAND = () => {
   }
 
   // ---- 6c. plan 040: (a) a library row that starts open (Top SQL,
-  // Foreground waits, and since the follow-up Who, Plan shape, Window
-  // similarity, Volume vs unit cost: they carry data-news when they have
-  // news; tokens sql: / card: / who: / note:) is closed exactly when what its
+  // Foreground waits, Who, Window similarity: they carry data-news when
+  // they have news; tokens sql: / card: / who: / note:) is closed exactly when what its
   // status line is about is already on a finding / plan-change card, and
   // stays as marked when the report has no finding card; a click on its
   // header opens it, a jump to a row inside it opens it.  (b) the
@@ -2038,7 +2041,7 @@ const LABEL_BAND = () => {
       out.hasBoth = ['topsql', 'waits-fg'].every(id => !document.getElementById(id) || rows.some(s => s.id === id));
       // a click opens a shut one and shuts it again; a jump to a row inside opens it
       // (every shut row that carries data-news is tried: Top SQL, Foreground
-      // waits, Who, Plan shape, Window similarity, Volume vs unit cost)
+      // waits, Who, Window similarity)
       const shuts = rows.filter(s => !s.classList.contains('lopen'));
       out.shut = [];
       for (const shut of shuts) {
@@ -2108,8 +2111,8 @@ const LABEL_BAND = () => {
     if (r40.shut.some(x => /^FAIL/.test(x))) fail('library rows: a shut row ' + r40.shut.filter(x => /^FAIL/.test(x)).join('; '));
     if (/^FAIL/.test(r40.json)) fail('findings JSON: ' + r40.json);
     if (/demo_busy_db(_quiet|_dashboard)?\.html$/.test(file)) {
-      if (!r40.rule.length || r40.rule.some(x => !/ open=false$/.test(x))) fail('demo: every row with news (Top SQL, Foreground waits, Who, Plan shape, Window similarity, Volume vs unit cost) should start shut, their news is on cards: ' + JSON.stringify(r40.rule));
-      for (const id of ['topsql', 'waits-fg', 'who', 'plan-flame', 'win-sim', 'volume-cost'])
+      if (!r40.rule.length || r40.rule.some(x => !/ open=false$/.test(x))) fail('demo: every row with news (Top SQL, Foreground waits, Who, Window similarity) should start shut, their news is on cards: ' + JSON.stringify(r40.rule));
+      for (const id of ['topsql', 'waits-fg', 'who', 'win-sim'])
         if (!r40.rows.includes(id)) fail('demo: library row ' + id + ' lost its data-news');
       if (!r40.shut.length) fail('demo: no shut row to open');
       if (r40.nCards !== 5) fail('demo: expected 5 finding cards, got ' + r40.nCards);
@@ -2121,11 +2124,11 @@ const LABEL_BAND = () => {
   // ---- 6d. plan 041: the peak inside the window.  (a) AWR_DATA.ashx.pk:
   // one entry per window, oldest first, null for a skipped window; its
   // Current value = the busiest minute of the Current window recomputed
-  // from ashx.fine (every class summed per minute, / 6).  (b) 09's table
-  // "Busiest minute per window" agrees with it.  (c) the DB time card's
+  // from ashx.fine (every class summed per minute, / 6).  (c) the DB time card's
   // "Peak" evidence row exists exactly when the card and a Current value
   // do, with no severity.  (d) 03's Peak (1 min) is never below the Current
-  // average (rows labelled "max per instance" excepted: RAC).  (e) a window
+  // average (rows labelled "max per instance" excepted: RAC), and its fixed
+  // usage rows carry no severity (five on the demo).  (e) a window
   // stripe's tooltip names its busiest minute.  A report from before the
   // plan (no pk, no peak cells) skips each part.
   {
@@ -2155,15 +2158,6 @@ const LABEL_BAND = () => {
           if (Math.abs(want - cur[1]) > 6e-4 || atS !== cur[2]) bad.push('Current pk ' + JSON.stringify(cur) + ' vs fine ' + want.toFixed(3) + ' at ' + atS);
           out.cur = cur[1] + ' at ' + cur[2] + ' (fine ' + want.toFixed(3) + ')';
         }
-        const tb = document.querySelector('#ash-timeline table#ash-peaks');
-        if (!tb) bad.push('no #ash-peaks table');
-        else {
-          const rows = [...tb.tBodies[0].rows];
-          if (rows.length !== W.length) bad.push('#ash-peaks has ' + rows.length + ' rows');
-          const c0 = rows[0] && rows[0].querySelector('td[data-pk]');
-          if (cur && cur[1] != null && (!c0 || Math.abs(+c0.getAttribute('data-pk') - cur[1]) > 1e-9)) bad.push('#ash-peaks Current ' + (c0 && c0.getAttribute('data-pk')));
-          if (tb.querySelector('tr.crit, tr.warn, .bd')) bad.push('#ash-peaks carries a severity');
-        }
         out.pk = bad.length ? 'FAIL ' + bad.join('; ') : 'ok (' + pk.filter(e => e[1] != null).length + ' of ' + pk.length + ' known)';
       }
       // (c) the DB time card row
@@ -2190,6 +2184,9 @@ const LABEL_BAND = () => {
           if (+c.getAttribute('data-pk') < avg - 1e-6) b2.push(r.id + ' peak ' + c.getAttribute('data-pk') + ' < average ' + avg);
         });
         if (document.querySelector('#sysmetric td.pkd .d:not(.s-plain):not(.s-na)')) b2.push('a peak delta carries a severity');
+        const us = pr.filter(r => /not scored/.test((r.querySelector('td.c-d') || {}).textContent || ''));
+        out.usage = us.length;
+        if (us.some(r => r.matches('.crit, .warn') || r.querySelector('.bd.s-large, .bd.s-moderate, td.c-d .d.s-large, td.c-d .d.s-moderate'))) b2.push('a usage row carries a severity');
         out.sm = b2.length ? 'FAIL ' + b2.join('; ') : 'ok (' + n + ' rows peak >= average)';
       }
       return out;
@@ -2217,6 +2214,7 @@ const LABEL_BAND = () => {
     for (const k of ['pk', 'card', 'sm', 'tip']) if (/^FAIL/.test(r41[k] || '')) fail('peaks (plan 041) ' + k + ': ' + r41[k]);
     if (/demo_busy_db(_quiet|_dashboard)?\.html$/.test(file)) {
       if (!/^ok/.test(r41.pk) || !/^ok/.test(r41.card) || !/^ok/.test(r41.sm) || r41.tip !== 'ok') fail('demo: every plan 041 part should run: ' + JSON.stringify(r41));
+      if (r41.usage !== 5) fail('demo: System metrics should end with five unscored usage rows, got ' + r41.usage);
     }
     if (errors.length) fail('plan 041: ' + errors.slice(0, 5).join(' | '));
     await page.close();
@@ -2224,8 +2222,7 @@ const LABEL_BAND = () => {
 
   // ---- 6e. plan 042: CPU capacity.  (a) AWR_DATA.ashx.cpu: n / used one
   // entry per window, null for a skipped window, cur = the last entries.
-  // (b) 09's table "CPU capacity per window": one row per window, its
-  // Current cells = cur, no severity.  (c) the DB time card's "CPU" row
+  // (c) the DB time card's "CPU" row
   // exists exactly when the card, cur.n and cur.used do; its numbers are
   // cur's.  (d) the class chart's cpu_count line is drawn exactly when
   // cur.n lies inside the y range (read from the axis labels), the
@@ -2248,18 +2245,6 @@ const LABEL_BAND = () => {
       if ((C.n || [])[L] !== cu.n || (C.used || [])[L] !== cu.used) bad.push('cur ' + JSON.stringify(cu) + ' is not the last entries');
       // used is printed with 3 decimals, pct from the unrounded value: up to 0.0005 / n x 100 apart
       if (cu.n != null && cu.used != null && Math.abs(cu.pct - cu.used / cu.n * 100) > 0.0005 / cu.n * 100 + 2e-3) bad.push('cur.pct ' + cu.pct);
-      const tb = document.querySelector('#ash-timeline table#ash-cpu');
-      if (!tb) bad.push('no #ash-cpu table');
-      else {
-        const rows = [...tb.tBodies[0].rows];
-        if (rows.length !== W.length) bad.push('#ash-cpu has ' + rows.length + ' rows for ' + W.length + ' windows');
-        const c0 = rows[0], cn = c0 && c0.querySelector('td[data-cpu-n]'), cd = c0 && c0.querySelector('td[data-cpu-used]');
-        if (c0 && c0.cells[0].getAttribute('data-w') !== '0') bad.push('#ash-cpu first row is not Current');
-        if ((cu.n != null) !== !!cn || (cn && +cn.getAttribute('data-cpu-n') !== cu.n)) bad.push('#ash-cpu Current cpu_count ' + (cn && cn.getAttribute('data-cpu-n')));
-        if ((cu.used != null) !== !!cd || (cd && Math.abs(+cd.getAttribute('data-cpu-used') - cu.used) > 1e-9)) bad.push('#ash-cpu Current DB CPU ' + (cd && cd.getAttribute('data-cpu-used')));
-        if (tb.querySelector('tr.crit, tr.warn, .bd, .badge')) bad.push('#ash-cpu carries a severity');
-        if (!tb.hasAttribute('data-nocount')) bad.push('#ash-cpu lacks data-nocount');
-      }
       out.pay = bad.length ? 'FAIL ' + bad.join('; ') : 'ok (' + (C.n || []).filter(v => v != null).length + ' of ' + W.length + ' known, Current ' + cu.n + ' / ' + cu.used + ')';
       // (c) the card row: the numbers of cur, the rule of cpuInfo
       const card = document.getElementById('f-dbtime'), row = document.querySelector('#f-dbtime .evr.ev-cpu');
@@ -2658,98 +2643,6 @@ const LABEL_BAND = () => {
     await page.close();
   }
 
-  // ---- 6i. plan 047: objects around a plan change (section 23).  (a) a
-  // block has an object table only when the section shows changed plans
-  // and its plans carry objects; a changed-plan block whose payload has a
-  // table / index line has one.  (b) every time marked "inside the
-  // interval" (span.pf-ot[data-t]) lies within the block's data-t0 ..
-  // data-t1, and a row carries an interval marker (stats / DDL / created)
-  // exactly when it carries such a time.  (c) neutral: data-nocount, no
-  // crit / warn / badge.  (d) the plan card's "Objects" row: at most one,
-  // only on the card of the same old -> new plans, citing an existing
-  // object row; present exactly when its block marks something; the hidden
-  // source is gone.  (e) JS off: the tables show, the source does not.
-  // A report without a changed plan (most real reports) skips (a)-(e).
-  {
-    const { page, errors } = await openPage('#view=all', 'light');
-    const isDemo = /demo_busy_db(_quiet|_dashboard)?\.html$/.test(file);
-    const r47 = await page.evaluate(() => {
-      const out = {};
-      const sec = document.getElementById('plan-flame');
-      const D = (window.AWR_DATA || {}).planflame;
-      if (!sec || !D || !D.st) { out.tbl = 'none (no plan-flame payload)'; return out; }
-      const bad = [], seen = [];
-      let nt = 0, nin = 0, nrow = 0;
-      D.st.forEach(s => {
-        const blk = document.getElementById(s.id);
-        if (!blk) return;
-        const ob = blk.querySelector('.pf-obj');
-        const objLine = s.p.some(P => (P.s || []).some(a => a[4] && a[5] && String(a[5]).indexOf('SYS_TEMP') !== 0
-          && (/^TABLE ACCESS/.test(a[2] || '') || /INDEX/.test(a[2] || ''))));
-        if (ob && D.mode !== 'chg') bad.push(s.sql + ': object table without a plan change');
-        if (!ob && D.mode === 'chg' && objLine) bad.push(s.sql + ': changed plan with table / index lines but no object table');
-        if (!ob) return;
-        nt++;
-        const t0 = ob.getAttribute('data-t0'), t1 = ob.getAttribute('data-t1');
-        if (!t0 || !t1 || t0 > t1) bad.push(s.sql + ': interval ' + t0 + ' .. ' + t1);
-        const tb = ob.querySelector('table.pf-ob');
-        if (!tb || !tb.hasAttribute('data-nocount')) bad.push(s.sql + ': object table missing or without data-nocount');
-        if (ob.querySelector('tr.crit, tr.warn, .badge, .bd.s-large, .bd.s-moderate')) bad.push(s.sql + ': carries a severity');
-        if (!ob.querySelector('.pf-ord')) bad.push(s.sql + ': no Reads as line');
-        ob.querySelectorAll('tr.pf-or').forEach(tr => {
-          nrow++;
-          const ts = [...tr.querySelectorAll('.pf-ot[data-t]')].map(x => x.getAttribute('data-t'));
-          ts.forEach(t => { nin++; if (t < t0 || t > t1) bad.push(tr.id + ': ' + t + ' outside ' + t0 + ' .. ' + t1); });
-          const mk = tr.querySelectorAll('.pf-om[data-m="stats"], .pf-om[data-m="ddl"], .pf-om[data-m="created"]').length;
-          if (!!mk !== ts.length > 0) bad.push(tr.id + ': ' + mk + ' interval markers, ' + ts.length + ' times inside');
-        });
-        // (d) the card row
-        const old = s.p.find(P => P.r === 'old'), neu = s.p.find(P => P.r === 'new');
-        const card = document.getElementById('f-plan-' + s.sql);
-        const same = card && old && neu && card.getAttribute('data-ph0') === String(old.phv) && card.getAttribute('data-ph1') === String(neu.phv);
-        const rows = card ? card.querySelectorAll('.evr.ev-pfo') : [];
-        // the sentence (and the card row) speaks only when some object is seen
-        const trs = [...ob.querySelectorAll('tr.pf-or')];
-        const anySeen = trs.some(tr => !tr.querySelector('.pf-om[data-m="norow"]'));
-        const says = anySeen && !!ob.querySelector('.pf-om:not([data-m="later"])');
-        if (rows.length > 1) bad.push(s.sql + ': ' + rows.length + ' Objects rows on the card');
-        if (rows.length && !same) bad.push(s.sql + ': Objects row on a card of other plans');
-        if (same && says !== (rows.length === 1)) bad.push(s.sql + ': card row ' + rows.length + ', block marks ' + says);
-        if (rows.length === 1) {
-          const r = rows[0], id = r.getAttribute('data-pfo'), a = r.querySelector('a.ent'), tr = id && document.getElementById(id);
-          if (!tr || !tr.matches('tr.pf-or') || !ob.contains(tr)) bad.push(s.sql + ': card row cites ' + id);
-          if (!a || a.getAttribute('href') !== '#' + id) bad.push(s.sql + ': card row link ' + (a && a.getAttribute('href')));
-          if (!r.querySelector('.ns')) bad.push(s.sql + ': card row without "not scored"');
-          if (r.querySelector('.bd, .d')) bad.push(s.sql + ': card row carries a band / delta');
-          seen.push(s.sql);
-        }
-      });
-      if (document.getElementById('pfo-ev-src')) bad.push('the source block #pfo-ev-src is still in the page');
-      out.tbl = bad.length ? 'FAIL ' + bad.slice(0, 5).join('; ')
-        : nt ? 'ok (' + nt + ' object tables, ' + nrow + ' rows, ' + nin + ' times inside the interval)' : 'none (no object table: ' + D.mode + ')';
-      out.card = seen.length ? 'ok (' + seen.join(', ') + ')' : 'none';
-      return out;
-    });
-    if (/^ok/.test(r47.tbl || '')) {
-      const ctx = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1440, height: 1000 } });
-      const p2 = await ctx.newPage();
-      await p2.goto('file://' + file, { waitUntil: 'load' });
-      r47.nojs = await p2.evaluate(() => {
-        const t = [...document.querySelectorAll('#plan-flame table.pf-ob')], s = document.getElementById('pfo-ev-src');
-        if (!t.length || t.some(x => !x.getClientRects().length)) return 'FAIL an object table is not shown with JS off';
-        if (s && s.getClientRects().length) return 'FAIL the card row source shows with JS off';
-        return 'ok (' + t.length + ' tables' + (s ? ', source hidden' : '') + ')';
-      });
-      await ctx.close();
-    }
-    console.log('plan 047', JSON.stringify(r47));
-    for (const k of ['tbl', 'nojs']) if (/^FAIL/.test(r47[k] || '')) fail('objects around a plan change (plan 047) ' + k + ': ' + r47[k]);
-    if (isDemo && (!/^ok/.test(r47.tbl || '') || !/^ok/.test(r47.card || '') || !/^ok/.test(r47.nojs || '')))
-      fail('demo: every plan 047 part should run: ' + JSON.stringify(r47));
-    if (errors.length) fail('plan 047: ' + errors.slice(0, 5).join(' | '));
-    await page.close();
-  }
-
   // ---- 7. the design (quiet / dashboard): the shared pieces, then the
   // dashboard's KPI cards, findings table, Activity tabs and palette
   if (DESIGN !== 'classic') {
@@ -2879,17 +2772,17 @@ const LABEL_BAND = () => {
     await page.close();
   }
 
-  // ---- 8. the visualization sections (20-28): each one is there once,
+  // ---- 8. the visualization sections (20-30): each one is there once,
   // draws (or says why not) in All sections and in an opened library row,
-  // keeps its numbers in a table, stays inside the page at phone width;
-  // the instance map agrees with the finding cards.  A report from before
-  // these sections (none of the ids present) skips the block.
+  // keeps its numbers in a table, stays inside the page at phone width.
+  // A report from before these sections (none of the ids present) skips
+  // the block.
   {
     // 'who' (section 29, plan 045) and 'host-memory' (section 30, plan 046)
-    // are newer than 20-28: a report from before them has the others and
+    // are newer than the rest: a report from before them has the others and
     // lacks them, so each is checked only when present
     const VIZ_OPT = ['who', 'host-memory'];
-    const VIZ0 = ['instance-map', 'load-response', 'release-delta', 'win-sim', 'onset', 'wait-hist', 'blocking', 'volume-cost', 'plan-flame'];
+    const VIZ0 = ['load-response', 'release-delta', 'win-sim', 'onset', 'wait-hist'];
     const { page, errors } = await openPage('#view=all', 'light');
     const hasOpt = await page.evaluate(ids => ids.filter(id => document.getElementById(id)), VIZ_OPT);
     const VIZ = VIZ0.concat(hasOpt);
@@ -2930,24 +2823,6 @@ const LABEL_BAND = () => {
       const sm = await probe();
       console.log('viz sections, Summary rows opened: ' + JSON.stringify(sm));
       have.forEach(id => { if (/^FAIL/.test(sm[id])) fail('viz (Summary, row opened) #' + id + ': ' + sm[id]); });
-      // the instance map never disagrees with the cards: a flagged area
-      // links to a card that exists, and every card is behind some area
-      const im = await page.evaluate(() => {
-        const s = document.getElementById('instance-map');
-        if (!s) return 'none';
-        const areas = [...s.querySelectorAll('[data-sev]')];
-        const flagged = areas.filter(a => /large|moderate/.test(a.getAttribute('data-sev')));
-        const behind = {};
-        areas.forEach(a => (a.getAttribute('data-cards') || '').split(/[ ,]+/).filter(Boolean).forEach(c => { behind[c] = 1; }));
-        const cards = [...document.querySelectorAll('#findings article.fc:not(.chg)')].map(c => c.id);
-        const lost = cards.filter(c => !behind[c]);
-        const dead = flagged.filter(a => { const h = (a.getAttribute('href') || a.getAttribute('xlink:href') || '').replace('#', ''); return !h || !document.getElementById(h); }).length;
-        if (!areas.length) return 'ok (not measured)';
-        return (lost.length || dead) ? 'FAIL cards without an area: ' + lost.join(',') + '; flagged areas without a card: ' + dead
-          : 'ok (' + flagged.length + ' flagged areas, ' + cards.length + ' cards)';
-      });
-      console.log('viz instance map vs cards: ' + im);
-      if (/^FAIL/.test(im)) fail('viz: instance map ' + im);
       // the window-similarity what-if re-scores with the report's own rule
       const ws = await page.evaluate(() => {
         const api = window.AWR_WINSIM, sec = document.getElementById('win-sim');

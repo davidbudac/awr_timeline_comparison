@@ -10,13 +10,9 @@
 -- paths resolve against the driver.
 --
 @@sql/lib/css_loadresp.plsql
-@@sql/lib/css_volcost.plsql
 @@sql/lib/css_waithist.plsql
-@@sql/lib/css_planflame.plsql
-@@sql/lib/css_blocking.plsql
 @@sql/lib/css_onset.plsql
 @@sql/lib/css_winsim.plsql
-@@sql/lib/css_instmap.plsql
 @@sql/lib/css_reldelta.plsql
 @@sql/lib/css_baseconf.plsql
 @@sql/lib/css_timemodel.plsql

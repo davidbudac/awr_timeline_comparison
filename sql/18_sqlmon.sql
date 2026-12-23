@@ -12,7 +12,7 @@
 -- mismatch with a "plan changed" badge -- see the cur_plan/prior_plan CTEs
 -- below and metric_policy-independent score_cells() call for the row.
 --
--- Template-INDEPENDENT (like 13-16): SQL Monitor coverage doesn't depend on
+-- Template-INDEPENDENT (like 14-16): SQL Monitor coverage doesn't depend on
 -- which triage template the caller picked. On by default; sqlmon = 'N'
 -- (SQLMON=N run_awr_trend.sh) swaps this file for the no-op stub
 -- sql/lib/no_sqlmon.sql, because the XML parsing below can take minutes on
@@ -991,8 +991,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('<div class="chart-wrap chart-medium" id="sqlmon-scatter"></div>');
 
     -- Compared-window shading + marker-snap categories, same JSON shape as
-    -- section 09's ASH timeline (calendar charts), sourced from
-    -- windows_rollup so skipped windows render as grey "skipped" bands.
+    -- the other calendar charts, sourced from windows_rollup so skipped windows render as grey "skipped" bands.
     -- Built in PL/SQL, not LISTAGG (about 50 bytes a window: SQL's
     -- 4000-byte LISTAGG limit would abort the run past about 78 windows).
     FOR r IN (

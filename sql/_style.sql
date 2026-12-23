@@ -60,7 +60,7 @@ BEGIN
         || ' --wc-sched:#88C070;       --wc-queue:#E89BB7;'
         || ' --wc-cpu:#3FB344;'
         -- v1.6.0 (Mock D) tokens: the mock's names, aliased onto the
-        -- workbench palette where one exists, so the band glyph / guide CSS
+        -- workbench palette where one exists, so the band glyph CSS
         -- below is lifted from the v1.6.0 design mock's stylesheet as is.
         || ' --ink-4:#a3acb9;'
         || ' --zone1:#bec7d2; --zone2:#dce1e7; --tick:#aab3bf; --mean:#4f5b6c; --bar:#c5ccd6;'
@@ -237,8 +237,8 @@ BEGIN
     -- "#view=" wins, else localStorage "awr-view", else Summary).  An
     -- element opts into views with class "vw" plus one in-s / in-t / in-a
     -- class per view it belongs to (a section, or anything inside one); an
-    -- element with no "vw" class shows in every view (the guide, the About
-    -- fold).  With JS off no body class exists and everything shows.
+    -- element with no "vw" class shows in every view (the About fold).
+    -- With JS off no body class exists and everything shows.
     -- Rail links whose target is hidden in the current view are dimmed
     -- (.vdim, computed by the chrome JS; a click switches view).
     -- =========================================================
@@ -266,7 +266,7 @@ BEGIN
     -- off) show every section in full, unchanged.
     DBMS_OUTPUT.PUT_LINE('body.vs main > #s-lib { order:10; }'
         || ' body.vs main > section.lib { order:calc(10 + var(--os, 9)); }'
-        || ' body.vs main > .view-note, body.vs main > #guide, body.vs main > #about { order:30; }'
+        || ' body.vs main > .view-note, body.vs main > #about { order:30; }'
         || ' body.vs footer.report { order:40; }');
     DBMS_OUTPUT.PUT_LINE('body.vs main > section.lib { margin:0; border-radius:0; border-top-width:0; padding:0 var(--s5); }'
         || ' body.vs main > section.lib.lib-first { margin-top:var(--s2); border-top-width:1px; border-radius:10px 10px 0 0; }'
@@ -306,17 +306,15 @@ BEGIN
         || ' body.va main > #topsql { order:10; } body.va main > #topsql-ash { order:11; }'
         || ' body.va main > #sqlmon { order:12; } body.va main > #segment-io { order:13; }'
         || ' body.va main > #file-io { order:14; } body.va main > #param-changes { order:15; }'
-        || ' body.va main > #ash-timeline { order:16; } body.va main > #db-time-summary { order:17; }'
-        || ' body.va main > #utilization, body.va main > #host-memory { order:18; } body.va main > #windows { order:19; }'
+        || ' body.va main > #host-memory { order:18; } body.va main > #windows { order:19; }'
         || ' body.va main > #day-profile { order:20; }');
-    -- The visualization sections (20-28) take the order of the section
+    -- The visualization sections (20-29) take the order of the section
     -- they extend and follow it in the DOM, so each shows right after it.
-    DBMS_OUTPUT.PUT_LINE('body.va main > #instance-map, body.va main > #load-response,'
+    DBMS_OUTPUT.PUT_LINE('body.va main > #load-response,'
         || ' body.va main > #release-delta, body.va main > #who { order:5; }'
-        || ' body.va main > #wait-hist { order:8; } body.va main > #blocking { order:9; }'
-        || ' body.va main > #volume-cost { order:10; } body.va main > #plan-flame { order:12; }'
+        || ' body.va main > #wait-hist { order:8; }'
         || ' body.va main > #onset { order:17; } body.va main > #win-sim { order:19; }');
-    DBMS_OUTPUT.PUT_LINE('body.va main > .view-note, body.va main > #guide, body.va main > #about { order:30; }'
+    DBMS_OUTPUT.PUT_LINE('body.va main > .view-note, body.va main > #about { order:30; }'
         || ' body.va footer.report { order:40; }');
     -- rail sub-links: one per finding card, under Findings (07)
     DBMS_OUTPUT.PUT_LINE('nav.toc a.sub { padding-left:28px; font-size:12.5px; color:var(--muted); }');
@@ -712,7 +710,6 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('.chart-big    { height:340px; }');
     DBMS_OUTPUT.PUT_LINE('.chart-medium { height:240px; }');
     DBMS_OUTPUT.PUT_LINE('.chart-small  { height:160px; }');
-    DBMS_OUTPUT.PUT_LINE('.chart-ash    { height:420px; }');
     -- Per-SQL ASH cards (#topsql-ash): a compact card per Top-N SQL with
     -- header (sql_id, sample count, dominant event), text snippet, and a
     -- smaller stacked-area chart. Many cards stack vertically.
@@ -1086,10 +1083,8 @@ BEGIN
     -- =========================================================
     -- v1.6.0 redesign ("Mock D"):
     -- the top bar with the view switch, the baseline band glyph, the
-    -- one Delta rule, entity links + the jump flash, the "Reading the
-    -- charts" guide and the "About this report" fold.  Lifted from
-    -- the v1.6.0 design mock's stylesheet; the guide's example SVGs
-    -- (sql/19_reference.sql) must stay in lockstep with these rules.
+    -- one Delta rule, entity links + the jump flash and the "About this
+    -- report" fold.  Lifted from the v1.6.0 design mock's stylesheet.
     -- =========================================================
     -- Top bar (v1.6.0): identity, the Current window, the view switch, theme
     DBMS_OUTPUT.PUT_LINE('.topbar{order:0;position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:var(--s2) var(--s4);min-height:56px;margin:0 -32px;padding:8px 32px;'
@@ -1194,33 +1189,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('.flash:not(tr){animation:awr-flash 2.2s ease-out}');
     DBMS_OUTPUT.PUT_LINE('@keyframes awr-rowflash{0%,25%{box-shadow:inset 0 0 0 999px var(--flash)}100%{box-shadow:inset 0 0 0 999px transparent}}');
     DBMS_OUTPUT.PUT_LINE('@keyframes awr-flash{0%,25%{outline:2px solid var(--acc);outline-offset:2px}100%{outline:2px solid transparent;outline-offset:2px}}');
-    -- Reading the charts (static guide, every view)
-    DBMS_OUTPUT.PUT_LINE('.gdg{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:0;margin:0 calc(-1 * var(--s5)) calc(-1 * var(--s5));overflow:hidden}');
-    DBMS_OUTPUT.PUT_LINE('.gi{display:grid;grid-template-columns:168px minmax(0,1fr);gap:var(--s4);align-items:center;padding:var(--s4) var(--s5);border-top:1px solid var(--line-soft);margin-top:-1px;'
-        || '--row-bg:var(--panel)}');
-    DBMS_OUTPUT.PUT_LINE('.gv{display:flex;flex-direction:column;justify-content:center;gap:4px;min-height:44px}');
-    DBMS_OUTPUT.PUT_LINE('.gv .bd.sm{min-width:0;width:160px}');
-    DBMS_OUTPUT.PUT_LINE('.gx2 h3{font-size:13.5px;font-weight:600;margin:0 0 2px}');
-    DBMS_OUTPUT.PUT_LINE('.gx2 p{margin:0;font-size:12.5px;line-height:1.5;color:var(--ink-soft)}');
-    DBMS_OUTPUT.PUT_LINE('.gx2 .g2{color:var(--muted)}');
-    DBMS_OUTPUT.PUT_LINE('svg.gd{display:block;overflow:visible}');
-    DBMS_OUTPUT.PUT_LINE('.gd-b{fill:var(--bar)} .gd-bc{fill:var(--acc)} .gd-cbg{fill:var(--acc-band)}');
-    DBMS_OUTPUT.PUT_LINE('.gd-z2{fill:var(--zone2)} .gd-mn{stroke:var(--mean);stroke-width:1;opacity:.55}');
-    DBMS_OUTPUT.PUT_LINE('.gd-ax{stroke:var(--line-2);stroke-width:1}');
-    DBMS_OUTPUT.PUT_LINE('.gd-dot{fill:var(--crit-dot);stroke:var(--panel);stroke-width:1.5}');
-    DBMS_OUTPUT.PUT_LINE('.gd-mk{stroke:var(--mk);stroke-width:1.5} .gd-mkf{fill:var(--mk)}');
-    DBMS_OUTPUT.PUT_LINE('.gd-flg{fill:var(--flagbg)} .gd-t{font:10.5px system-ui,sans-serif;fill:var(--ink)} .gd-t.m{font-family:ui-monospace,Menlo,Consolas,monospace;fill:var(--muted)}'
-        || ' .gd-t.b{fill:var(--acc-ink);font-weight:600}');
-    DBMS_OUTPUT.PUT_LINE('.gd-t.pn{fill:var(--warn);font-weight:600}');
-    DBMS_OUTPUT.PUT_LINE('.gd-cell{fill:none} .gd-cl{stroke:var(--line);stroke-width:1}');
-    DBMS_OUTPUT.PUT_LINE('.gd-ar{stroke:var(--panel);stroke-width:.5}');
-    DBMS_OUTPUT.PUT_LINE('.gd-w{fill:var(--muted);opacity:.22} .gd-wc{fill:var(--acc);opacity:.45}');
-    DBMS_OUTPUT.PUT_LINE('.gd-dp{fill:var(--panel);stroke:var(--ink-2);stroke-width:1.2} .gd-dc{fill:var(--acc);stroke:var(--panel);stroke-width:1.2}');
-    DBMS_OUTPUT.PUT_LINE('.gd-st{fill:none;stroke:var(--ink);stroke-width:1.5} .gd-str{stroke:var(--ink);stroke-width:1.5} .gd-nd{fill:var(--ink);stroke:var(--panel);stroke-width:2}');
-    DBMS_OUTPUT.PUT_LINE('.gd-tk{stroke:var(--mean);stroke-width:1.2;opacity:.7}');
-    DBMS_OUTPUT.PUT_LINE('.gd-pin{fill:var(--pin)}');
-    DBMS_OUTPUT.PUT_LINE('.gd-dl,.gd-gl{display:flex;flex-direction:column;gap:2px;font-size:13px}');
-    DBMS_OUTPUT.PUT_LINE('.gd-gl b{display:inline-block;width:16px;font-style:normal}');
+    -- the micro strip (js_microstrip)
     DBMS_OUTPUT.PUT_LINE('svg.mw{display:block;overflow:visible}');
     DBMS_OUTPUT.PUT_LINE('.mw .z2{fill:var(--zone2)} .mw .b{fill:var(--bar)} .mw .b.cur{fill:var(--acc)}');
     -- About this report: the ONE fold holding every method note
@@ -1240,7 +1209,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('.notes dd{margin:0;max-width:100ch}');
     DBMS_OUTPUT.PUT_LINE('.notes code,.ab-meta code{font-size:12px}');
     DBMS_OUTPUT.PUT_LINE('.ab-meta{margin:0;font-size:12.5px;color:var(--muted)}');
-    DBMS_OUTPUT.PUT_LINE('@media (max-width: 720px){.notes{grid-template-columns:minmax(0,1fr)}.gi{grid-template-columns:minmax(0,1fr)}}');
+    DBMS_OUTPUT.PUT_LINE('@media (max-width: 720px){.notes{grid-template-columns:minmax(0,1fr)}}');
 
     -- =========================================================
     -- v1.6.0 Summary view (Mock D): the verdict hero (00 / 17), the ONE

@@ -1,6 +1,6 @@
 """
 Shared per-window pivot-row emitter for the sysstat / sysmetric pivots
-(sections 02, 03, 13): the identical PL/SQL loop body those three
+(sections 02 and 03): the identical PL/SQL loop body those
 sections carry -- header <thead>, the Current cell-bar, the four band
 cells (sql/lib/band_glyph.plsql, v1.6.0), the spark CSV (oldest ->
 current) and one plain <td data-w=k> per prior window.
@@ -59,7 +59,7 @@ def prior_cells(vals) -> str:
 
 def row_cells(vals, title, bucket_fn=None, plain="N") -> str:
     """Current | band cells | trend | prior windows.  bucket_fn(cur, mu, sd, n)
-    -> policy bucket (None = unscored, section 13)."""
+    -> policy bucket (None = unscored)."""
     mu, sd, n = baseline(vals)
     bucket = bucket_fn(vals[0], mu, sd, n) if bucket_fn else None
     return (cur_cell(vals)

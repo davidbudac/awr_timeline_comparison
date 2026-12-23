@@ -1,6 +1,6 @@
 """
-Twin of sql/19_reference.sql -- the "Reading the charts" guide and the
-"About this report" fold (v1.6.0), both shown in every view.  Static
+Twin of sql/19_reference.sql -- the "About this report" fold (v1.6.0),
+shown in every view.  Static
 markup: every literal PUT_LINE is lifted verbatim from the SQL (DEFINE
 tokens substituted from the World); only the day-profile note (an
 IF ~profile_days > 0 block) and the run-metadata line are ported by hand.

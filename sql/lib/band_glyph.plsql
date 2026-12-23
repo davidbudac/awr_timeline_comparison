@@ -23,8 +23,8 @@
 -- The sigma floor is the policy's: z = (cur - mu) / max(sd, 2% of |mu|), the
 -- same denominator as sql/lib/metric_policy.plsql's policy_bucket(), so a
 -- dot always sits where the bucket says it does.  The BUCKET itself is the
--- caller's (policy_bucket / score_bucket, or NULL for an unscored table such
--- as 13): this file only draws it.
+-- caller's (policy_bucket / score_bucket, or NULL for an unscored row, such
+-- as 03's usage rows): this file only draws it.
 --
 -- Include order (lint check 17): sql/lib/fmt_num.plsql BEFORE this file
 -- (range text), and this file BEFORE sql/lib/score_cells.plsql (which

@@ -248,7 +248,7 @@
                 <h3>Views</h3>
                 <p><b>Summary</b> answers first: verdict and likely source, finding cards, what changed around it, and every other section as a one-line evidence library. <b>Timeline</b> lines up every window side by side. <b>All sections</b> shows every table and chart in full. Every named segment, event, SQL or parameter links to its row.</p>
                 <h3>Charts</h3>
-                <p>Each chart is drawn from the same query as its table, so the plotted numbers are the printed numbers. Every scored row shows its normal range (mean &plusmn; 2&sigma;), a dot on a &sigma; axis, z and the change vs the mean. A &ldquo;Reading the charts&rdquo; guide closes the report.</p>
+                <p>Each chart is drawn from the same query as its table, so the plotted numbers are the printed numbers. Every scored row shows its normal range (mean &plusmn; 2&sigma;), a dot on a &sigma; axis, z and the change vs the mean. The method notes close the report.</p>
               </div>
               <div style="display:grid;gap:12px;align-content:start;margin-top:6px">
                 <div class="tw"><table class="dt">
@@ -351,8 +351,8 @@ reporting | reporting_ro/@RPT</pre><button class="copy" type="button" data-copy=
             <div class="tw"><table class="dt stack">
               <thead><tr><th>Group</th><th>Sections</th><th>Source views</th></tr></thead>
               <tbody>
-                <tr><td class="k" data-l="Group">Summary, Timeline</td><td class="n" data-l="Sections">Verdict, DB time per window, finding cards, plan and parameter changes, window grid, Activity charts (ASH by wait class and event), DB time over the span, compared windows</td><td class="m vw" data-l="Views">SYS_TIME_MODEL, SYSSTAT, ACTIVE_SESS_HISTORY, SNAPSHOT</td></tr>
-                <tr><td class="k" data-l="Group">Workload</td><td class="n" data-l="Sections">Day profile, utilization, load profile, system metrics, waits</td><td class="m vw" data-l="Views">SYSSTAT, SYSMETRIC_SUMMARY, SYSTEM_EVENT, BG_EVENT_SUMMARY</td></tr>
+                <tr><td class="k" data-l="Group">Summary, Timeline</td><td class="n" data-l="Sections">Verdict, DB time per window, finding cards, plan and parameter changes, window grid, Activity charts (ASH by wait class and event), compared windows</td><td class="m vw" data-l="Views">SYS_TIME_MODEL, SYSSTAT, ACTIVE_SESS_HISTORY, SNAPSHOT</td></tr>
+                <tr><td class="k" data-l="Group">Workload</td><td class="n" data-l="Sections">Day profile, load profile, system metrics, waits</td><td class="m vw" data-l="Views">SYSSTAT, SYSMETRIC_SUMMARY, SYSTEM_EVENT, BG_EVENT_SUMMARY</td></tr>
                 <tr><td class="k" data-l="Group">SQL</td><td class="n" data-l="Sections">Top SQL five ways with plan changes, per-SQL ASH, SQL Monitor</td><td class="m vw" data-l="Views">SQLSTAT, SQLTEXT, ACTIVE_SESS_HISTORY, REPORTS</td></tr>
                 <tr><td class="k" data-l="Group">Storage, config</td><td class="n" data-l="Sections">Top segments and files by I/O, I/O by file type, changed parameters</td><td class="m vw" data-l="Views">SEG_STAT, FILESTATXS, IOSTAT_FILETYPE, PARAMETER</td></tr>
               </tbody>

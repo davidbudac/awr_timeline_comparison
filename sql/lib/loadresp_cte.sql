@@ -17,7 +17,7 @@
 --             t_hi plus 15 min so the Current end snap is inside)
 --   lr_snaps  every snapshot of the span whose PREVIOUS snapshot (same
 --             dbid, instance) has the same startup_time: the restart
---             guard of sections 00 / 10 (a first interval after a bounce
+--             guard (a first interval after a bounce
 --             is partial and left out)
 --   lr_cur    the Current window's valid (dbid, instance, snap range)
 --   lr_pts    one row per (dbid, snap_id): end_ts, cur (1 = inside the
@@ -26,7 +26,7 @@
 --             (User Calls / Executions / Logical Reads / Database Time
 --             Per Sec) SUM, SQL Service Response Time (a ratio) AVG.
 --
--- The metric list is fixed here (template-independent, like section 13):
+-- The metric list is fixed here (template-independent):
 -- the section must have the same axes under every template.
 -- Substitution variables: dbid_list, inst_num (via the parent's CTE).
 -- No tilde-words in comments below.

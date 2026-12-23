@@ -2,7 +2,7 @@
 -- sql/lib/js_wait_colors.plsql
 --
 -- Wait-class colour map shared by every chart that stacks by wait_class
--- (sections 09 ASH timeline + 10 DB time summary). Approximation of the
+-- (the Activity charts, the per-SQL ASH cards). Approximation of the
 -- Oracle Enterprise Manager 13c "Top Activity" / ASH analytics palette;
 -- exact OEM hex codes drift across releases so these are eyeballed
 -- conventions, not lifted from a docs page. Charts fall back to their

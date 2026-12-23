@@ -66,9 +66,8 @@ GRANT SELECT ON DBA_HIST_REPORTS             TO <user>;
 GRANT SELECT ON V_$DATABASE                  TO <user>;
 GRANT SELECT ON V_$INSTANCE                  TO <user>;
 -- Optional: without them the report still runs, and the section shows a
--- one-line "needs SELECT on ..." note instead of its chart.
+-- one-line "needs SELECT on ..." note instead of its numbers.
 GRANT SELECT ON DBA_HIST_EVENT_HISTOGRAM     TO <user>;  -- Wait latency histograms
-GRANT SELECT ON DBA_HIST_SQL_PLAN            TO <user>;  -- Plan shape (plan trees)
 GRANT SELECT ON DBA_HIST_SERVICE_NAME        TO <user>;  -- Who added the load: service names
 GRANT SELECT ON DBA_HIST_PDB_INSTANCE        TO <user>;  -- Who added the load: PDB names
 GRANT SELECT ON DBA_HIST_OSSTAT              TO <user>;  -- Host and memory: host CPU, load, paging
@@ -76,18 +75,9 @@ GRANT SELECT ON DBA_HIST_PGASTAT             TO <user>;  -- Host and memory: PGA
 GRANT SELECT ON DBA_HIST_MEM_DYNAMIC_COMP    TO <user>;  -- Host and memory: buffer cache, shared / large pool
 GRANT SELECT ON DBA_HIST_MEMORY_RESIZE_OPS   TO <user>;  -- Host and memory: SGA resize operations
 GRANT SELECT ON DBA_HIST_UNDOSTAT            TO <user>;  -- Host and memory: undo, ORA-01555
-GRANT SELECT ON DBA_OBJECTS                  TO <user>;  -- Plan shape: objects (created, last DDL, status)
-GRANT SELECT ON DBA_TAB_STATISTICS           TO <user>;  -- Plan shape: table statistics now
-GRANT SELECT ON DBA_TAB_STATS_HISTORY        TO <user>;  -- Plan shape: when table statistics changed
-GRANT SELECT ON DBA_INDEXES                  TO <user>;  -- Plan shape: index status / visibility
--- Read only when the report runs in a CDB root (CDB$ROOT) and a plan comes
--- from a PDB: the same four through their CDB_ twins. A common user sees a
--- PDB's rows there only with CONTAINER_DATA for it, e.g.
--- ALTER USER <user> SET CONTAINER_DATA = ALL CONTAINER = CURRENT;
-GRANT SELECT ON CDB_OBJECTS                  TO <user>;  -- Plan shape from the root: a PDB's objects
-GRANT SELECT ON CDB_TAB_STATISTICS           TO <user>;  -- Plan shape from the root: a PDB's table statistics
-GRANT SELECT ON CDB_TAB_STATS_HISTORY        TO <user>;  -- Plan shape from the root: a PDB's statistics history
-GRANT SELECT ON CDB_INDEXES                  TO <user>;  -- Plan shape from the root: a PDB's indexes
+-- Not read by the report: only for running the plan-change card's copyable
+-- "Next step" query (DBMS_XPLAN.DISPLAY_AWR of the old and the new plan).
+GRANT SELECT ON DBA_HIST_SQL_PLAN            TO <user>;
 -- Only if you use side/create_weekly_baselines.sql (optional, writes baselines):
 GRANT EXECUTE ON DBMS_WORKLOAD_REPOSITORY    TO <user>;
 ```
@@ -192,8 +182,8 @@ HH24:MI`, 24-hour clock) and a label. Copy
 Then pass its path as the `marker_file` argument (wrapper) or
 `DEFINE marker_file = 'my_markers.sql'` (pure SQL\*Plus). Markers appear on
 every dated chart: the Activity charts (in every view), the
-Timeline's window grid ruler (drawn inline, offline too), the finding cards' window bars, the
-hourly ASH timeline, the DB-time summary, and the per-SQL ASH cards.
+Timeline's window grid ruler (drawn inline, offline too), the finding cards' window bars and
+the per-SQL ASH cards.
 
 **File-free markers** — if you'd rather not keep a file on disk, pass the
 same milestones inline. Each is `WHEN|LABEL`, joined by `;;`:
@@ -289,8 +279,8 @@ console has the same feature as a per-DB heatmap band via
 
 By default only one thing in the report reaches the network: the Apache
 ECharts library that draws the larger All-sections charts (wait stacked
-bars, top-SQL bump chart, hourly ASH timeline, DB time over the span, I/O
-trends, SQL Monitor scatter). The Summary and Timeline views — finding
+bars, top-SQL bump chart, per-SQL ASH cards, I/O trends, SQL Monitor
+scatter). The Summary and Timeline views — finding
 cards, window bars, band glyphs, micro strips, the Activity charts
 — are inline SVG/CSS and never need it. When the CDN is blocked the report
 still opens and every table renders; an amber "Charts hidden" banner
@@ -487,13 +477,12 @@ name where it is thick enough over the name's width (up to six a chart).
    one line of counts (open when there is no finding).
 6. **Evidence library** — every other section as one line with its
    status ("4 of 14 events moved", "none differ"); click a line to open the
-   section in place. Six rows start open only when their status names
+   section in place. Four rows start open only when their status names
    something no finding, plan-change card or verdict note already names:
    Top SQL (the top statement), Foreground waits (the wait classes that
-   moved), Who added the load (the value on the DB time card), Plan shape
-   (the statements that changed plan), Window similarity (the Baseline
-   check note) and Volume vs unit cost (the statements slower per run); they
-   also start open when the report has no finding card, otherwise shut.
+   moved), Who added the load (the value on the DB time card) and Window
+   similarity (the Baseline check note); they also start open when the
+   report has no finding card, otherwise shut.
 
 **The band glyph** is how every scored row reads: *Normal range* (prior
 mean ± 2σ) · a dot on a −4σ … +8σ axis over the shaded ±1σ / ±2σ zones
@@ -501,8 +490,8 @@ mean ± 2σ) · a dot on a −4σ … +8σ axis over the shaded ±1σ / ±2σ zo
 · the z-score · the change vs the prior mean (`▲ ×4.2` from twice the
 mean, else a percentage). The **Trend** cells of the tables are 13-bar
 micro strips: one bar per window from zero, the normal zone shaded, Current
-last. The **Reading the charts** guide and **About this report** at the end
-of every view explain each chart and every method note.
+last. **About this report** at the end of every view holds the method
+notes.
 
 ### Machine-readable result
 
@@ -545,12 +534,13 @@ headline and wait lanes by the size of their change. The Day profile
 ### All sections
 
 Every section, full size: Findings (one table per domain with the band
-columns), Load profile, System metrics, Foreground / Background waits, Top
+columns), Load profile, System metrics (its last rows show usage the
+template does not list elsewhere: transactions, logons, open cursors, block
+changes, I/O MB/s, ...; they are not scored), Foreground / Background waits, Top
 SQL (seven rankings as tabs, *Biggest change* first, + bump chart + the
 per-SQL pool), Top SQL ASH cards, SQL Monitor, Segment I/O, File I/O,
-Parameter changes, the hourly ASH timeline, DB time over the span,
-Utilization, Windows (begin / end snap ids, skipped windows and why) and
-the Day profile.
+Parameter changes, Windows (begin / end snap ids, skipped windows and why)
+and the Day profile.
 
 - **Windows** — restart, a DBID change, a missing snapshot or one more
   than 15 min off the window edge SKIPS a window; it is excluded from the
@@ -565,7 +555,7 @@ the Day profile.
 
 ### Diagnostic views
 
-Eleven views answer the questions the tables leave open. Each is a row of the
+Seven views answer the questions the tables leave open. Each is a row of the
 Summary's evidence library (one-line answer; open it in place) and a full
 section in All sections, next to the table it extends. All are inline SVG /
 HTML, so they work offline; each carries a computed **Reads as:** sentence
@@ -573,13 +563,9 @@ and a table of its numbers. They explain; none of them adds a finding.
 
 | View | The question it answers |
 |---|---|
-| **Instance map** | *Where* in the database is the problem? The findings on a picture of the instance (network, CPU, locks, parse, buffer cache, writers, datafiles, redo, temp); click an area for its finding card. |
 | **Load vs response time** | More load, or something broken? Every snapshot interval as load against response time, with the normal curve for that load. |
 | **Before and after a release** | What moved across a release marker (or any window boundary you pick), against each metric's usual variation. |
 | **Wait latency histograms** | Did every wait get a little slower, or did a slow tail appear? The shape behind each top wait's average. Optional grant: `DBA_HIST_EVENT_HISTOGRAM`. |
-| **Blocking** | Who held the sessions that waited, how many were stuck behind each holder, and is this much blocking normal for this hour? |
-| **Volume vs unit cost** | For each statement / wait event that costs more: did it run more often (application) or did each run get slower (database)? |
-| **Plan shape, old vs new** | Where inside a changed plan the time goes: old and new plan as icicle charts, per plan line from ASH. Optional grant: `DBA_HIST_SQL_PLAN`. |
 | **Trend breaks** | *When* did it start? The whole span against its seasonal normal, with a change-point scan that dates the shift and names the nearest release. Also in the Timeline view. |
 | **Window similarity** | Are the prior windows a fair picture of normal? A window-by-window similarity matrix, and a what-if that re-scores the report without a window you drop. |
 | **Who added the load** | Which service, module, machine, program or user (or PDB) is behind the extra active sessions? Foreground ASH per compared window, the values whose time rose first. Optional grants for names: `DBA_HIST_SERVICE_NAME`, `DBA_HIST_PDB_INSTANCE` (without them: hashes / ids). |
@@ -841,28 +827,26 @@ SQL> @side/create_weekly_baselines.sql
 │   ├── 00_params.sql                -- top bar, rail, views, verdict, Timeline skeleton
 │   ├── 01_windows.sql               -- snapshot window matching
 │   ├── 02_load_profile.sql          -- SYSSTAT deltas (per template)
-│   ├── 03_sysmetric.sql             -- SYSMETRIC averages (per template)
+│   ├── 03_sysmetric.sql             -- SYSMETRIC averages (per template) + usage rows (not scored)
 │   ├── 04_waits_fg.sql              -- foreground waits (per template)
 │   ├── 05_waits_bg.sql              -- background waits (per template)
 │   ├── 06_top_sql.sql               -- Top-N SQL
 │   ├── 07_summary.sql               -- z-score findings: Summary cards + per-domain tables
 │   ├── 08_overview.sql              -- Summary strip: DB time per window
-│   ├── 09_ash_timeline.sql          -- hourly ASH timeline + the Activity charts' payloads (+ 1-min detail)
-│   ├── 10_db_time_summary.sql       -- full-span DB time stacked area
+│   ├── 09_ash_timeline.sql          -- the Activity charts' data (+ 1-min detail) and the Timeline's activity row
 │   ├── 11_top_sql_ash_breakdown.sql -- per-Top-N-SQL ASH cards
 │   ├── 12_param_changes.sql         -- parameters that differ across windows (+ config card)
-│   ├── 13_utilization.sql           -- database utilization profile (usage overview)
 │   ├── 14_segment_io.sql            -- top segments by I/O per window
 │   ├── 15_file_io.sql               -- per-file / file-type I/O deltas
 │   ├── 16_day_profile.sql           -- Day profile: hour-of-day vs N prior days (profile_days > 0)
 │   ├── 17_narrative.sql             -- verdict pieces: likely source, pills, notes (runs last)
 │   ├── 18_sqlmon.sql                -- SQL Monitor summaries (+ plan-change card)
-│   ├── 19_reference.sql             -- "Reading the charts" guide + About this report
-│   ├── 20_load_response.sql .. 28_release_delta.sql
-│   │                                -- the diagnostic views: load vs response time (20), volume vs
-│   │                                --   unit cost (21), wait latency histograms (22), plan shape (23),
-│   │                                --   blocking (24), onset (25), window similarity (26), instance
-│   │                                --   map (27), before / after a release (28)
+│   ├── 19_reference.sql             -- About this report (method notes)
+│   ├── 20_load_response.sql .. 30_host_memory.sql
+│   │                                -- the diagnostic views: load vs response time (20), wait latency
+│   │                                --   histograms (22), trend breaks (25), window similarity (26),
+│   │                                --   before / after a release (28), who added the load (29), host
+│   │                                --   and memory (30)
 │   ├── fleet/                       -- fleet-report sections (spooled by awr_fleet_extract.sql)
 │   │   ├── 00_fleet_chrome.sql      -- shared page head/CSS/JS + inline-SVG renderers
 │   │   ├── 01_row.sql               -- summary row + detail scaffold + ASH bands

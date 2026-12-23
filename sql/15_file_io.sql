@@ -11,7 +11,7 @@
 -- detail table carries the file-type numbers so the offline (no-CDN)
 -- report still shows them.
 --
--- Template-INDEPENDENT on purpose, like sections 13 and 14: the file
+-- Template-INDEPENDENT on purpose, like section 14: the file
 -- I/O view should look the same no matter which triage template the
 -- caller picked, so there is no targets file under templates/.
 --
