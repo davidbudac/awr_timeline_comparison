@@ -315,11 +315,11 @@ done
 
 # ----------------------------------------------------------------------
 # 19. Every report <section> opts into its views explicitly: a numbered
-#     section must carry class="vw ..." (or be one of the view-less
-#     reference sections, guide / about, shown in every view).
+#     section must carry class="vw ..." (or be the view-less About
+#     section, shown in every view).
 # ----------------------------------------------------------------------
 for f in sql/[0-9]*.sql; do
-    grep -n "<section id=" "$f" | grep -v 'class="vw ' | grep -v -E 'id="(guide|about)"' \
+    grep -n "<section id=" "$f" | grep -v 'class="vw ' | grep -v -E 'id="about"' \
       | while IFS= read -r line; do
         finding section-view-class "$f:${line%%:*}" "<section> without class=\"vw in-s|in-t|in-a\" -- declare which views show it"
     done
@@ -423,14 +423,16 @@ done
 #     never fired on a real DB).  (a) Every single-DB file that includes
 #     the template's sysstat_load_targets.sql must read it through
 #     @@sql/lib/load_pairs_cte.sql (which routes DB time / DB CPU to
-#     DBA_HIST_SYS_TIME_MODEL); (b) no 'DB CPU' filter within 8 lines after
+#     DBA_HIST_SYS_TIME_MODEL), unless it reads no SYSSTAT at all (03 uses
+#     the list as names only); (b) no 'DB CPU' filter within 8 lines after
 #     a dba_hist_sysstat reference (the NOT IN exclusion is allowed).
 #     Fleet files are fleet-owned and out of scope.
 # ----------------------------------------------------------------------
 for f in awr_trend.sql sql/[0-9]*.sql sql/lib/*.sql sql/lib/*.plsql; do
     [ -f "$f" ] || continue
     if grep -qE '^[[:space:]]*@@~template_dir/sysstat_load_targets\.sql' "$f" \
-       && ! grep -qE '^[[:space:]]*@@sql/lib/load_pairs_cte\.sql' "$f"; then
+       && ! grep -qE '^[[:space:]]*@@sql/lib/load_pairs_cte\.sql' "$f" \
+       && grep -v -E '^[[:space:]]*--' "$f" | grep -i -E 'dba_hist_sysstat' >/dev/null; then
         finding sysstat-db-cpu "$f" "includes sysstat_load_targets.sql without @@sql/lib/load_pairs_cte.sql -- 'DB CPU' is not a SYSSTAT row; read LOAD targets through the include"
     fi
     awk -v f="$f" '
@@ -568,7 +570,7 @@ for f in sql/lib/no_design.sql sql/lib/design_head.sql sql/lib/design_tail.sql \
 done
 
 # ----------------------------------------------------------------------
-# 34. The visualization sections (20-28) and the fleet co-anomaly grid
+# 34. The visualization sections (20-30) and the fleet co-anomaly grid
 #     ship generated stylesheets / scripts.  sql/lib/viz_head.sql must
 #     include only files that exist (a missing one aborts the run), and the
 #     fleet's generated pair must match its source
@@ -588,17 +590,14 @@ if [ -f sql/fleet/src/fleet_js2plsql.sh ]; then
 fi
 
 # ----------------------------------------------------------------------
-# 35. Optional grants.  DBA_HIST_EVENT_HISTOGRAM (22), DBA_HIST_SQL_PLAN
-#     (23), DBA_HIST_SERVICE_NAME and DBA_HIST_PDB_INSTANCE (29),
-#     DBA_HIST_OSSTAT, DBA_HIST_PGASTAT, DBA_HIST_MEM_DYNAMIC_COMP,
-#     DBA_HIST_MEMORY_RESIZE_OPS and DBA_HIST_UNDOSTAT (30), and the
-#     dictionary views DBA_OBJECTS, DBA_TAB_STATISTICS,
-#     DBA_TAB_STATS_HISTORY and DBA_INDEXES (23, plan 047; no other
-#     single-DB file reads them, the fleet / side/ are not scanned) and
-#     their CDB_ twins CDB_OBJECTS, CDB_TAB_STATISTICS,
-#     CDB_TAB_STATS_HISTORY and CDB_INDEXES (23, read only from a CDB root
-#     for the objects of a PDB's plan) are not
-#     in the README's required grant list, so a section may read them
+# 35. Optional grants.  DBA_HIST_EVENT_HISTOGRAM (22), DBA_HIST_SERVICE_NAME and
+#     DBA_HIST_PDB_INSTANCE (29), DBA_HIST_OSSTAT, DBA_HIST_PGASTAT,
+#     DBA_HIST_MEM_DYNAMIC_COMP, DBA_HIST_MEMORY_RESIZE_OPS and
+#     DBA_HIST_UNDOSTAT (30) are not in the README's required grant list;
+#     nor are DBA_HIST_SQL_PLAN, DBA_OBJECTS, DBA_INDEXES,
+#     DBA_TAB_STATISTICS, DBA_TAB_STATS_HISTORY and their CDB_ twins (no
+#     section reads these today, the check stays in case one does; the
+#     fleet / side/ are not scanned).  A section may read any of them
 #     only through dynamic SQL inside a handler for ORA-00942 / ORA-01031:
 #     a static FROM would abort the whole report (WHENEVER SQLERROR EXIT)
 #     for an analyst user without the grant.  A dynamic

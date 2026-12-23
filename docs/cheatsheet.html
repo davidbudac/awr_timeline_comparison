@@ -338,8 +338,7 @@
 <div class="doc-body">
   <p>
     Annotate the dated charts (the Activity charts at the top of every view, the
-    Timeline view's window ruler, the finding cards' window bars, ASH timeline,
-    DB-time summary, per-SQL ASH cards) with your own milestones — a patch, an index rebuild, a stats
+    Timeline view's window ruler, the finding cards' window bars, per-SQL ASH cards) with your own milestones — a patch, an index rebuild, a stats
     gather, an incident — so a spike lines up with a known change. Optional: no
     <code>marker_file</code> means no markers and no change to the report.
   </p>
@@ -445,8 +444,7 @@ SQL</pre><button class="copy" type="button" data-copy="cs-nowrapper-2"><svg view
     and the Summary and Timeline views (finding cards, window bars, band glyphs,
     micro strips, the Activity charts) are inline SVG. Its one network
     dependency is the Apache ECharts library that draws the larger All-sections
-    charts (wait-class bars, top-SQL bump chart, hourly ASH timeline, DB time,
-    I/O trends). When it can't load, the
+    charts (wait-class bars, top-SQL bump chart, per-SQL ASH cards, I/O trends). When it can't load, the
     tables still render every number and an amber “Charts hidden” banner explains
     why. The <code>echarts</code> var (env var <code>ECHARTS</code> in the wrapper)
     controls where it loads from:
@@ -509,8 +507,7 @@ line=<span class="s">"$(grep -nF "src=\"$lib\"" "$html" | head -1 | cut -d: -f1)
   <h3>“Walk me through the last 12 hours hour by hour”</h3>
 <div class="lcode"><pre id="cs-playbooks-2">./run_awr_trend.sh user/pw@svc AUTO 1 12 10 0 1 h</pre><button class="copy" type="button" data-copy="cs-playbooks-2"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
   <p class="aside">The Activity charts at the top (by wait class and by wait event) show the
-  twelve hours in one span; the <strong>Timeline</strong> view's window grid puts them side by side; <strong>All sections</strong>
-  adds the hourly ASH timeline and the DB time stacked areas.</p>
+  twelve hours in one span; the <strong>Timeline</strong> view's window grid puts them side by side.</p>
 
   <h3>“Did yesterday's batch differ from the previous five Tuesdays?”</h3>
 <div class="lcode"><pre id="cs-playbooks-3"><span class="c"># Set target_end to the end of the batch window.</span>

@@ -1,6 +1,7 @@
 """Twin of sql/03_sysmetric.sql: DBA_HIST_SYSMETRIC_SUMMARY per-window
 AVG pivot over the comprehensive template's sysmetric_targets.sql.
 Single instance, so is_additive (SUM vs AVG across instances) is a no-op.
+USAGE = the SQL's usage rows under that template: last, never scored.
 
 Plan 041: the Current window's peak (the SQL's largest MAXVAL) and a plain
 delta against the prior windows' peaks.  The model carries hourly averages
@@ -27,6 +28,13 @@ TARGETS = [
     'User Calls Per Sec', 'User Commits Per Sec', 'User Rollbacks Per Sec',
     'Executions Per Sec', 'Hard Parse Count Per Sec', 'Total Parse Count Per Sec',
     'Session Count', 'Network Traffic Volume Per Sec', 'SQL Service Response Time',
+]
+
+# the usage rows (after the scored rows, in this order): the SQL's usage_list
+# less what the comprehensive template shows here or in Load profile
+USAGE = [
+    'User Transaction Per Sec', 'Current Logons Count', 'Current Open Cursors Count',
+    'DB Block Changes Per Sec', 'I/O Megabytes per Second',
 ]
 
 _ORDER = {
@@ -68,9 +76,8 @@ METRIC_UNIT = {
     'Session Count': 'Sessions',
     'Network Traffic Volume Per Sec': 'Bytes Per Second',
     'SQL Service Response Time': 'CentiSeconds Per Call',
-    # section 13's extra names
+    # the usage list
     'User Transaction Per Sec': 'Transactions Per Second',
-    'Open Cursors Per Sec': 'Cursors Per Second',
     'Current Logons Count': 'Logons',
     'Current Open Cursors Count': 'Cursors',
     'DB Block Changes Per Sec': 'Blocks Per Second',
@@ -140,10 +147,16 @@ def header03(w) -> str:
 def _row_cells(w, name, vals) -> str:
     """_pivot.row_cells with the plan-041 peak cells after the band cells"""
     mu, sd, n = baseline(vals)
-    bucket = policy_bucket('METRIC', name, None, vals[0], mu, sd, n)
+    if name in USAGE:
+        band = band_cells(vals[0], mu, sd, n, None, "N",
+                          '<span class="imm" title="a usage figure: shown for context, never a finding">'
+                          'not scored</span>', "Y")
+    else:
+        bucket = policy_bucket('METRIC', name, None, vals[0], mu, sd, n)
+        band = band_cells(vals[0], mu, sd, n, bucket, "N", "", "N")
     pk = peak_series(w, name, vals)
     return (cur_cell(vals)
-            + band_cells(vals[0], mu, sd, n, bucket, "N", "", "N")
+            + band
             + peak_cells(pk[0], pk[1:])
             + '<td class="trend" data-spark="' + spark_vals(vals)
             + '" data-spark-title="' + esc(name) + '"></td>'
@@ -156,7 +169,8 @@ def emit(w) -> str:
                '<small class="h2sub">SYSMETRIC averages per window, Current against its normal range</small></h2>')
     out.append('<table id="sysmetric">' + header03(w) + '<tbody>')
 
-    for name in sorted(TARGETS, key=lambda s: (_ORDER.get(s, 99), s)):
+    names = sorted(TARGETS, key=lambda s: (_ORDER.get(s, 99), s)) + USAGE
+    for name in names:
         vals = metric_series(w, name)
         unit = METRIC_UNIT.get(name, '') if any(v is not None for v in vals) else ''
         out.append('<tr id="' + anchor_id('metric', name) + '" data-imp="' + is_essential('METRIC', name)
@@ -167,7 +181,7 @@ def emit(w) -> str:
 
     out.append('</tbody></table>')
     host = metric_series(w, 'Host CPU Utilization (%)')[0] if 'Host CPU Utilization (%)' in TARGETS else None
-    out.append(lib_ls('metrics', str(len(TARGETS)) + ' metric' + ('' if len(TARGETS) == 1 else 's')
+    out.append(lib_ls('metrics', str(len(names)) + ' metric' + ('' if len(names) == 1 else 's')
                       + ('; host CPU <b>' + fmt_num(host) + '%</b>' if host is not None else ''))
                + '</section>')
     out.append('<!-- AWR-SECTION: 03_sysmetric END -->')

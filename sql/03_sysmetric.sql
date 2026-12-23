@@ -10,6 +10,12 @@
 -- A per-instance maximum is not additive (instances need not peak in the
 -- same minute), so with more than one instance the peak is the largest
 -- single-instance value, labelled "max per instance", for every metric.
+-- The last rows are usage figures, NEVER scored (plain delta, hollow band
+-- dot, no finding): the metrics of the former Utilization section that the
+-- active template shows neither here nor in Load profile.  Five under
+-- comprehensive (transactions, logged-on users, open cursors, block
+-- changes, I/O volume); simple and dev list fewer metrics, so they get
+-- more.
 -- Read-only: no scratch table.
 --
 
@@ -68,8 +74,43 @@ BEGIN
         WITH
         @@sql/lib/windows_cte.sql
         ,
-        targets AS (
+        tpl_targets AS (
             @@~template_dir/sysmetric_targets.sql
+        ),
+        -- names only (which rows Load profile shows): no value is read here
+        tpl_loads AS (
+            @@~template_dir/sysstat_load_targets.sql
+        ),
+        -- the usage list, each with the Load profile row that shows the same
+        -- quantity ('-' = none); every one is a rate or a count (additive)
+        usage_list AS (
+            SELECT 'User Transaction Per Sec'        AS metric_name, '-'                                  AS stat_name FROM dual UNION ALL
+            SELECT 'User Commits Per Sec'                          , 'user commits'                                    FROM dual UNION ALL
+            SELECT 'User Rollbacks Per Sec'                        , 'user rollbacks'                                  FROM dual UNION ALL
+            SELECT 'Executions Per Sec'                            , 'execute count'                                   FROM dual UNION ALL
+            SELECT 'User Calls Per Sec'                            , 'user calls'                                      FROM dual UNION ALL
+            SELECT 'Total Parse Count Per Sec'                     , 'parse count (total)'                             FROM dual UNION ALL
+            SELECT 'Open Cursors Per Sec'                          , 'opened cursors cumulative'                       FROM dual UNION ALL
+            SELECT 'Logons Per Sec'                                , 'logons cumulative'                               FROM dual UNION ALL
+            SELECT 'Session Count'                                 , '-'                                               FROM dual UNION ALL
+            SELECT 'Current Logons Count'                          , '-'                                               FROM dual UNION ALL
+            SELECT 'Current Open Cursors Count'                    , '-'                                               FROM dual UNION ALL
+            SELECT 'Logical Reads Per Sec'                         , 'session logical reads'                           FROM dual UNION ALL
+            SELECT 'Physical Reads Per Sec'                        , 'physical reads'                                  FROM dual UNION ALL
+            SELECT 'Physical Writes Per Sec'                       , 'physical writes'                                 FROM dual UNION ALL
+            SELECT 'DB Block Changes Per Sec'                      , '-'                                               FROM dual UNION ALL
+            SELECT 'Redo Generated Per Sec'                        , 'redo size'                                       FROM dual UNION ALL
+            SELECT 'I/O Megabytes per Second'                      , '-'                                               FROM dual UNION ALL
+            SELECT 'Network Traffic Volume Per Sec'                , 'bytes sent via SQL*Net to client'                FROM dual
+        ),
+        -- the template's metrics (scored), then the usage rows it lacks
+        targets AS (
+            SELECT metric_name, is_additive, 'Y' AS scored FROM tpl_targets
+            UNION ALL
+            SELECT u.metric_name, 'Y', 'N'
+            FROM   usage_list u
+            WHERE  u.metric_name NOT IN (SELECT metric_name FROM tpl_targets)
+            AND    u.stat_name   NOT IN (SELECT stat_name FROM tpl_loads)
         ),
         -- Per-snap cluster value: SUM across instances for additive
         -- metrics (rates/counters), AVG across instances for ratios
@@ -107,7 +148,7 @@ BEGIN
             FROM   dual CONNECT BY LEVEL <= ~weeks_back + 1
         ),
         grid AS (
-            SELECT t.metric_name, w.week_offset, f.avg_value, f.metric_unit,
+            SELECT t.metric_name, t.scored, w.week_offset, f.avg_value, f.metric_unit,
                    f.peak_value, f.n_inst
             FROM   targets t
             CROSS JOIN all_weeks w
@@ -115,7 +156,7 @@ BEGIN
                    ON f.metric_name = t.metric_name
                   AND f.week_offset = w.week_offset
         )
-        SELECT metric_name,
+        SELECT metric_name, scored,
                MAX(metric_unit) AS metric_unit,
                MAX(CASE WHEN week_offset = 0 THEN avg_value END) AS cur_val,
                MAX(avg_value) AS row_max,
@@ -138,8 +179,9 @@ BEGIN
                                              'NLS_NUMERIC_CHARACTERS=''.,'''))
                    WITHIN GROUP (ORDER BY week_offset ASC), 2) AS week_vals
         FROM   grid
-        GROUP BY metric_name
-        ORDER BY CASE metric_name
+        GROUP BY metric_name, scored
+        ORDER BY CASE scored WHEN 'Y' THEN 0 ELSE 1 END,
+            CASE metric_name
             WHEN 'Average Active Sessions'                       THEN 1
             WHEN 'Host CPU Utilization (%)'                      THEN 2
             WHEN 'Database CPU Time Ratio'                       THEN 3
@@ -161,6 +203,12 @@ BEGIN
             WHEN 'Logons Per Sec'                                THEN 19
             WHEN 'Network Traffic Volume Per Sec'                THEN 20
             WHEN 'SQL Service Response Time'                     THEN 21
+            WHEN 'Open Cursors Per Sec'                          THEN 30
+            WHEN 'User Transaction Per Sec'                      THEN 31
+            WHEN 'Current Logons Count'                          THEN 32
+            WHEN 'Current Open Cursors Count'                    THEN 33
+            WHEN 'DB Block Changes Per Sec'                      THEN 34
+            WHEN 'I/O Megabytes per Second'                      THEN 35
             ELSE 99 END,
             metric_name
     ) LOOP
@@ -181,8 +229,13 @@ BEGIN
               || '<td class="num cell-bar" data-w="0"' || fmt_num_title(m.cur_val) || '>'
               || '<span class="bg" style="width:' || TO_CHAR(v_pct, 'FM990D0') || '%"></span>'
               || '<span class="v"><b>' || fmt_num(m.cur_val) || '</b></span></td>';
-        v_bucket := policy_bucket('METRIC', m.metric_name, NULL, m.cur_val, m.mu, m.sd, m.n_prior);
-        v_row := v_row || band_cells(m.cur_val, m.mu, m.sd, m.n_prior, v_bucket);
+        IF m.scored = 'Y' THEN
+            v_bucket := policy_bucket('METRIC', m.metric_name, NULL, m.cur_val, m.mu, m.sd, m.n_prior);
+            v_row := v_row || band_cells(m.cur_val, m.mu, m.sd, m.n_prior, v_bucket);
+        ELSE
+            v_row := v_row || band_cells(m.cur_val, m.mu, m.sd, m.n_prior, NULL, 'N',
+                '<span class="imm" title="a usage figure: shown for context, never a finding">not scored</span>', 'Y');
+        END IF;
         -- plan 041: the Current peak (data-pk = the raw value), then a plain
         -- delta against the prior windows' peaks
         IF m.cur_peak IS NULL THEN

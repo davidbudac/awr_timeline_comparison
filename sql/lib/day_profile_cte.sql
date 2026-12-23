@@ -10,7 +10,7 @@
 -- Consumed substitution vars: profile_days, target_end_resolved, dbid_list,
 -- inst_num.
 --
--- Method (the LAG-delta time-range scan of sections 00/10, NOT windows_cte,
+-- Method (a LAG-delta time-range scan, NOT windows_cte,
 -- which only yields weeks_back+1 windows of win_hours each):
 --   dp_snaps   every snapshot in [target_end - (N+1) days, target_end],
 --              plus its predecessor via LAG (per dbid + instance)

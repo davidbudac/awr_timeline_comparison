@@ -6,8 +6,8 @@
 --   1. Initialises window.AWR_MARKERS = [] (each marker config line then
 --      pushes a {t,label} object onto it; see sql/lib/marker.sql).
 --   2. Defines window.AWR_markLine(catLabels) -> an ECharts markLine
---      config object (or null) for the calendar-timeline charts in
---      sections 00/09/10/11.
+--      config object (or null) for the calendar-timeline charts of
+--      section 11 (the Activity charts draw their own flags).
 --
 -- The dated charts use a `category` x-axis whose labels are
 -- 'YYYY-MM-DD HH24:MI' strings, not a real time axis, so each marker is
@@ -25,8 +25,7 @@
 -- timestamps while the emitted xAxis value stays the visible display
 -- label.  When `isoCats` is omitted or mismatched in length, the display
 -- labels double as the time source — so the calendar charts
--- (00/09/10/11), which already use full ISO labels, call this with one
--- arg exactly as before and are unaffected.
+-- (11), which already use full ISO labels, call this with one arg.
 --
 BEGIN
     DBMS_OUTPUT.PUT_LINE('<script>');

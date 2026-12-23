@@ -6,7 +6,7 @@
 -- A scatter, x = load, y = response time, from DBA_HIST_SYSMETRIC_SUMMARY:
 --   * one small dot per snapshot interval of the full span (the earliest
 --     compared window start to the Current window end), restart-guarded
---     like sections 00 / 10 (sql/lib/loadresp_cte.sql);
+--     with the restart guard (sql/lib/loadresp_cte.sql);
 --   * one dot per compared prior window and the Current window, the
 --     window average computed exactly as section 03 does (per snap: SUM
 --     across instances for a rate, AVG for the response-time ratio; then
@@ -29,7 +29,7 @@
 -- prior windows' ratios, same rule).  The section explains; it never adds
 -- a finding (no counts, no rail pill).
 --
--- Fixed metric list (template-independent, like 13).  Read-only.
+-- Fixed metric list (template-independent).  Read-only.
 --
 
 SET DEFINE '~'

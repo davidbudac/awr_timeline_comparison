@@ -686,7 +686,7 @@ def _split_block(w, sid, agg, ex, wn, wsx) -> list[str]:
                 rule = "ap"
                 rd = ("application wait carries " + _sqx_pct(share(5))
                       + " of the per-run rise: that is row-lock waits, usually, so it points at sessions "
-                        "blocking this one (the Blocking view names them) rather than at the statement itself.")
+                        "blocking this one rather than at the statement itself.")
             elif _ge(share(4), _SQX_PART):
                 rule = "cc"
                 rd = ("concurrency wait carries " + _sqx_pct(share(4))

@@ -563,7 +563,7 @@
           <div id="marker_rows"></div>
           <button type="button" class="mk-add" id="marker_add">+ Add a milestone</button>
           <div class="help">A release, a patch, an incident: each becomes a vertical line on the Activity charts, the
-            ASH timeline and the per-window trend charts, and a flag on the window grid when it falls between windows.
+            per-SQL ASH cards and the per-window trend charts, and a flag on the window grid when it falls between windows.
             They ride inline in the command (no file to save); a straight apostrophe in a label becomes a typographic one.
             Milestones outside the compared span are kept in the legend but not drawn.</div>
         </div>
@@ -1005,7 +1005,7 @@ function renderWill(cfg, v){
     {on:true, html:'<b>Timeline grid</b> with '+((wb||0)+1)+' window columns: metrics, waits, objects, SQL and parameter changes side by side', k:'weeks_back'},
     {on:true, html:'<b>'+t.load+' load stats, '+t.metric+' system metrics, '+t.wait+'</b> scored (template <code>'+t.name+'</code>)', k:'template'},
     {on:true, html:'<b>Top '+(cfg.top_n||'?')+' SQL</b> by elapsed, CPU, gets, reads and executions, each with an ASH breakdown', k:'top_n'},
-    {on:true, html:'Segment and file I/O, changed init parameters, utilization profile', k:'template'},
+    {on:true, html:'Segment and file I/O, changed init parameters', k:'template'},
     {on:cfg.sqlmon==='Y', html:'<b>SQL Monitor</b>: plan changes, DOP downgrades, errors, new statements'+(cfg.sqlmon==='Y'?'':' (skipped)'), k:'sqlmon'},
     {on:pd>0, html:'<b>Day profile</b>'+(pd>0?': each hour of the last 24 h vs '+pd+' prior day'+(pd===1?'':'s'):' (off)'), k:'profile_days'},
     {on:true, html: cfg.inst_num==='0' ? 'All RAC instances aggregated' : '<b>Instance '+esc(cfg.inst_num)+' only</b>', k:'inst_num'},

@@ -1,8 +1,9 @@
 """
-Twin of sql/09_ash_timeline.sql -- hourly ASH stacked-area timeline by
-wait_class over the full compared span (range_start = target_end -
+Twin of sql/09_ash_timeline.sql -- the ASH payloads (AWR_DATA.ashx / .ashe)
+of the Activity charts, the DB time card and the Timeline's Activity lane
+row, over the full compared span (range_start = target_end -
 weeks_back*step_hours/24 - win_hours/24 .. target_end), ON-CPU -> 'CPU',
-Idle excluded, AAS = samples / (360 * bucket_hours).
+Idle excluded.  The section shows nothing of its own.
 
 Data source: HourMetrics.ash_class (already 'CPU'-keyed, Idle excluded)
 for every hour ending in (range_start, range_end]; bucket b (label =
@@ -32,15 +33,14 @@ spread with its class's minute counts as the weights, so the event chart's
 minutes track the class chart's (they differ by rounding only; in the SQL
 both come from the same samples and stack to the same totals).
 
-ashx.pk + the "Busiest minute per window" table (plan 041) derive from the
-same synthetic minutes: per valid window inside the fine reach, the minute
-with the most samples over every class (the earliest on a tie) / 6.
+ashx.pk (plan 041) derives from the same synthetic minutes: per valid
+window inside the fine reach, the minute with the most samples over every
+class (the earliest on a tie) / 6.
 
-ashx.cpu + the "CPU capacity per window" table (plan 042): cpu_count is a
-fixed CPU_COUNT (the model has no such parameter); DB CPU per valid window
-is the model's own time-model 'DB CPU' over the window's span, so the DB
-time card's capacity row agrees with the DB CPU the report shows elsewhere;
-ASH on CPU is winfg's CPU value.
+ashx.cpu (plan 042): cpu_count is a fixed CPU_COUNT (the model has no such
+parameter); DB CPU per valid window is the model's own time-model 'DB CPU'
+over the window's span, so the DB time card's capacity row agrees with the
+DB CPU the report shows elsewhere; ASH on CPU is winfg's CPU value.
 """
 from __future__ import annotations
 
@@ -49,12 +49,9 @@ import re
 from datetime import timedelta
 
 from awrdemo import chrome, helpers, model
-from awrdemo.helpers import ora_round, to_char_fixed, ts_min
+from awrdemo.helpers import ora_round, ts_min
 
 SQL = chrome.sql_path("sql/09_ash_timeline.sql")
-
-PALETTE = ('["#2563eb","#a855f7","#14b8a6","#f59e0b","#ef4444","#ec4899","#6366f1",'
-           '"#84cc16","#f97316","#0ea5e9","#d946ef","#64748b"]')
 
 
 def put_clob_chunked(payload: str) -> list[str]:
@@ -75,26 +72,6 @@ def put_clob_chunked(payload: str) -> list[str]:
     return out
 
 
-def bucket_label(bh: float) -> str:
-    if bh == 1:
-        return "1-hour"
-    if bh < 1 and (bh * 60) % 1 == 0:
-        return str(round(bh * 60)) + "-min"
-    return helpers.to_char_trim(bh, 2) + "-hour"
-
-
-def windows_json(w) -> str:
-    """windows_rollup -> [["start","end","w-N"|"current","1"|"0"], ...]
-    ORDER BY week_offset DESC (oldest first).  valid_flag is a STRING
-    (F15: the JS compares w[3]!=="0")."""
-    parts = []
-    for win in sorted(w.windows, key=lambda x: -x.week_offset):
-        lbl = "current" if win.week_offset == 0 else "w-" + str(win.week_offset)
-        parts.append('["' + ts_min(win.win_start_ts) + '","' + ts_min(win.win_end_ts)
-                     + '","' + lbl + '",' + ('"1"' if win.valid_flag == "Y" else '"0"') + "]")
-    return "[" + ",".join(parts) + "]"
-
-
 def emit(w) -> str:
     L = [t for t, _ in chrome.put_lines(SQL)]
     out = []
@@ -103,20 +80,8 @@ def emit(w) -> str:
     range_end = w.target_end
     total_hours = max((range_end - range_start).total_seconds() / 3600, 1)
     total_buckets = max(int(-(-total_hours // bh)), 1)     # CEIL
-    blabel = bucket_label(bh)
-    hourly = "hourly" if bh == 1 else blabel
 
     out.append(L[0])
-    out.append('<section id="ash-timeline" class="vw in-a"><h2>Active sessions'
-               '<small class="h2sub">ASH by wait class, ' + hourly + ', '
-               + ts_min(range_start) + ' &rarr; ' + ts_min(range_end)
-               + '; compared windows shaded</small></h2>')
-    ci = L.index('<div class="chart-wrap chart-ash" id="ash-timeline-stack"></div>')   # anchor, not an index
-    out.append(L[ci])   # chart div
-
-    # ---- aggregate: (bucket, wait_class) -> samples ; class totals
-    cells: dict[tuple[int, str], int] = {}
-    class_totals: dict[str, int] = {}
     # (bucket, [week_offsets the samples fall in], class, samples, foreground
     # samples) for the Timeline.  A sample belongs to EVERY window whose
     # [start, start + win_hours) holds it (j_lo .. j_hi window steps after
@@ -141,8 +106,6 @@ def emit(w) -> str:
             if n <= 0:
                 continue
             nfg = max(0, int(ora_round(smp - bgs.get(wc, 0.0), 0)))
-            cells[(b, wc)] = cells.get((b, wc), 0) + n
-            class_totals[wc] = class_totals.get(wc, 0) + n
             cells_by_hour.append((b, wks, wc, n, nfg))
             fine_src["cls"].setdefault(int(round(hh)), {})[wc] = n
         evs = {}
@@ -158,46 +121,14 @@ def emit(w) -> str:
                 events_by_hour.append((b, wks, ev, n))
                 fine_src["ev"].setdefault(int(round(hh)), {})[ev] = n
 
-    hours_json = "[" + ",".join('"' + ts_min(range_start + timedelta(hours=b * bh)) + '"'
-                                for b in range(total_buckets)) + "]"
-
-    out.append(L[ci + 1])   # <script>
-    out.append(L[ci + 2])   # (function(){
-    out.append(L[ci + 3])   # AWR_DATA.ashTimeline = {
-    out.append("hours:")
-    out.extend(put_clob_chunked(hours_json))
-    out.append(",")
-    out.append("windows:" + windows_json(w) + ",")
-    out.append("classes:[")
-    order = sorted(class_totals.items(), key=lambda kv: (-kv[1], kv[0]))
-    first = True
-    for wc, _tot in order:
-        vals = []
-        for b in range(total_buckets):
-            n = cells.get((b, wc), 0)
-            vals.append(to_char_fixed(n / (bh * 360), 4))
-        if first:
-            first = False
-        else:
-            out.append(",")
-        out.append('{"name":"' + wc.replace('"', '\\"') + '","vals":[')
-        out.extend(put_clob_chunked(",".join(vals)))
-        out.append("]}")
-    out.append("]};")
-    ei = L.index("if(!window.echarts) return;")
-    out.append(L[ei])
-    out.append(L[ei + 1])
-    out.append("var d=AWR_DATA.ashTimeline, palette=" + PALETTE + ";")
-    out.extend(L[ei + 3:L.index("</script>", ei + 3) + 1])      # verbatim ECharts init .. </script>
     out.extend(_timeline(w, range_start, total_hours, total_buckets, bh, cells_by_hour, events_by_hour,
                          _Fine(w, range_start, range_end, fine_src)))
-    out.append("</section>")
     out.append(L[-1])
     return "\n".join(out)
 
 
 # ---------------------------------------------------------------------
-# v1.6.0 Timeline: AWR_DATA.ashx + the Activity lane row (same scan)
+# AWR_DATA.ashx + the Activity lane row (same scan)
 # ---------------------------------------------------------------------
 _CLS_RANK = {"CPU": 1, "User I/O": 2, "System I/O": 3, "Commit": 4, "Application": 5,
              "Concurrency": 6, "Network": 7, "Configuration": 8, "Scheduler": 9,
@@ -432,10 +363,7 @@ def _timeline(w, range_start, total_hours, total_buckets, bh, cells_by_hour, eve
     # the SQL's fine_head follows the cpu object's own '},' (no '],' here)
     out.extend(fine.block([(lambda c: lambda hb, mi: fine.cls(hb, c)[mi])(c) for c in classes])[1:])
     out.extend(_events(w, range_start, total_hours, cbh, m, nc, events_by_hour, fine))
-    table = _pk_table(w, range_start, fine, valid, bool(totals), wtot, pkv, pkm)
-    table += _cpu_table(w, cpn, cpu, wfcells, valid, bool(totals))
     if not totals:
-        out.extend(table)
         return out
     prior = [wtot[k] for k in range(w.weeks_back, 0, -1) if valid.get(k) == "Y"]
     cur = wtot[0]
@@ -462,22 +390,21 @@ def _timeline(w, range_start, total_hours, total_buckets, bh, cells_by_hour, eve
                 + helpers.esc(classes[k]) + ' '
                 + re.sub(r"<[^>]+>", "", helpers.delta_span(cc[k], cm[k], None, "Y")) + '</span>')
     gut += '</div>'
-    row = ('<div class="r ash" id="tl-ash-timeline" data-v="' + tot + '"'
+    row = ('<div class="r ash" id="tl-activity" data-v="' + tot + '"'
            ' data-name="Active sessions (ASH)" data-unit="AAS" role="row">'
            '<div class="l" role="rowheader"><span class="nm">'
-           + helpers.ent('Active sessions', 'ash-timeline', 'chart') + '</span>'
+           + helpers.ent('Active sessions', 'activity', 'chart') + '</span>'
            '<span class="sub">ASH, by wait class</span><ul class="leg">' + leg + '</ul>'
            '<span class="axn" aria-hidden="true"></span></div>')
     for k in range(w.weeks_back, -1, -1):
         row += ('<div class="c' + (" cur" if k == 0 else "") + '" data-w="' + str(k)
                 + '"><span class="v">' + helpers.fmt_num(wtot[k]) + '</span></div>')
     out.append(helpers.tl_open('activity') + row + gut + '</div>' + helpers.tl_close())
-    out.extend(table)
     return out
 
 
 # ---------------------------------------------------------------------
-# plan 041: each window's busiest minute (ashx.pk + the table)
+# plan 041: each window's busiest minute (ashx.pk)
 # ---------------------------------------------------------------------
 def _peaks(w, fine, classes, valid, any_ash):
     """{week_offset: AAS}, {week_offset: minute since range_start}; only a
@@ -520,50 +447,8 @@ def _pk_lines(w, range_start, pkv, pkm):
     return out
 
 
-def _pk_table(w, range_start, fine, valid, any_ash, wtot, pkv, pkm):
-    win = {x.week_offset: x for x in w.windows}
-    out = ['<h3 class="pk-h">Busiest minute per window</h3>'
-           '<p class="note pk-note">The busiest minute of each compared window, from the same ASH scan: all sessions,'
-           ' samples in that minute &divide; 6 (ASH keeps one sample every 10 s, so the value moves in steps of 1/6).'
-           ' Next to the window&rsquo;s average it tells a short burst from a busy hour. Not scored. Blank for a skipped window'
-           ' and for windows past the 1-minute reach (at most 40000 minutes, the most recent windows first).</p>',
-           '<table id="ash-peaks" data-nocount><thead><tr><th>Window</th><th>Start</th>'
-           '<th class="num" title="ASH samples in the window &divide; 360 &divide; window hours, all sessions">Average (AAS)</th>'
-           '<th class="num" title="the window&#39;s busiest minute: its ASH samples, all sessions, &divide; 6">Busiest minute (AAS)</th>'
-           '<th>At</th><th class="num" title="busiest minute &divide; the window&#39;s average">&times; average</th>'
-           '</tr></thead><tbody>']
-    for k in range(w.weeks_back + 1):
-        j = w.weeks_back - k
-        if k in pkv:
-            why = None
-        elif not any_ash:
-            why = "no ASH samples"
-        elif valid.get(k) != "Y":
-            why = "skipped window"
-        elif j < fine.jmin:
-            why = "outside the 1-minute reach"
-        else:
-            why = "no minute"
-        row = ('<tr><td data-w="' + str(k) + '">'
-               + ("Current" if k == 0 else "&minus;" + w.offset_labels[k - 1]) + '</td>'
-               + '<td>' + (ts_min(win[k].win_start_ts) if k in win else "&mdash;") + '</td>'
-               + '<td class="num">' + (helpers.fmt_num(wtot[k]) if any_ash else "&mdash;") + '</td>')
-        if why is None:
-            ts = _pk_ts(range_start, pkm[k])
-            row += ('<td class="num" data-pk="' + aas_tok(pkv[k]) + '">' + helpers.fmt_num(pkv[k]) + '</td>'
-                    + '<td title="' + ts + '">' + (ts if w.win_hours >= 24 else ts[11:]) + '</td>'
-                    + '<td class="num">' + ("&times;" + to_char_fixed(ora_round(pkv[k] / wtot[k], 1), 1)
-                                            if wtot.get(k, 0) > 0 else "&mdash;") + '</td>')
-        else:
-            row += ('<td class="num">&mdash;</td><td><span class="imm">' + why
-                    + '</span></td><td class="num">&mdash;</td>')
-        out.append(row + '</tr>')
-    out.append('</tbody></table>')
-    return out
-
-
 # ---------------------------------------------------------------------
-# plan 042: CPU capacity per window (ashx.cpu + the table)
+# plan 042: CPU capacity per window (ashx.cpu)
 # ---------------------------------------------------------------------
 # The modelled host: a fixed cpu_count (the model has no parameter for it).
 # 16 puts the busiest hours' DB CPU (about 10 AAS) visibly below it and the
@@ -612,47 +497,4 @@ def _cpu_lines(w, cpn, cpu, wfcells, valid, any_ash):
                + ',"used":' + (aas_tok(cpu[0]) if 0 in cpu else "null")
                + ',"pct":' + (aas_tok(cpu[0] / cpn[0] * 100) if 0 in cpn and 0 in cpu else "null")
                + ',"ash":' + (aas_tok(ash) if ash is not None else "null") + '}},')
-    return out
-
-
-def _cpu_table(w, cpn, cpu, wfcells, valid, any_ash):
-    win = {x.week_offset: x for x in w.windows}
-    out = ['<h3 class="cpu-h">CPU capacity per window</h3>'
-           '<p class="note cpu-note"><code>cpu_count</code> = the CPU threads the instance may use (the instance-caging limit when'
-           ' Resource Manager caps it), at each window&rsquo;s end snapshot, summed over the instances; not the host&rsquo;s cores.'
-           ' DB CPU = the time model&rsquo;s CPU time of foreground sessions over the window, in active sessions. ASH counts a session'
-           ' <i>on CPU</i> also while it waits for one in the run queue, so foreground ASH on CPU clearly above DB CPU means sessions'
-           ' were queued for a CPU; ASH keeps one sample every 10 s, so a small difference is noise. Not scored.</p>',
-           '<table id="ash-cpu" data-nocount><thead><tr><th>Window</th><th>Start</th>'
-           '<th class="num" title="cpu_count at the window&#39;s end snapshot (DBA_HIST_PARAMETER), summed over the instances">cpu_count</th>'
-           '<th class="num" title="DB CPU (DBA_HIST_SYS_TIME_MODEL) over the window &divide; its span: CPUs busy with foreground work">DB CPU (AAS)</th>'
-           '<th class="num" title="DB CPU &divide; cpu_count">% of cpu_count</th>'
-           '<th class="num" title="ASH samples of foreground sessions on CPU &divide; 360 &divide; window hours (running or waiting for a CPU)">ASH on CPU, foreground (AAS)</th>'
-           '<th class="num" title="ASH on CPU minus DB CPU: above 0 by more than the sampling noise = sessions waiting for a CPU">ASH &minus; DB CPU</th>'
-           '</tr></thead><tbody>']
-    for k in range(w.weeks_back + 1):
-        why = "skipped window" if valid.get(k) != "Y" else None
-        cw = _cpu_ash(w, k, wfcells, any_ash)
-        row = ('<tr><td data-w="' + str(k) + '">'
-               + ("Current" if k == 0 else "&minus;" + w.offset_labels[k - 1]) + '</td>'
-               + '<td>' + (ts_min(win[k].win_start_ts) if k in win else "&mdash;") + '</td>')
-        if why is not None:
-            row += ('<td class="num"><span class="imm">' + why + '</span></td>'
-                    '<td class="num">&mdash;</td><td class="num">&mdash;</td>')
-        else:
-            row += (('<td class="num" data-cpu-n="' + aas_tok(cpn[k]) + '">' + helpers.fmt_int(cpn[k]) + '</td>')
-                    if k in cpn else '<td class="num"><span class="imm">no cpu_count row</span></td>')
-            row += (('<td class="num" data-cpu-used="' + aas_tok(cpu[k]) + '">' + helpers.fmt_num(cpu[k]) + '</td>')
-                    if k in cpu else '<td class="num"><span class="imm">no DB CPU row</span></td>')
-            row += ('<td class="num">' + (str(int(ora_round(cpu[k] / cpn[k] * 100, 0))) + '%'
-                                          if k in cpn and k in cpu else '&mdash;') + '</td>')
-        row += '<td class="num">' + (helpers.fmt_num(cw) if cw is not None else '&mdash;') + '</td>'
-        if why is None and cw is not None and k in cpu:
-            d = ora_round(cw - cpu[k], 2)
-            row += ('<td class="num">' + ('&minus;' if d < 0 else '+' if d > 0 else '')
-                    + to_char_fixed(abs(d), 2) + '</td>')
-        else:
-            row += '<td class="num">&mdash;</td>'
-        out.append(row + '</tr>')
-    out.append('</tbody></table>')
     return out

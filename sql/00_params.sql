@@ -493,8 +493,8 @@ BEGIN
     -- run metadata, verdict banner, all-movers list, compared-windows
     -- strip and its full-span DB-time chart) is retired.  The verdict hero
     -- opens <main> below; the run metadata lives in the top bar, the About
-    -- fold (19) and the footer; the full-span DB time is section 10 and
-    -- the compared windows are section 01 (All sections).
+    -- fold (19) and the footer; the full-span activity is
+    -- the Activity charts and the compared windows are section 01.
 
     -- =========================================================
     -- Sticky table-of-contents nav. Same anchor IDs the dense
@@ -554,10 +554,9 @@ BEGIN
         || '<a href="#lane-config" data-nodot>Configuration</a>'
         -- The All sections view's order (_style.sql "All sections order"):
         -- load and waits, SQL, storage and config, then the whole span.
-        -- the visualization sections (20-28) sit next to the section they
-        -- extend; the three "first question" ones lead, right after Findings
+        -- the visualization sections (20-29) sit next to the section they
+        -- extend; the "first question" ones lead, right after Findings
         || '<b>Diagnosis</b>'
-        || '<a href="#instance-map" data-nodot>Instance map</a>'
         || '<a href="#load-response" data-nodot>Load vs response time</a>'
         || '<a href="#release-delta" data-nodot>Before / after release</a>'
         || '<a href="#who" data-nodot>Who added the load</a>'
@@ -567,24 +566,18 @@ BEGIN
         || '<a href="#waits-fg">Waits &mdash; foreground</a>'
         || '<a href="#wait-hist" data-nodot>Wait latency</a>'
         || '<a href="#waits-bg">Waits &mdash; background</a>'
-        || '<a href="#blocking" data-nodot>Blocking</a>'
         || '<b>SQL</b>'
         || '<a href="#topsql">Top SQL</a>'
-        || '<a href="#volume-cost" data-nodot>Volume vs unit cost</a>'
         || '<a href="#topsql-ash">Top SQL &mdash; ASH</a>'
         -- SQL Monitor link only when section 18 runs (sqlmon not 'N').
         || CASE WHEN '~sqlmon_on' = 'Y'
                 THEN '<a href="#sqlmon">SQL Monitor</a>' ELSE '' END
-        || '<a href="#plan-flame" data-nodot>Plan shape</a>'
         || '<b>Storage &amp; config</b>'
         || '<a href="#segment-io">Segment I/O</a>'
         || '<a href="#file-io">File I/O</a>'
         || '<a href="#param-changes">Parameters</a>'
         || '<b>Whole span</b>'
-        || '<a href="#ash-timeline">ASH timeline</a>'
-        || '<a href="#db-time-summary">DB time</a>'
         || '<a href="#onset" data-nodot>Trend breaks</a>'
-        || '<a href="#utilization">Utilization</a>'
         || '<a href="#host-memory" data-nodot>Host and memory</a>'
         || '<a href="#windows">Windows</a>'
         || '<a href="#win-sim" data-nodot>Window similarity</a>'
@@ -594,7 +587,6 @@ BEGIN
                 THEN '<a href="#day-profile">Day profile</a>' ELSE '' END
         -- Shown in every view (sql/19_reference.sql).
         || '<b id="rail-ref">Reference</b>'
-        || '<a href="#guide" data-nodot>Reading the charts</a>'
         || '<a href="#about" data-nodot>About this report</a>'
         || '</div>'
         || '<div class="rail-foot">'
@@ -1086,7 +1078,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('  }');
     DBMS_OUTPUT.PUT_LINE('}');
     DBMS_OUTPUT.PUT_LINE('doc.querySelectorAll("main > section > h2").forEach(function(h2){');
-    DBMS_OUTPUT.PUT_LINE('  var sec=h2.parentNode; if(sec.id==="overview"||sec.id==="guide"||h2.querySelector(".meta")) return;');
+    DBMS_OUTPUT.PUT_LINE('  var sec=h2.parentNode; if(sec.id==="overview"||h2.querySelector(".meta")) return;');
     DBMS_OUTPUT.PUT_LINE('  var n=secCounts(sec); if(!n[0]&&!n[1]) return;');
     DBMS_OUTPUT.PUT_LINE('  var m=doc.createElement("span"); m.className="meta";');
     DBMS_OUTPUT.PUT_LINE('  if(n[0]) m.innerHTML+="<span><i class=\"dotk large\"></i>"+n[0]+" large</span>";');
@@ -1159,7 +1151,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('function viewNote(){');
     DBMS_OUTPUT.PUT_LINE('  var mn=doc.getElementById("main-start"); if(!mn) return;');
     DBMS_OUTPUT.PUT_LINE('  var n=doc.getElementById("view-note");');
-    DBMS_OUTPUT.PUT_LINE('  if(!n){ n=doc.createElement("p"); n.id="view-note"; n.className="view-note"; var g=doc.getElementById("guide"); if(g&&g.parentNode===mn) mn.insertBefore(n,g); else mn.appendChild(n); }');
+    DBMS_OUTPUT.PUT_LINE('  if(!n){ n=doc.createElement("p"); n.id="view-note"; n.className="view-note"; var g=doc.getElementById("about"); if(g&&g.parentNode===mn) mn.insertBefore(n,g); else mn.appendChild(n); }');
     DBMS_OUTPUT.PUT_LINE('  n.innerHTML="";');
     DBMS_OUTPUT.PUT_LINE('  n.appendChild(doc.createTextNode(hiddenSecs.length?("Summary view: "+hiddenSecs.length+" more section"+(hiddenSecs.length===1?"":"s")+" and the per-metric detail tables are in All sections ("+hiddenSecs.join(", ")+")."):"Summary view: the per-metric detail tables are in All sections."));');
     DBMS_OUTPUT.PUT_LINE('  var b=doc.createElement("button"); b.type="button"; b.textContent="Show all sections"; b.addEventListener("click",function(){ setView("all",true); }); n.appendChild(b);');
@@ -1184,7 +1176,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('  if(vis.length){ vis[0].classList.add("lib-first"); vis[vis.length-1].classList.add("lib-last"); }');
     DBMS_OUTPUT.PUT_LINE('}');
     -- plan 040 (+ follow-up): a row that starts open and carries data-news (Top SQL,
-    -- Foreground waits, Who, Plan shape, Window similarity, Volume vs unit cost) shuts when
+    -- Foreground waits, Who, Window similarity) shuts when
     -- everything its status line is about (data-news, set by lib_news in
     -- sql/lib/band_glyph.plsql) is already on a finding or plan-change card.
     -- Runs once, here, before the first libViews(); a reader's later click,

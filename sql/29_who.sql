@@ -14,13 +14,13 @@
 -- samples / 360 / win_hours (section 09's win).  A sample counts toward
 -- EVERY compared window that holds it (overlapping windows each count it).
 -- Only VALID windows (valid_windows, per instance: snapshot range + sample
--- time, section 24's join); a skipped window is unknown (an empty slot in
+-- time); a skipped window is unknown (an empty slot in
 -- the Trend), a valid window without a sample for a value is 0.
 --
 -- ONE bounded ASH scan, aggregated first to (window, service, module,
 -- machine, program, user, container) and then multiplied by a 6-row
 -- generator (one row per dimension) -- not GROUPING SETS (its rewrite
--- raises ORA-00905 on the # column names in 19c, see section 24).  Per
+-- raises ORA-00905 on the # column names in 19c).  Per
 -- dimension the query keeps the 40 values with the most samples over all
 -- compared windows (analytic DENSE_RANK) and sums the rest into one
 -- "(others)" value, so the fetch stays small whatever the cardinality:
@@ -45,7 +45,7 @@
 -- the total foreground rise (number + CSS bar) and a micro strip; never a
 -- severity, a count or a crit / warn row (tables data-nocount).
 --
--- Names.  ALL_USERS (public) for user_id, as section 24 ("user id N
+-- Names.  ALL_USERS (public) for user_id ("user id N
 -- (container c)" for a user of another container).  When the samples carry
 -- more than one container (the condition that shows the PDB dimension),
 -- EVERY user label carries its container's name, as the PDB dimension

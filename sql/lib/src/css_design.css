@@ -221,7 +221,7 @@ body.d-dash .drow .dimp{display:inline-block;font-size:11px;line-height:18px;pad
 .fc .cfg-wg{overflow-x:auto;overscroll-behavior-x:contain}
 .fc .cfg-more a{color:var(--ink-soft);text-decoration:underline;text-decoration-color:var(--rule);text-underline-offset:3px}
 
-/* ==== 10. normal grid, notes, library rows, guide ==== */
+/* ==== 10. normal grid, notes, library rows ==== */
 .calm-notes .note{border-color:var(--hairline)}
 #s-normal .calm-fold > summary{border-radius:var(--radius)}
 .nr{border-bottom-color:var(--line-soft)}

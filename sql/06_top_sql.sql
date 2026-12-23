@@ -2482,7 +2482,7 @@ BEGIN
                         ELSIF sqx_s(5) >= c_sqx_part THEN
                             v_xrule := 'ap';
                             v_xrd := 'application wait carries ' || sqx_pct(sqx_s(5))
-                                || ' of the per-run rise: that is row-lock waits, usually, so it points at sessions blocking this one (the Blocking view names them) rather than at the statement itself.';
+                                || ' of the per-run rise: that is row-lock waits, usually, so it points at sessions blocking this one rather than at the statement itself.';
                         ELSIF sqx_s(4) >= c_sqx_part THEN
                             v_xrule := 'cc';
                             v_xrd := 'concurrency wait carries ' || sqx_pct(sqx_s(4))

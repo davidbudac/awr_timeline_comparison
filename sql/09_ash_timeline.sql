@@ -1,31 +1,34 @@
 --
 -- 09_ash_timeline.sql
--- Active-Session timeline from DBA_HIST_ACTIVE_SESS_HISTORY, stacked by
--- wait_class (ON-CPU rows bucketed as 'CPU', Idle waits excluded).
--- Spans from (target_end - weeks_back*step_hours/24 days - win_hours) up to
--- target_end, so every compared window is covered in context. Renders below
--- the Headline metrics (hero strip) via flexbox order.
+-- Active sessions from DBA_HIST_ACTIVE_SESS_HISTORY (ON-CPU rows bucketed
+-- as 'CPU', Idle waits excluded) over the full span: from (target_end -
+-- weeks_back*step_hours/24 days - win_hours) up to target_end, so every
+-- compared window is covered in context.
+--
+-- This section shows nothing of its own: it is the DATA of the "Activity,
+-- whole span" charts at the top of every view (section#activity, skeleton
+-- in 00_params.sql, drawn by sql/lib/js_timeline.plsql), of the DB time
+-- card's ASH bars, "Peak" and "CPU" rows, and of the Timeline's Activity
+-- lane row.  (Its own hourly chart and its two per-window tables were
+-- removed: the Activity charts show the same samples.)
 --
 -- Bucket width = ~bucket_hours = LEAST(step_hours, 1). For sub-hour cadences
 -- (e.g. 15-min comparisons), buckets shrink to step_hours so each window is
--- still a single bar; for hourly+ cadences, buckets stay 1h.
+-- still a single bucket; for hourly+ cadences, buckets stay 1h.
 --
 -- ASH persists 1 in 10 in-memory samples, i.e. one row per session per 10s,
 -- so a fully-busy session contributes 360 rows/hour. AAS for a bucket is
 -- sample_count / (bucket_hours * 360).
 --
--- v1.6.0 (Mock D): the SAME scan (one pass over
--- DBA_HIST_ACTIVE_SESS_HISTORY, grouped also by the compared window a
--- sample falls in and by wait event) feeds the "Activity, whole span"
--- charts at the top of every view (section#activity, skeleton in
--- 00_params.sql, drawn by sql/lib/js_timeline.plsql):
+-- ONE scan of DBA_HIST_ACTIVE_SESS_HISTORY, grouped by bucket, wait class,
+-- wait event, the compared windows a sample falls in and its minute:
 -- window.AWR_DATA.ashx = {t0, end, bh, wh, classes, vals, win, winfg}
 --   t0 / end   span start / end ('YYYY-MM-DD HH24:MI'), bh = chart bucket
 --              in hours = this section's own fine bucket (bucket_hours:
---              1 h, or the cadence when it is shorter), the grid of the
---              All-sections chart above; coarsened to a whole multiple
---              of it only past 10000 buckets (more than a year of hourly
---              buckets: 52 weekly or 365 daily windows stay hourly).  The
+--              1 h, or the cadence when it is shorter); coarsened to a
+--              whole multiple of it only past 10000 buckets (more than a
+--              year of hourly buckets: 52 weekly or 365 daily windows stay
+--              hourly).  The
 --              cap bounds the payload (about 5 bytes a value, 30 series
 --              at most: under 1.5 MB) and the client draws at most one
 --              step per pixel column (js_timeline downsamples, keeping
@@ -78,9 +81,7 @@
 -- sessions (the minute's samples over every class / 6) and the minute's
 -- start; [k, null, null] = unknown (a skipped window, a window outside
 -- the fine reach above, or no ASH sample at all) -- never 0 for unknown.
--- Ties: the earliest minute.  Not scored.  The same numbers, with each
--- window's average, are the table "Busiest minute per window" at the end
--- of this section (JS off shows it).
+-- Ties: the earliest minute.  Not scored.
 -- ashx.cpu (plan 042) = {n, used, cur} -- the CPU capacity of each
 -- compared window, oldest first, null = unknown (a skipped window, a
 -- window where one instance was skipped, a missing row), never 0:
@@ -96,8 +97,7 @@
 --         card's capacity row and the Activity chart's cpu_count line
 --         (js_timeline).  ASH counts a session ON CPU while it runs OR
 --         waits in the run queue; DB CPU counts only the CPU used.
--- Not scored.  The same numbers are the table "CPU capacity per window"
--- after "Busiest minute per window".
+-- Not scored.
 -- plus the Activity lane's row (sql/lib/timeline.plsql; Current vs the
 -- mean of the valid prior windows, not scored).  A sample belongs to
 -- EVERY window whose span [start, start + win_hours) contains it: with
@@ -121,39 +121,18 @@ DECLARE
     v_bucket_hours  NUMBER := ~bucket_hours;          -- 0.25 .. 1
     v_total_buckets NUMBER;
     v_total_hours   NUMBER;
-    -- Compact, human-readable label for v_bucket_hours, used in the section
-    -- title and prose. "15-min", "1-hour", or "X.YY-hour" for odd fractions.
-    v_bucket_label  VARCHAR2(32);
-    -- v_hours_json + v_class_vals are CLOBs so a long span with many
-    -- buckets (e.g. weeks_back=4 at 15-min cadence -> 2700+ buckets)
-    -- can't overflow PL/SQL's 32767-byte VARCHAR2 limit and abort the
-    -- chart with ORA-06502.  v_windows_json stays VARCHAR2 (one entry
-    -- per compared window, bounded by weeks_back+1).
-    v_hours_json   CLOB;
+    -- A CLOB, so a long span with many buckets (weeks_back=4 at 15-min
+    -- cadence -> 2700+ buckets) can't overflow PL/SQL's 32767-byte
+    -- VARCHAR2 limit and abort the run with ORA-06502.
     v_class_vals   CLOB;
-    v_windows_json VARCHAR2(32767);
-    v_buf          VARCHAR2(64);
-    v_palette      VARCHAR2(400) :=
-        '["#2563eb","#a855f7","#14b8a6","#f59e0b","#ef4444","#ec4899","#6366f1",' ||
-        '"#84cc16","#f97316","#0ea5e9","#d946ef","#64748b"]';
-    v_first        BOOLEAN;
 
-    -- ASH aggregate: one entry per (bucket, wait_class) with sample_count.
-    -- DATE arithmetic at bucket_hours granularity, so DATE keys are fine.
-    TYPE t_cell_key  IS RECORD (
-        bucket_key NUMBER,           -- buckets since v_range_start
-        wait_class VARCHAR2(64)
-    );
+    -- ASH aggregates: "<key>|<class or event>" -> samples
     TYPE t_cell_tab IS TABLE OF NUMBER INDEX BY VARCHAR2(200);
-    v_cells        t_cell_tab;
 
     TYPE t_class_tab IS TABLE OF NUMBER INDEX BY VARCHAR2(64);
     v_class_totals t_class_tab;
 
     v_ck           VARCHAR2(200);
-    v_bk           NUMBER;
-    v_wc           VARCHAR2(64);
-    v_n            NUMBER;
     v_total_n      NUMBER := 0;
     v_aas          NUMBER;
     -- v1.6.0 Timeline: chart buckets (v_m fine buckets each) and windows
@@ -167,7 +146,6 @@ DECLARE
     v_ewcells      t_cell_tab;          -- (week_offset | event)  -> samples
     v_etot         t_class_tab;         -- event -> samples over the span
     v_valid        VARCHAR2(4000);      -- '|k=Y|k=N|...' per window
-    v_cls_order    VARCHAR2(4000);      -- '|CPU|User I/O|...' stacking order
     v_lb           VARCHAR2(32767);     -- lob_add's buffer (one WRITEAPPEND per 30 KB or so)
     -- the 1-minute detail inside the compared windows (ashx.fine / ashe.fine,
     -- see the header): at most v_fcap minutes; windows j >= v_jmin (window
@@ -193,7 +171,6 @@ DECLARE
     v_ft           t_cell_tab;          -- (minute | 'Other events') -> samples, filled per payload
     v_fm           t_int_tab;           -- plan 041: minute -> samples, every class
     TYPE t_lab_tab IS TABLE OF VARCHAR2(40) INDEX BY PLS_INTEGER;
-    v_wst          t_lab_tab;           -- plan 041: week_offset -> window start
     @@sql/lib/put_clob_chunked.plsql
     @@sql/lib/json_escape.plsql
     @@sql/lib/fmt_num.plsql
@@ -308,7 +285,6 @@ DECLARE
                       WHEN 'Other' THEN 99 ELSE 50 END;
     END cls_rank;
 BEGIN
-    DBMS_LOB.CREATETEMPORARY(v_hours_json, TRUE);
     DBMS_LOB.CREATETEMPORARY(v_class_vals, TRUE);
     SELECT CAST(TO_TIMESTAMP('~target_end_resolved', 'YYYY-MM-DD HH24:MI:SS') AS DATE)
                - ~weeks_back*(~step_hours/24) - ~win_hours/24,
@@ -323,9 +299,8 @@ BEGIN
     -- ROUND drops it and the last partial bucket vanishes.  CEIL always keeps
     -- it; integer cadences give ROUND=CEIL, so aligned runs are unchanged (F4).
     v_total_buckets := GREATEST(CEIL(v_total_hours / v_bucket_hours), 1);
-    -- the Activity charts' bucket: this section's own fine bucket (the
-    -- old ECharts timeline's grid), v_m of them only past 10000 buckets
-    -- (see the header)
+    -- the Activity charts' bucket: v_m fine buckets, more than one only
+    -- past 10000 buckets (see the header)
     v_m  := GREATEST(1, CEIL(v_total_buckets / 10000));
     v_bh := v_m * v_bucket_hours;
     v_nc := CEIL(v_total_buckets / v_m);
@@ -356,29 +331,6 @@ BEGIN
             END IF;
         END IF;
     END LOOP;
-    v_bucket_label  :=
-        CASE WHEN v_bucket_hours = 1 THEN '1-hour'
-             WHEN v_bucket_hours < 1 AND MOD(v_bucket_hours*60, 1) = 0
-                  THEN TO_CHAR(ROUND(v_bucket_hours*60)) || '-min'
-             ELSE TO_CHAR(v_bucket_hours,
-                          'FM999990.99',
-                          'NLS_NUMERIC_CHARACTERS=''.,''') || '-hour'
-        END;
-
-    DBMS_OUTPUT.PUT_LINE('<section id="ash-timeline" class="vw in-a"><h2>Active sessions'
-        || '<small class="h2sub">ASH by wait class, '
-        || CASE WHEN v_bucket_hours = 1 THEN 'hourly' ELSE v_bucket_label END
-        || ', '
-        || TO_CHAR(CAST(v_range_start AS TIMESTAMP), 'YYYY-MM-DD HH24:MI')
-        || ' &rarr; '
-        || TO_CHAR(CAST(v_range_end   AS TIMESTAMP), 'YYYY-MM-DD HH24:MI')
-        || '; compared windows shaded</small></h2>');
-
-    -- Taller container than .chart-big: the stacked area needs room for the
-    -- plot, a top-anchored scrolling legend (so it does not collide with the
-    -- bottom dataZoom slider), and the slider itself at the bottom.
-    DBMS_OUTPUT.PUT_LINE('<div class="chart-wrap chart-ash" id="ash-timeline-stack"></div>');
-
     --
     -- Pull aggregated ASH into a PL/SQL collection.  The view is large;
     -- we GROUP BY the two keys we need so the round trip is small.
@@ -438,12 +390,7 @@ BEGIN
                 v_fm(r.mk) := r.sample_count;
             END IF;
         END IF;
-        v_ck := TO_CHAR(r.bucket_key) || '|' || r.wait_class;
-        IF v_cells.EXISTS(v_ck) THEN
-            v_cells(v_ck) := v_cells(v_ck) + r.sample_count;
-        ELSE
-            v_cells(v_ck) := r.sample_count;
-        END IF;
+        v_total_n := v_total_n + r.sample_count;
         v_ck := TO_CHAR(FLOOR(r.bucket_key / v_m)) || '|' || r.wait_class;
         IF v_ccells.EXISTS(v_ck) THEN
             v_ccells(v_ck) := v_ccells(v_ck) + r.sample_count;
@@ -484,197 +431,26 @@ BEGIN
         END IF;
     END LOOP;
 
-    -- Shared bucket grid (ISO-ish strings, oldest -> newest). Each label is
-    -- the bucket's start instant; with sub-hour bucket_hours, HH24:MI shows
-    -- the minute boundary too.  Built into a CLOB via WRITEAPPEND so a
-    -- long compared span can hold thousands of buckets without overflow.
-    DBMS_LOB.WRITEAPPEND(v_hours_json, 1, '[');
-    FOR b IN 0 .. v_total_buckets - 1 LOOP
-        IF b = 0 THEN
-            v_buf := '"' || TO_CHAR(v_range_start + (b * v_bucket_hours) / 24,
-                                    'YYYY-MM-DD HH24:MI') || '"';
-        ELSE
-            v_buf := ',"' || TO_CHAR(v_range_start + (b * v_bucket_hours) / 24,
-                                     'YYYY-MM-DD HH24:MI') || '"';
-        END IF;
-        DBMS_LOB.WRITEAPPEND(v_hours_json, LENGTH(v_buf), v_buf);
-    END LOOP;
-    DBMS_LOB.WRITEAPPEND(v_hours_json, 1, ']');
-
-    -- Window-band markers, one per compared window, read from the shared
-    -- windows_rollup CTE (per-week_offset roll-up of per-instance windows)
-    -- so the band gets a single Y/N flag per offset regardless of RAC
-    -- instance count.  Built in PL/SQL, not with LISTAGG: at about 50
-    -- bytes a window, SQL's 4000-byte LISTAGG limit (ORA-01489) would
-    -- abort the run past about 78 windows.
+    -- each compared window's validity, from the shared windows_rollup CTE
+    -- (one Y/N per offset whatever the RAC instance count)
     FOR r IN (
         WITH
         @@sql/lib/windows_cte.sql
-        SELECT week_offset, win_start_ts, win_end_ts, valid_flag
+        SELECT week_offset, valid_flag
         FROM   windows_rollup
         ORDER BY week_offset DESC
     ) LOOP
-        v_windows_json := v_windows_json || CASE WHEN v_windows_json IS NOT NULL THEN ',' END
-            || '["' || TO_CHAR(r.win_start_ts, 'YYYY-MM-DD HH24:MI') || '","'
-            || TO_CHAR(r.win_end_ts, 'YYYY-MM-DD HH24:MI') || '","'
-            || CASE WHEN r.week_offset = 0 THEN 'current' ELSE 'w-' || r.week_offset END || '",'
-            || CASE WHEN r.valid_flag = 'Y' THEN '"1"' ELSE '"0"' END || ']';
         v_valid := NVL(v_valid, '|') || r.week_offset || '=' || r.valid_flag || '|';
-        v_wst(r.week_offset) := TO_CHAR(r.win_start_ts, 'YYYY-MM-DD HH24:MI');
     END LOOP;
-    v_windows_json := '[' || v_windows_json || ']';
-
-    -- Emit JS in chunks so no single PUT_LINE exceeds 32767 bytes.
-    DBMS_OUTPUT.PUT_LINE('<script>');
-    DBMS_OUTPUT.PUT_LINE('(function(){');
-    DBMS_OUTPUT.PUT_LINE('AWR_DATA.ashTimeline = {');
-    -- v_hours_json is a CLOB that may exceed 32767 bytes; emit chunked.
-    DBMS_OUTPUT.PUT_LINE('hours:');
-    put_clob_chunked(v_hours_json);
-    DBMS_OUTPUT.PUT_LINE(',');
-    DBMS_OUTPUT.PUT_LINE('windows:' || v_windows_json || ',');
-    DBMS_OUTPUT.PUT_LINE('classes:[');
-
-    -- Emit per-class aligned values (NVL to 0 so the stack stays contiguous).
-    -- Ordered biggest-first so palette[0] goes to the dominant class.
-    -- Walk v_class_totals sorted by magnitude by copying keys into a sorted list.
-    DECLARE
-        TYPE t_kv IS RECORD (k VARCHAR2(64), v NUMBER);
-        TYPE t_klist IS TABLE OF t_kv;
-        v_list t_klist := t_klist();
-        v_tmp  t_kv;
-        v_ci   VARCHAR2(64);
-    BEGIN
-        v_ci := v_class_totals.FIRST;
-        WHILE v_ci IS NOT NULL LOOP
-            v_list.EXTEND;
-            v_list(v_list.LAST).k := v_ci;
-            v_list(v_list.LAST).v := v_class_totals(v_ci);
-            v_ci := v_class_totals.NEXT(v_ci);
-        END LOOP;
-
-        -- Simple selection sort: list is at most a few dozen classes.
-        FOR i IN 1 .. v_list.COUNT - 1 LOOP
-            FOR j IN i + 1 .. v_list.COUNT LOOP
-                IF v_list(j).v > v_list(i).v
-                   OR (v_list(j).v = v_list(i).v AND v_list(j).k < v_list(i).k) THEN
-                    v_tmp := v_list(i); v_list(i) := v_list(j); v_list(j) := v_tmp;
-                END IF;
-            END LOOP;
-        END LOOP;
-
-        v_first := TRUE;
-        FOR i IN 1 .. v_list.COUNT LOOP
-            v_wc := v_list(i).k;
-            -- Reuse the same CLOB across iterations: truncate to 0 then
-            -- WRITEAPPEND. Avoids reallocating a temp LOB per class.
-            DBMS_LOB.TRIM(v_class_vals, 0);
-            FOR b IN 0 .. v_total_buckets - 1 LOOP
-                v_ck := TO_CHAR(b) || '|' || v_wc;
-                IF v_cells.EXISTS(v_ck) THEN
-                    v_n := v_cells(v_ck);
-                ELSE
-                    v_n := 0;
-                END IF;
-                v_total_n := v_total_n + v_n;
-                -- 360 ASH samples == one busy session-hour;
-                -- divide by the bucket width (in hours) to get AAS.
-                v_aas := v_n / (v_bucket_hours * 360);
-                IF b = 0 THEN
-                    v_buf := TO_CHAR(v_aas, 'FM99999990D0000',
-                                     'NLS_NUMERIC_CHARACTERS=''.,''');
-                ELSE
-                    v_buf := ',' || TO_CHAR(v_aas, 'FM99999990D0000',
-                                            'NLS_NUMERIC_CHARACTERS=''.,''');
-                END IF;
-                DBMS_LOB.WRITEAPPEND(v_class_vals, LENGTH(v_buf), v_buf);
-            END LOOP;
-
-            IF v_first THEN v_first := FALSE;
-            ELSE DBMS_OUTPUT.PUT_LINE(','); END IF;
-            -- Emit '{"name":"...","vals":[' prefix, then the CLOB body
-            -- chunked, then ']}'. Newlines between chunks are valid JS
-            -- whitespace inside the array literal.
-            DBMS_OUTPUT.PUT_LINE('{"name":"' || REPLACE(v_wc, '"', '\"')
-                || '","vals":[');
-            put_clob_chunked(v_class_vals);
-            DBMS_OUTPUT.PUT_LINE(']}');
-        END LOOP;
-    END;
-
-    DBMS_OUTPUT.PUT_LINE(']};');
-    DBMS_OUTPUT.PUT_LINE('if(!window.echarts) return;');
-    DBMS_OUTPUT.PUT_LINE('var el=document.getElementById("ash-timeline-stack"); if(!el) return;');
-    DBMS_OUTPUT.PUT_LINE('var d=AWR_DATA.ashTimeline, palette=' || v_palette || ';');
-    DBMS_OUTPUT.PUT_LINE('var cs=getComputedStyle(document.body);');
-    DBMS_OUTPUT.PUT_LINE('var fg=cs.getPropertyValue("--fg").trim()||"#333";');
-    DBMS_OUTPUT.PUT_LINE('var mu=cs.getPropertyValue("--muted").trim()||"#888";');
-    DBMS_OUTPUT.PUT_LINE('var gr=cs.getPropertyValue("--border").trim()||"#e0e0e0";');
-    DBMS_OUTPUT.PUT_LINE('var chart=echarts.init(el);');
-    DBMS_OUTPUT.PUT_LINE('var bandColor="rgba(37,99,235,0.10)", bandCurrent="rgba(37,99,235,0.22)", bandSkip="rgba(148,163,175,0.12)";');
-    -- F15: honor w[3] (valid_flag) -- shade skipped windows in muted grey with
-    -- a "skipped" label instead of a real blue band; and clamp the right edge
-    -- to the last bucket label when the window end has no exact category anchor
-    -- (the current window ends at last-label + bucket, which is off-grid), so
-    -- the final band isn't dropped or short.
-    DBMS_OUTPUT.PUT_LINE('var lastCat=(d.hours&&d.hours.length)?d.hours[d.hours.length-1]:null;');
-    DBMS_OUTPUT.PUT_LINE('function buildMarkAreas(hiSlot){return (d.windows||[]).map(function(w){var valid=w[3]!=="0";var slotLabel=w[2]==="current"?"current":w[2];var hi=(hiSlot!=null)&&((hiSlot===0&&w[2]==="current")||("w-"+hiSlot===w[2]));var a={xAxis:w[0],name:w[2],itemStyle:{color:valid?(w[2]==="current"?bandCurrent:bandColor):bandSkip,opacity:hi?1:(hiSlot!=null?0.35:1),borderColor:hi?fg:null,borderWidth:hi?1.5:0}};if(!valid){a.label={show:true,position:"insideTop",color:mu,fontSize:9,formatter:"skipped",distance:1};}var end=w[1];if(lastCat!==null&&d.hours.indexOf(end)<0)end=lastCat;return [a,{xAxis:end}];});}');
-    DBMS_OUTPUT.PUT_LINE('var markAreaData=buildMarkAreas(null);');
-    -- C3: hide the slider dataZoom (keep the inside/wheel one) when there
-    -- are few enough buckets to read directly, and reclaim the vertical
-    -- space the slider would have used.
-    DBMS_OUTPUT.PUT_LINE('var showSlider=(d.hours||[]).length>24;');
-    DBMS_OUTPUT.PUT_LINE('chart.setOption({');
-    DBMS_OUTPUT.PUT_LINE('  aria:{enabled:true,decal:{show:true}},');
-    DBMS_OUTPUT.PUT_LINE('  tooltip:{trigger:"axis",axisPointer:{type:"line"},');
-    DBMS_OUTPUT.PUT_LINE('    valueFormatter:function(v){return v==null?"\u2014":(+v).toFixed(2);}},');
-    DBMS_OUTPUT.PUT_LINE('  legend:{top:0,left:"center",textStyle:{color:fg,fontSize:11},itemWidth:12,itemHeight:8,type:"scroll"},');
-    DBMS_OUTPUT.PUT_LINE('  grid:{left:50,right:16,top:40,bottom:showSlider?60:24,containLabel:true},');
-    DBMS_OUTPUT.PUT_LINE('  xAxis:{type:"category",data:d.hours,boundaryGap:false,axisLabel:{color:mu,fontSize:10,hideOverlap:true}},');
-    DBMS_OUTPUT.PUT_LINE('  yAxis:{type:"value",name:"Active sessions",nameTextStyle:{color:mu,fontSize:11},axisLabel:{color:mu},splitLine:{lineStyle:{color:gr}}},');
-    DBMS_OUTPUT.PUT_LINE('  dataZoom:[{type:"inside"},{type:"slider",show:showSlider,bottom:8,height:18,textStyle:{color:mu,fontSize:10}}],');
-    DBMS_OUTPUT.PUT_LINE('  series:d.classes.map(function(c,i){');
-    DBMS_OUTPUT.PUT_LINE('    var color=(window.AWR_WAIT_COLORS||{})[c.name]||palette[i%palette.length];');
-    DBMS_OUTPUT.PUT_LINE('    var s={name:c.name,type:"line",stack:"total",smooth:false,symbol:"none",');
-    DBMS_OUTPUT.PUT_LINE('      areaStyle:{opacity:0.85},emphasis:{focus:"series"},');
-    DBMS_OUTPUT.PUT_LINE('      lineStyle:{width:0.5,color:color},');
-    DBMS_OUTPUT.PUT_LINE('      itemStyle:{color:color},');
-    DBMS_OUTPUT.PUT_LINE('      data:c.vals};');
-    DBMS_OUTPUT.PUT_LINE('    if(i===0 && markAreaData.length){');
-    DBMS_OUTPUT.PUT_LINE('      s.markArea={silent:true,data:markAreaData,itemStyle:{opacity:1}};}');
-    DBMS_OUTPUT.PUT_LINE('    if(i===0){var __ml=window.AWR_markLine&&window.AWR_markLine(d.hours); if(__ml) s.markLine=__ml;}');
-    DBMS_OUTPUT.PUT_LINE('    return s;})');
-    DBMS_OUTPUT.PUT_LINE('});');
-    DBMS_OUTPUT.PUT_LINE('new ResizeObserver(function(){chart.resize();}).observe(el);');
-    -- Re-apply axis/legend/dataZoom colors from the CSS vars on theme flip (F14).
-    DBMS_OUTPUT.PUT_LINE('document.addEventListener("awr:theme",function(){var c2=getComputedStyle(document.body),fg2=c2.getPropertyValue("--fg").trim()||"#333",mu2=c2.getPropertyValue("--muted").trim()||"#888",gr2=c2.getPropertyValue("--border").trim()||"#e0e0e0";');
-    DBMS_OUTPUT.PUT_LINE('chart.setOption({legend:{textStyle:{color:fg2}},xAxis:{axisLabel:{color:mu2}},yAxis:{nameTextStyle:{color:mu2},axisLabel:{color:mu2},splitLine:{lineStyle:{color:gr2}}},dataZoom:[{},{textStyle:{color:mu2}}]});});');
-    -- X2: highlight the compared-window markArea band for slot w (0=current,
-    -- 1=first prior, ...); null clears back to the default appearance.
-    DBMS_OUTPUT.PUT_LINE('document.addEventListener("awr:window",function(e){var w=e.detail?e.detail.w:null;chart.setOption({series:[{markArea:{data:buildMarkAreas(w)}}]});});');
-    DBMS_OUTPUT.PUT_LINE('})();');
-    DBMS_OUTPUT.PUT_LINE('</script>');
-
-    -- Empty state: no ASH sample in the whole span -> say so and hide the
-    -- (empty) chart box.  Emitted after the script so the demo twin's
-    -- script slice is unaffected.
-    IF v_total_n = 0 THEN
-        DBMS_OUTPUT.PUT_LINE('<p style="color:var(--muted)">No ASH samples in '
-            || 'DBA_HIST_ACTIVE_SESS_HISTORY for the compared span (an idle database, or '
-            || 'ASH not flushed to AWR). Try a wider <code>win_hours</code>, more <code>weeks_back</code>, or a busier <code>target_end</code>.</p>');
-        DBMS_OUTPUT.PUT_LINE('<script>(function(){var e=document.getElementById("ash-timeline-stack");if(e)e.style.display="none";})();</script>');
-    END IF;
 
     --
-    -- v1.6.0 Timeline: the full-span chart's payload (AWR_DATA.ashx, see
+    -- The Activity charts' payload (AWR_DATA.ashx, see
     -- the header) and the Activity lane's row, both from the scan above.
     --
     DECLARE
         v_ci    VARCHAR2(64);
         v_i     PLS_INTEGER;
         v_k     PLS_INTEGER;
-        v_nm    VARCHAR2(64);
-        v_tmp   VARCHAR2(64);
         v_cov   NUMBER;
         v_n2    NUMBER;
         v_row   VARCHAR2(32767);
@@ -700,15 +476,12 @@ BEGIN
         v_pbest NUMBER;
         v_pmin  NUMBER;
         v_ptok  VARCHAR2(200);
-        v_pwhy  VARCHAR2(200);
         -- plan 042: CPU capacity per window (week_offset -> value), the
-        -- Current window's foreground ASH on CPU, an unknown window's reason
+        -- windows it is unknown for, the Current window's foreground ASH on CPU
         v_cpn   t_nums;
         v_cpu   t_nums;
         v_cpw   t_lab_tab;
         v_cash  NUMBER;
-        v_cw    NUMBER;
-        v_cwhy  VARCHAR2(200);
     BEGIN
         -- plan 042: cpu_count and DB CPU per compared window (ashx.cpu, see
         -- the header).  A window counts only when EVERY instance row of it
@@ -1102,10 +875,10 @@ BEGIN
                     || REGEXP_REPLACE(delta_span(v_cc(v_k), v_cm(v_k), NULL, 'Y'), '<[^>]+>', '') || '</span>';
             END LOOP;
             v_gut := v_gut || '</div>';
-            v_row := '<div class="r ash" id="tl-ash-timeline" data-v="' || v_tot || '"'
+            v_row := '<div class="r ash" id="tl-activity" data-v="' || v_tot || '"'
                 || ' data-name="Active sessions (ASH)" data-unit="AAS" role="row">'
                 || '<div class="l" role="rowheader"><span class="nm">'
-                || ent('Active sessions', 'ash-timeline', 'chart') || '</span>'
+                || ent('Active sessions', 'activity', 'chart') || '</span>'
                 || '<span class="sub">ASH, by wait class</span><ul class="leg">' || v_leg || '</ul>'
                 || '<span class="axn" aria-hidden="true"></span></div>';
             FOR k IN REVERSE 0 .. ~weeks_back LOOP
@@ -1114,105 +887,8 @@ BEGIN
             END LOOP;
             DBMS_OUTPUT.PUT_LINE(tl_open('activity') || v_row || v_gut || '</div>' || tl_close);
         END IF;
-
-        -- plan 041: "Busiest minute per window" -- always emitted (JS off
-        -- reads it), Current first; unknown is a dash with its reason
-        DBMS_OUTPUT.PUT_LINE('<h3 class="pk-h">Busiest minute per window</h3>'
-            || '<p class="note pk-note">The busiest minute of each compared window, from the same ASH scan: all sessions,'
-            || ' samples in that minute &divide; 6 (ASH keeps one sample every 10 s, so the value moves in steps of 1/6).'
-            || ' Next to the window&rsquo;s average it tells a short burst from a busy hour. Not scored. Blank for a skipped window'
-            || ' and for windows past the 1-minute reach (at most 40000 minutes, the most recent windows first).</p>');
-        DBMS_OUTPUT.PUT_LINE('<table id="ash-peaks" data-nocount><thead><tr><th>Window</th><th>Start</th>'
-            || '<th class="num" title="ASH samples in the window &divide; 360 &divide; window hours, all sessions">Average (AAS)</th>'
-            || '<th class="num" title="the window&#39;s busiest minute: its ASH samples, all sessions, &divide; 6">Busiest minute (AAS)</th>'
-            || '<th>At</th><th class="num" title="busiest minute &divide; the window&#39;s average">&times; average</th>'
-            || '</tr></thead><tbody>');
-        FOR k IN 0 .. ~weeks_back LOOP
-            v_pj := ~weeks_back - k;
-            v_pwhy := CASE WHEN v_pkv.EXISTS(k) THEN NULL
-                           WHEN v_total_n = 0 THEN 'no ASH samples'
-                           WHEN NVL(INSTR(v_valid, '|' || k || '=Y|'), 0) = 0 THEN 'skipped window'
-                           WHEN v_pj < v_jmin THEN 'outside the 1-minute reach'
-                           ELSE 'no minute' END;
-            v_row := '<tr><td data-w="' || k || '">'
-                || CASE WHEN k = 0 THEN 'Current' ELSE '&minus;' || off_label(k) END || '</td>'
-                || '<td>' || CASE WHEN v_wst.EXISTS(k) THEN v_wst(k) ELSE '&mdash;' END || '</td>'
-                || '<td class="num">'
-                || CASE WHEN v_total_n > 0 AND v_wtot.EXISTS(k) THEN fmt_num(v_wtot(k)) ELSE '&mdash;' END || '</td>';
-            IF v_pwhy IS NULL THEN
-                v_row := v_row || '<td class="num" data-pk="' || aas_tok(v_pkv(k)) || '">'
-                    || fmt_num(v_pkv(k)) || '</td>'
-                    || '<td title="' || TO_CHAR(v_range_start + v_pkm(k) / 1440, 'YYYY-MM-DD HH24:MI') || '">'
-                    || TO_CHAR(v_range_start + v_pkm(k) / 1440,
-                               CASE WHEN ~win_hours >= 24 THEN 'YYYY-MM-DD HH24:MI' ELSE 'HH24:MI' END) || '</td>'
-                    || '<td class="num">'
-                    || CASE WHEN v_wtot.EXISTS(k) AND v_wtot(k) > 0
-                            THEN '&times;' || TO_CHAR(ROUND(v_pkv(k) / v_wtot(k), 1), 'FM9999990D0',
-                                                      'NLS_NUMERIC_CHARACTERS=''.,''')
-                            ELSE '&mdash;' END || '</td>';
-            ELSE
-                v_row := v_row || '<td class="num">&mdash;</td><td><span class="imm">' || v_pwhy
-                    || '</span></td><td class="num">&mdash;</td>';
-            END IF;
-            DBMS_OUTPUT.PUT_LINE(v_row || '</tr>');
-        END LOOP;
-        DBMS_OUTPUT.PUT_LINE('</tbody></table>');
-
-        -- plan 042: "CPU capacity per window" -- always emitted (JS off
-        -- reads it), Current first; unknown is a dash with its reason
-        DBMS_OUTPUT.PUT_LINE('<h3 class="cpu-h">CPU capacity per window</h3>'
-            || '<p class="note cpu-note"><code>cpu_count</code> = the CPU threads the instance may use (the instance-caging limit when'
-            || ' Resource Manager caps it), at each window&rsquo;s end snapshot, summed over the instances; not the host&rsquo;s cores.'
-            || ' DB CPU = the time model&rsquo;s CPU time of foreground sessions over the window, in active sessions. ASH counts a session'
-            || ' <i>on CPU</i> also while it waits for one in the run queue, so foreground ASH on CPU clearly above DB CPU means sessions'
-            || ' were queued for a CPU; ASH keeps one sample every 10 s, so a small difference is noise. Not scored.</p>');
-        DBMS_OUTPUT.PUT_LINE('<table id="ash-cpu" data-nocount><thead><tr><th>Window</th><th>Start</th>'
-            || '<th class="num" title="cpu_count at the window&#39;s end snapshot (DBA_HIST_PARAMETER), summed over the instances">cpu_count</th>'
-            || '<th class="num" title="DB CPU (DBA_HIST_SYS_TIME_MODEL) over the window &divide; its span: CPUs busy with foreground work">DB CPU (AAS)</th>'
-            || '<th class="num" title="DB CPU &divide; cpu_count">% of cpu_count</th>'
-            || '<th class="num" title="ASH samples of foreground sessions on CPU &divide; 360 &divide; window hours (running or waiting for a CPU)">ASH on CPU, foreground (AAS)</th>'
-            || '<th class="num" title="ASH on CPU minus DB CPU: above 0 by more than the sampling noise = sessions waiting for a CPU">ASH &minus; DB CPU</th>'
-            || '</tr></thead><tbody>');
-        FOR k IN 0 .. ~weeks_back LOOP
-            v_cwhy := CASE WHEN NVL(INSTR(v_valid, '|' || k || '=Y|'), 0) = 0 THEN 'skipped window'
-                           WHEN v_cpw.EXISTS(k) THEN v_cpw(k) END;
-            v_cw := CASE WHEN v_total_n > 0 THEN
-                         CASE WHEN v_wfcells.EXISTS(TO_CHAR(k) || '|CPU') THEN v_wfcells(TO_CHAR(k) || '|CPU') ELSE 0 END
-                         / (360 * ~win_hours) END;
-            v_row := '<tr><td data-w="' || k || '">'
-                || CASE WHEN k = 0 THEN 'Current' ELSE '&minus;' || off_label(k) END || '</td>'
-                || '<td>' || CASE WHEN v_wst.EXISTS(k) THEN v_wst(k) ELSE '&mdash;' END || '</td>';
-            IF v_cwhy IS NOT NULL THEN
-                v_row := v_row || '<td class="num"><span class="imm">' || v_cwhy || '</span></td>'
-                    || '<td class="num">&mdash;</td><td class="num">&mdash;</td>';
-            ELSE
-                v_row := v_row
-                    || CASE WHEN v_cpn.EXISTS(k)
-                            THEN '<td class="num" data-cpu-n="' || aas_tok(v_cpn(k)) || '">' || fmt_int(v_cpn(k)) || '</td>'
-                            ELSE '<td class="num"><span class="imm">no cpu_count row</span></td>' END
-                    || CASE WHEN v_cpu.EXISTS(k)
-                            THEN '<td class="num" data-cpu-used="' || aas_tok(v_cpu(k)) || '">' || fmt_num(v_cpu(k)) || '</td>'
-                            ELSE '<td class="num"><span class="imm">no DB CPU row</span></td>' END
-                    || '<td class="num">'
-                    || CASE WHEN v_cpn.EXISTS(k) AND v_cpu.EXISTS(k)
-                            THEN TO_CHAR(ROUND(v_cpu(k) / v_cpn(k) * 100), 'FM9999990') || '%'
-                            ELSE '&mdash;' END || '</td>';
-            END IF;
-            v_row := v_row || '<td class="num">' || CASE WHEN v_cw IS NOT NULL THEN fmt_num(v_cw) ELSE '&mdash;' END || '</td>'
-                || '<td class="num">'
-                || CASE WHEN v_cwhy IS NULL AND v_cw IS NOT NULL AND v_cpu.EXISTS(k)
-                        THEN CASE WHEN ROUND(v_cw - v_cpu(k), 2) < 0 THEN '&minus;'
-                                  WHEN ROUND(v_cw - v_cpu(k), 2) > 0 THEN '+' END
-                             || TO_CHAR(ABS(ROUND(v_cw - v_cpu(k), 2)), 'FM9999999990D00',
-                                        'NLS_NUMERIC_CHARACTERS=''.,''')
-                        ELSE '&mdash;' END || '</td>';
-            DBMS_OUTPUT.PUT_LINE(v_row || '</tr>');
-        END LOOP;
-        DBMS_OUTPUT.PUT_LINE('</tbody></table>');
     END;
-    DBMS_OUTPUT.PUT_LINE('</section>');
 
-    DBMS_LOB.FREETEMPORARY(v_hours_json);
     DBMS_LOB.FREETEMPORARY(v_class_vals);
 END;
 /

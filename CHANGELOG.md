@@ -10,6 +10,22 @@ entry here. Dates are release dates.
 Changes on `main` since 1.6.1 (the footer still says v1.6.1 until the next
 release bumps `awr_version`).
 
+- **A shorter report.** Removed: Instance map, Blocking, Volume vs unit cost,
+  Plan shape, Database time (the full-span chart),
+  Utilization, the "Reading the charts" guide, and section 09's visible part
+  (the hourly Active sessions chart and the tables "Busiest minute per window"
+  and "CPU capacity per window"). Section 09 still reads ASH once for the
+  Activity charts, the finding cards and the Timeline's activity row; the
+  busiest minute and the CPU capacity stay on the DB time card and on the
+  Activity chart. The Utilization metrics that no other table shows are
+  now the last rows of System metrics, marked "not scored": transactions,
+  logons, open cursors, block changes and I/O MB/s, plus the few more that the
+  `simple` (6) and `dev` (2) templates do not list.
+  Findings, counts, severities and the verdict are unchanged. The optional
+  grants on `DBA_OBJECTS`, `DBA_TAB_STATISTICS`, `DBA_TAB_STATS_HISTORY`,
+  `DBA_INDEXES` and their `CDB_` twins are no longer used; `DBA_HIST_SQL_PLAN`
+  is only needed to run the plan-change card's copyable query. Entries below
+  that describe the removed sections are history.
 - **Baseline check on the verdict** (plan 038): when dropping the prior
   windows that stand out (section 26, Window similarity) would change a
   metric's bucket, the verdict's notes carry one "Baseline check" line with

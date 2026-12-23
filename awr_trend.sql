@@ -475,7 +475,7 @@ END;
 /
 
 @@sql/_style.sql
--- The stylesheets of the visualization sections (20-28), before the
+-- The stylesheets of the visualization sections (20-30), before the
 -- design's so quiet / dashboard can override them.
 @@sql/lib/viz_head.sql
 -- The design's fonts + stylesheet (quiet / dashboard); the no-op stub for
@@ -558,21 +558,15 @@ END;
 DEFINE _dbg_msg = 'section 00 params (header + nav)'
 @@sql/lib/debug_log.sql
 @@sql/00_params.sql
-DEFINE _dbg_msg = 'section 10 db_time_summary (DB time over the full span)'
-@@sql/lib/debug_log.sql
-@@sql/10_db_time_summary.sql
 DEFINE _dbg_msg = 'section 08 overview (hero strip; recomputes z-scores)'
 @@sql/lib/debug_log.sql
 @@sql/08_overview.sql
-DEFINE _dbg_msg = 'section 09 ash_timeline (ASH stacked-area; often the slowest)'
+DEFINE _dbg_msg = 'section 09 ash_timeline (ASH scan behind the Activity charts; often the slowest)'
 @@sql/lib/debug_log.sql
 @@sql/09_ash_timeline.sql
 DEFINE _dbg_msg = 'section 07 summary (z-score findings + heatmap)'
 @@sql/lib/debug_log.sql
 @@sql/07_summary.sql
-DEFINE _dbg_msg = 'section 27 instance map'
-@@sql/lib/debug_log.sql
-@@sql/27_instance_map.sql
 DEFINE _dbg_msg = 'section 20 load vs response time'
 @@sql/lib/debug_log.sql
 @@sql/20_load_response.sql
@@ -594,9 +588,6 @@ DEFINE _dbg_msg = 'section 16 day_profile (hour-of-day vs N prior days; skipped 
 DEFINE _dbg_msg = 'section 25 onset'
 @@sql/lib/debug_log.sql
 @@sql/25_onset.sql
-DEFINE _dbg_msg = 'section 13 utilization (application usage profile)'
-@@sql/lib/debug_log.sql
-@@sql/13_utilization.sql
 DEFINE _dbg_msg = 'section 30 host and memory (OSSTAT, PGASTAT, SGA components, UNDOSTAT, ASH temp / PGA)'
 @@sql/lib/debug_log.sql
 @@sql/30_host_memory.sql
@@ -615,24 +606,15 @@ DEFINE _dbg_msg = 'section 22 wait latency histograms'
 DEFINE _dbg_msg = 'section 05 waits_bg (background waits)'
 @@sql/lib/debug_log.sql
 @@sql/05_waits_bg.sql
-DEFINE _dbg_msg = 'section 24 blocking'
-@@sql/lib/debug_log.sql
-@@sql/24_blocking.sql
 DEFINE _dbg_msg = 'section 06 top_sql (Top-N SQL ranked 5 ways + regression)'
 @@sql/lib/debug_log.sql
 @@sql/06_top_sql.sql
-DEFINE _dbg_msg = 'section 21 volume vs unit cost'
-@@sql/lib/debug_log.sql
-@@sql/21_volume_cost.sql
 DEFINE _dbg_msg = 'section 11 top_sql_ash_breakdown (per-SQL ASH; one cursor per pool)'
 @@sql/lib/debug_log.sql
 @@sql/11_top_sql_ash_breakdown.sql
 DEFINE _dbg_msg = 'section 18 sqlmon (SQL Monitor summaries from DBA_HIST_REPORTS; skipped when sqlmon=N)'
 @@sql/lib/debug_log.sql
 @@~sqlmon_include
-DEFINE _dbg_msg = 'section 23 plan shape (ASH plan lines)'
-@@sql/lib/debug_log.sql
-@@sql/23_plan_flame.sql
 DEFINE _dbg_msg = 'section 14 segment_io (top segments by I/O per window)'
 @@sql/lib/debug_log.sql
 @@sql/14_segment_io.sql
@@ -642,7 +624,7 @@ DEFINE _dbg_msg = 'section 15 file_io (per-file and file-type I/O deltas)'
 DEFINE _dbg_msg = 'section 12 param_changes (parameters that differ across windows)'
 @@sql/lib/debug_log.sql
 @@sql/12_param_changes.sql
-DEFINE _dbg_msg = 'section 19 reference (Reading the charts guide + About this report; static)'
+DEFINE _dbg_msg = 'section 19 reference (About this report; static)'
 @@sql/lib/debug_log.sql
 @@sql/19_reference.sql
 DEFINE _dbg_msg = 'section 17 narrative (cross-section What changed sentences)'

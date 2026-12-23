@@ -581,7 +581,7 @@ DECLARE
             WHEN p_g = 'IO'     THEN '<a href="#segment-io">Segment I/O</a><a href="#topsql">Top SQL</a>'
             WHEN p_g = 'DBTIME' THEN '<a href="#waits-fg">Foreground waits</a>'
                                      || CASE WHEN ~profile_days > 0 THEN '<a href="#day-profile">Day profile</a>'
-                                             ELSE '<a href="#ash-timeline">ASH timeline</a>' END
+                                             ELSE '<a href="#activity">Activity</a>' END
             WHEN p_g = 'WRITE'  THEN '<a href="#file-io">File I/O</a><a href="#load">Load profile</a>'
             WHEN p_g IN ('NET', 'COMMIT') OR p_g LIKE 'WAIT:%' THEN '<a href="#waits-fg">Foreground waits</a>'
             WHEN r.metric_domain = 'METRIC' THEN '<a href="#metrics">System metrics</a>'

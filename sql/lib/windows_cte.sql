@@ -101,8 +101,8 @@
         ),
         -- begin_snap / end_snap also carry the resolved snap's DBID and its
         -- end_interval_time (end_ts).  dbid lets us detect a window that
-        -- straddles a DBID change; end_ts lets the time-axis sections (00, 10)
-        -- bound their scans by the actual snap times across DBIDs instead of a
+        -- straddles a DBID change; end_ts lets a time-axis section bound its
+        -- scan by the actual snap times across DBIDs instead of a
         -- single contiguous snap_id range (snap_ids reset per DBID).
         begin_snap AS (
             SELECT week_offset, instance_number,

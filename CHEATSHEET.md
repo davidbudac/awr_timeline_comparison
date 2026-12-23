@@ -248,9 +248,8 @@ looks hung. `debug=Y` prints one timestamped line per section to
 You'll see output like:
 ```
 [awr_trend 08:38:42.369] section 00 params (header + nav)
-[awr_trend 08:38:42.594] section 10 db_time_summary (DB time over the full span)
 [awr_trend 08:38:42.600] section 08 overview (hero strip; recomputes z-scores)
-[awr_trend 08:38:44.188] section 09 ash_timeline (ASH stacked-area; often the slowest)
+[awr_trend 08:38:44.188] section 09 ash_timeline (one ASH scan: the Activity charts' data)
 …
 [awr_trend 08:38:45.142] all sections rendered; writing HTML epilogue
 ```
@@ -286,8 +285,8 @@ SQL
 ## Timeline markers (`marker_file`)
 
 Annotate the dated charts (the Activity charts in every view,
-the Timeline's window ruler, the finding cards' window bars, the ASH timeline, DB-time summary,
-per-SQL ASH cards) with your own milestones — a patch, an index rebuild, a
+the Timeline's window ruler, the finding cards' window bars, the per-SQL ASH
+cards) with your own milestones — a patch, an index rebuild, a
 stats gather, an incident — so a spike lines up with a known change.
 Optional: no `marker_file` means no markers and no change to the report.
 
@@ -401,8 +400,7 @@ The report is almost entirely self-contained already — inline CSS and JS,
 and the Summary / Timeline views (finding cards, window bars, band glyphs,
 micro strips, the Activity charts) are inline SVG. Its one network
 dependency is the Apache ECharts library that draws the larger All-sections
-charts (wait-class bars, top-SQL bump chart, hourly ASH timeline, DB time,
-I/O trends). When it can't load, the tables still render every number and
+charts (wait-class bars, top-SQL bump chart, per-SQL ASH cards, I/O trends). When it can't load, the tables still render every number and
 an amber "Charts hidden" banner explains why. The `echarts` var (env var `ECHARTS` in the wrapper) picks
 where it loads from:
 
@@ -468,8 +466,8 @@ form is the only zero-extra-step option for a single file.
 ```bash
 ./run_awr_trend.sh user/pw@svc AUTO 1 12 10 0 1 h
 ```
-Open the report, focus on the **ASH timeline** and **DB time** stacked
-areas — those cover the full span at native snap resolution.
+Open the report: the **Activity** charts at the top cover the full span,
+and the **Timeline** view's window grid puts the hours side by side.
 
 ### "Did yesterday's batch differ from the previous five Tuesdays?"
 ```bash
