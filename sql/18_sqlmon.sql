@@ -170,7 +170,7 @@ BEGIN
     INTO   v_raw_total
     FROM   dba_hist_reports r
     WHERE  r.component_name = 'sqlmonitor'
-      AND  r.dbid IN (~dbid_list)
+      AND  r.dbid IN (~report_dbid_list)
       AND  (~inst_num = 0 OR r.instance_number = ~inst_num)
       AND  r.report_summary IS NOT NULL
       AND  r.key1 IS NOT NULL
@@ -221,7 +221,7 @@ BEGIN
                            write_bytes NUMBER     PATH 'stats[@type="monitor"]/stat[@name="write_bytes"]'
                    ) x
             WHERE  r.component_name = 'sqlmonitor'
-              AND  r.dbid IN (~dbid_list)
+              AND  r.dbid IN (~report_dbid_list)
               AND  (~inst_num = 0 OR r.instance_number = ~inst_num)
               AND  r.report_summary IS NOT NULL
               AND  r.key1 IS NOT NULL
@@ -1041,7 +1041,7 @@ BEGIN
                            elapsed_us NUMBER       PATH 'stats[@type="monitor"]/stat[@name="elapsed_time"]'
                    ) x
             WHERE  r.component_name = 'sqlmonitor'
-              AND  r.dbid IN (~dbid_list)
+              AND  r.dbid IN (~report_dbid_list)
               AND  (~inst_num = 0 OR r.instance_number = ~inst_num)
               AND  r.report_summary IS NOT NULL
               AND  r.key1 IS NOT NULL
@@ -1130,7 +1130,7 @@ BEGIN
                                        elapsed_us NUMBER       PATH 'stats[@type="monitor"]/stat[@name="elapsed_time"]'
                                ) x
                         WHERE  r.component_name = 'sqlmonitor'
-                          AND  r.dbid IN (~dbid_list)
+                          AND  r.dbid IN (~report_dbid_list)
                           AND  (~inst_num = 0 OR r.instance_number = ~inst_num)
                           AND  r.report_summary IS NOT NULL
                           AND  r.key1 IS NOT NULL

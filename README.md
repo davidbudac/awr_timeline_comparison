@@ -148,6 +148,7 @@ self-contained report" below).
 | `ECHARTS` *(env var)* | *(empty)* | Where the ECharts chart library loads from. Empty = public CDN (`cdn.jsdelivr.net`). An `http(s)` URL = used as-is (internal mirror). A local file path = inlined into the report for a single self-contained, offline-capable HTML file. See "Offline / self-contained report" below |
 | `ARCHIVE` *(env var)* | *(empty)* | Also zip/tar the finished report. Empty/`0`/`N`/`no`/`off` = disabled. `1`/`Y`/`yes`/`on`/`auto` = auto-pick zip, else tar+gzip, else plain tar. `zip`/`tgz`/`tar` force that format. See "Archive the output (zip)" below |
 | `SQLMON` *(env var)* / `sqlmon` *(DEFINE)* | `Y` | `N`/`no`/`0`/`off` skips the SQL Monitor section (18) and the verdict's SQL Monitor pills, so `DBA_HIST_REPORTS` is never read (its XML parsing can take minutes on a busy DB). The About line notes the skip |
+| `DBIDS` *(env var)* / `dbids` *(DEFINE)* | *(empty)* | Which AWR DBID(s) to read, one or a comma list. Empty = chosen from the data. See "Which AWR history is read" below |
 | `DESIGN` *(env var)* / `design` *(DEFINE)* | `classic` | The report's look; presentation only, every number, section and view is in all three. `classic` = the report as before (byte-identical). `quiet` = the same layout in a neutral, shadcn-like skin (zinc greys, the Geist typeface embedded, hairline borders, release flags without boxes, severity as a dot). `dashboard` = that skin plus a scan-first Summary: the verdict and KPI cards on top, the Activity charts one at a time (or both), every moved metric as a row you open in place with "What changed around it" beside the table, and a Ctrl+K "Jump to" palette instead of the left rail. An unknown name aborts the run. See "Report designs" below |
 
 `step` × `step_unit` defines the gap between adjacent comparison
@@ -375,6 +376,36 @@ through a separate `gzip` process instead. `zip` on AIX comes from the AIX
 Toolbox for Linux Applications; when it isn't installed, `ARCHIVE=auto` /
 `FLEET_ARCHIVE=auto` quietly falls back to `tgz`, then to plain `tar` if
 even `gzip` is missing.
+
+### Which AWR history is read
+
+AWR rows are filed by DBID, and one container can see more than one:
+
+- **One after the other.** A non-CDB plugged in as a PDB keeps its older
+  snapshots under the old DBID. The report reads all of them, so the history
+  is continuous.
+- **At the same time.** A PDB with snapshots of its own also sees the CDB
+  root's for the same period. The report never mixes the two. It uses the
+  PDB's own when it is up to date, covers the Current window and has at least
+  3 prior windows (or as many as the root's); otherwise the one that covers
+  the most windows. A note under the verdict says which one was read.
+
+The PDB's own history is preferred because the root's is partial inside a PDB:
+it has snapshots, SQL and ASH, but no `DBA_HIST_SYSSTAT`, `_SYSTEM_EVENT` or
+`_SYS_TIME_MODEL` rows, so the load profile and foreground waits stay empty. A
+PDB collects its own when `awr_pdb_autoflush_enabled` is `TRUE` and it has a
+snapshot interval.
+
+See what your container has:
+
+```sql
+SELECT dbid, COUNT(*) snaps, MIN(end_interval_time), MAX(end_interval_time)
+FROM   dba_hist_snapshot GROUP BY dbid;
+```
+
+To choose yourself: `DBIDS=3730626044 ./run_awr_trend.sh user/pw@pdb`, or
+`DEFINE dbids = '3730626044'` in SQL\*Plus. The fleet report always chooses by
+itself.
 
 ## Read the report
 
@@ -897,7 +928,8 @@ SQL> @side/create_weekly_baselines.sql
 - Results assume RAC nodes were all up for the window (per-instance mode
   filters by `instance_number`; aggregate mode sums across instances).
 - Pluggable databases: run as a user in the container you want to analyse.
-  The `dbid` is resolved from `v$database` at run time.
+  The DBIDs to read are chosen from the AWR data, see "Which AWR history
+  is read".
 - Because every number is recomputed on each run, comparing the HTML of
   two runs is the only way to look at historical output — there is no
   scratch schema to query. If you need persisted facts, pipe the

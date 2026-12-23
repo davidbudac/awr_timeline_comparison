@@ -77,7 +77,11 @@ smoke test that works on any generated report (see `demo/README.md`).
 ## AWR traps
 
 - Filter every AWR view with `dbid IN (~dbid_list)`, never `= ~dbid` (a PDB
-  migrated from a non-CDB keeps history under its old DBID).
+  migrated from a non-CDB keeps history under its old DBID). Which DBIDs are
+  in the list is decided in `sql/lib/dbid_resolve.sql` only; after changing it
+  run `tools/test_dbid_resolve.sh <connect>` (needs a database, reads no AWR).
+  `DBA_HIST_REPORTS` uses `~report_dbid_list`: a PDB's reports carry the CDB
+  DBID.
 - `DBA_HIST_SYSSTAT`, `_SYSTEM_EVENT` and `_BG_EVENT_SUMMARY` have no
   `*_DELTA` columns: compute end minus begin (see `02_load_profile.sql`).
 - `DB CPU` exists only in `DBA_HIST_SYS_TIME_MODEL` (microseconds).

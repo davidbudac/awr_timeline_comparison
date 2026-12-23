@@ -323,6 +323,16 @@ release bumps `awr_version`).
   (DB time / DB CPU, read on every run) and `DBA_HIST_REPORTS` (SQL
   Monitor), which the report already read; a least-privilege user that
   followed the old list got `ORA-00942`.
+- **Overlapping AWR histories are no longer mixed.** A PDB with snapshots of
+  its own also sees the CDB root's for the same period, under another DBID.
+  The report read both, so windows could be skipped as "DBID changed inside
+  window" and time-range sections counted the period twice. Now one of the
+  two is used: the PDB's own when it is usable, else the one that covers the
+  most compared windows, and a note under the verdict says which. New `DBIDS` env var
+  / `dbids` DEFINE to choose. `target_end` snaps to the chosen history's
+  snapshots. The fleet report follows the same rule. The rule and the
+  `target_end` snap now live in one file, `sql/lib/dbid_resolve.sql`, instead
+  of two copies. Reports without overlapping histories are unchanged.
 
 ### Report
 - **Finding cards are ranked by the DB time they added.** Each card's time

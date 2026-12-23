@@ -32,6 +32,8 @@
 --   weeks_back   4
 --   top_n        10
 --   inst_num     0 = aggregate across RAC; otherwise the instance number
+--   dbids        '' (default) = chosen from the data, or a comma list of the
+--                  AWR DBIDs to read (see sql/lib/dbid_resolve.sql)
 --   step         1     -- cadence count between comparison windows
 --   step_unit    'w'   -- 'h' | 'd' | 'w'  (hours, days, weeks)
 --   template     'comprehensive' (default, full lists), 'simple'
@@ -128,23 +130,20 @@ DEFINE awr_version = '1.6.1'
 -- so we never have to round-trip through a scratch table.
 --
 --   run_id              17-digit timestamp, unique per invocation
---   dbid                DBID owning the freshest snapshot VISIBLE in the
---                       current container (data-driven; see the `dbo` inline
---                       view below).  Deliberately NOT v$database.dbid: in a
---                       PDB that returns the CDB root's DBID, but the AWR rows
---                       a PDB can see live under the PDB's CON_DBID when
---                       PDB-level AWR is enabled and under the CDB DBID when it
---                       is not -- so the correct DBID can only be discovered
---                       from the data.  Matches v$database.dbid in a non-CDB
---                       and in the CDB root, so existing output is unchanged
---                       there.  Used as dbid for the report path + masthead
---                       label and as the fallback element of dbid_list.
---   dbid_list           comma-separated set of ALL DBIDs owning snapshots
---                       visible in the container (data-driven; see the `dbl`
---                       inline view below).  Every DBA_HIST_* filter uses
---                       `dbid IN (dbid_list)` so AWR that spans a DBID change
---                       (non-CDB -> PDB migration) is continuous.  Equals
---                       {dbid} in a single-DBID database (output unchanged).
+--   dbid                freshest DBID of the histories the report reads.  Used
+--                       for the report path and the top bar.  Deliberately NOT
+--                       v$database.dbid, which in a PDB is the CDB root DBID.
+--   dbid_list           comma-separated set of the DBIDs the report reads.
+--                       Every DBA_HIST_* filter uses `dbid IN (dbid_list)`, so
+--                       AWR that spans a DBID change (non-CDB -> PDB migration)
+--                       is continuous.  Two histories that overlap in time (a
+--                       PDB with its own snapshots also sees the CDB root's)
+--                       are never mixed: one is chosen.
+--   dbid_skipped        the overlapping DBIDs left out, empty when none (named
+--                       under the verdict)
+--   report_dbid_list    dbid_list for DBA_HIST_REPORTS (SQL Monitor)
+--                       All four come from sql/lib/dbid_resolve.sql, which has
+--                       the rule; the dbids DEFINE overrides it.
 --   db_name             v$database.name (trimmed); when connected to a PDB,
 --                       suffixed with " / <CON_NAME>" so the report header
 --                       identifies the container whose AWR is shown
@@ -155,7 +154,7 @@ DEFINE awr_version = '1.6.1'
 --   target_end_resolved 'YYYY-MM-DD HH24:MI:SS'   (AUTO -> prior full hour,
 --                       then snapped back to the last snapshot at or before
 --                       it when the requested instant has no snapshot
---                       within 15 minutes -- see the snp inline view below)
+--                       within 15 minutes -- see sql/lib/dbid_resolve.sql)
 --   target_end_requested 'YYYY-MM-DD HH24:MI:SS'  the literal requested
 --                       instant, before any snap-to-snapshot adjustment.
 --                       The masthead compares this to target_end_resolved
@@ -180,18 +179,9 @@ DEFINE awr_version = '1.6.1'
 -- --------------------------------------------------------------------
 COLUMN run_id              NEW_VALUE run_id              NOPRINT
 COLUMN dbid                NEW_VALUE dbid                NOPRINT
--- dbid_list is the comma-separated set of EVERY DBID that owns snapshots
--- visible in the current container (data-driven; see the `dbl` inline view
--- below).  dbid stays the single freshest DBID (used for the report path,
--- the masthead label, and as the always-present fallback element here); but
--- every DBA_HIST_* time-range / point-lookup filter uses `dbid IN (dbid_list)`
--- so AWR history that spans a DBID change -- e.g. a non-CDB migrated into a
--- PDB, where pre-migration snaps live under the old non-CDB DBID and
--- post-migration snaps under the new CON_DBID -- is reported continuously
--- instead of silently truncated at the boundary.  In a DB with a single DBID
--- this resolves to exactly `dbid`, so `dbid IN (dbid_list)` is equivalent
--- to the old `dbid = dbid` and output is unchanged.
 COLUMN dbid_list           NEW_VALUE dbid_list           NOPRINT
+COLUMN dbid_skipped        NEW_VALUE dbid_skipped        NOPRINT
+COLUMN report_dbid_list    NEW_VALUE report_dbid_list    NOPRINT
 COLUMN db_name             NEW_VALUE db_name             NOPRINT
 COLUMN host_name           NEW_VALUE host_name           NOPRINT
 COLUMN db_version          NEW_VALUE db_version          NOPRINT
@@ -199,7 +189,7 @@ COLUMN caller_user         NEW_VALUE caller_user         NOPRINT
 COLUMN generated_at_s      NEW_VALUE generated_at_s      NOPRINT
 COLUMN target_end_resolved NEW_VALUE target_end_resolved NOPRINT
 -- target_end_requested is the literal requested instant, BEFORE any
--- snap-to-last-snapshot adjustment (see the snp inline view below). The
+-- snap-to-last-snapshot adjustment (see sql/lib/dbid_resolve.sql). The
 -- masthead compares it against target_end_resolved to decide whether to
 -- print a "snapped to last snapshot" note.
 COLUMN target_end_requested NEW_VALUE target_end_requested NOPRINT
@@ -252,8 +242,10 @@ COLUMN bucket_hours        NEW_VALUE bucket_hours        NOPRINT
 
 SELECT
     t.run_id                                                       AS run_id,
-    dbo.dbid                                                       AS dbid,
-    dbl.dbid_list                                                  AS dbid_list,
+    dbr.dbid                                                       AS dbid,
+    dbr.dbid_list                                                  AS dbid_list,
+    dbr.dbid_skipped                                               AS dbid_skipped,
+    dbr.report_dbid_list                                           AS report_dbid_list,
     -- Show the CDB/database name, and append the container name when we are
     -- connected to a PDB (CON_ID not in 0=non-CDB, 1=root) so the header makes
     -- it unambiguous that the report reflects the PDB's own AWR, not the root's.
@@ -265,9 +257,9 @@ SELECT
     i.version                                                      AS db_version,
     USER                                                           AS caller_user,
     t.generated_at_s                                               AS generated_at_s,
-    TO_CHAR(snp.eff_ts, 'YYYY-MM-DD HH24:MI:SS')                   AS target_end_resolved,
-    TRIM(TO_CHAR(snp.eff_ts, 'Day'))                                AS dow_name,
-    TO_CHAR(snp.req_ts, 'YYYY-MM-DD HH24:MI:SS')                   AS target_end_requested,
+    TO_CHAR(dbr.eff_ts, 'YYYY-MM-DD HH24:MI:SS')                   AS target_end_resolved,
+    TRIM(TO_CHAR(dbr.eff_ts, 'Day'))                                AS dow_name,
+    TO_CHAR(dbr.req_ts, 'YYYY-MM-DD HH24:MI:SS')                   AS target_end_requested,
     -- step / step_unit -> step_hours.  step_unit is validated to be one of
     -- 'h','d','w' (case-insensitive); anything else triggers ORA-01722
     -- ("invalid number") on purpose so the run aborts before producing a
@@ -290,7 +282,7 @@ SELECT
     -- the bare CDB/PDB name only (no " / CON_NAME" suffix) to keep it tidy.
     'reports/awr_trend_'
         || REGEXP_REPLACE(TRIM(d.name), '[^A-Za-z0-9]+', '_') || '_'
-        || dbo.dbid || '_'
+        || dbr.dbid || '_'
         || TO_CHAR(SYSDATE, 'YYYYMMDDHH24MI')
         || '_run' || t.run_id
         || '.html'                                                 AS report_path,
@@ -309,103 +301,10 @@ SELECT
 FROM v$database d
 CROSS JOIN v$instance i
 CROSS JOIN (
-    -- DBID resolution must be data-driven, NOT v$database.dbid.  In a PDB,
-    -- v$database.dbid returns the CDB root's DBID; whether the AWR rows the
-    -- current container can see are stored under that DBID or under the PDB's
-    -- own CON_DBID depends on whether PDB-level AWR (autoflush) is enabled:
-    --   * PDB with local AWR  -> rows live under the PDB's CON_DBID, and the
-    --     root's repository is NOT visible inside the PDB.
-    --   * PDB without local AWR -> the only DBA_HIST_* rows visible inside the
-    --     PDB are the root's, stored under the CDB DBID (== v$database.dbid).
-    -- So neither v$database.dbid nor CON_DBID alone is correct in every case.
-    -- Resolve to whichever DBID actually has the freshest snapshot visible in
-    -- the current container -- that is, by construction, the dataset every
-    -- DBA_HIST_* query in this report should trend.  Falls back to CON_DBID
-    -- only when AWR is completely empty (brand-new DB) so dbid is never NULL.
-    -- In a non-CDB and in the CDB root this picks the same DBID as
-    -- v$database.dbid, so existing output is unchanged there.
-    SELECT NVL(
-             (SELECT dbid FROM (
-                  SELECT dbid
-                  FROM   dba_hist_snapshot
-                  GROUP BY dbid
-                  ORDER BY MAX(end_interval_time) DESC
-              ) WHERE ROWNUM = 1),
-             TO_NUMBER(SYS_CONTEXT('USERENV','CON_DBID'))
-           ) AS dbid
-    FROM dual
-) dbo
-CROSS JOIN (
-    -- Every DBID that owns snapshots visible in this container, as a comma
-    -- list for `dbid IN (dbid_list)`.  DBA_HIST_SNAPSHOT is already
-    -- container-scoped (it shows only the current container's AWR rows), so
-    -- in a migrated PDB this set is exactly {old non-CDB DBID, new CON_DBID}
-    -- and in an ordinary single-DBID database it is a one-element list equal
-    -- to dbid.  NVL to CON_DBID keeps the list non-empty (so the generated
-    -- `IN (...)` never degenerates to invalid `IN ()`) when AWR is empty.
-    SELECT NVL(
-             (SELECT LISTAGG(dbid, ',') WITHIN GROUP (ORDER BY dbid)
-              FROM   (SELECT DISTINCT dbid FROM dba_hist_snapshot)),
-             TO_CHAR(SYS_CONTEXT('USERENV','CON_DBID'))
-           ) AS dbid_list
-    FROM dual
-) dbl
-CROSS JOIN (
-    -- Snap the requested target_end down to the DB's actual snapshot grid,
-    -- once, up front, so a caller-supplied target_end that doesn't land on
-    -- a snapshot (e.g. 16:30 against on-the-hour snaps) doesn't make
-    -- windows_cte's 15-min edge guard reject every window and render an
-    -- empty report. req_ts is the literal requested instant (the original,
-    -- unmodified CASE); last_snap_ts is the most recent snapshot at or
-    -- before req_ts, with a +5-min allowance that mirrors windows_cte's
-    -- one-sided snap-resolution tolerance; eff_ts is what every downstream
-    -- section actually sees as target_end_resolved:
-    --   - no snapshot at/before req_ts at all  -> eff_ts = req_ts (behave
-    --     as today; windows_cte's own guard handles the fallout)
-    --   - the last snapshot is within 15 min before req_ts AND a snapshot
-    --     exists in [req_ts - 5 min, req_ts + 15 min] (exactly what
-    --     windows_cte accepts as the end snapshot) -> keep req_ts verbatim
-    --     (byte-identical for every request that already resolved valid
-    --     windows)
-    --   - the last snapshot is 6-15 min before req_ts and none follows
-    --     within 15 min (hourly snaps at :45-:54, or a request made just
-    --     before the next snapshot is taken) -> snap back, else windows_cte
-    --     would reject every window
-    --   - otherwise                            -> snap back to
-    --     last_snap_ts, minute precision
-    -- No dbid filter is needed: dba_hist_snapshot is container-scoped and
-    -- dbid_list above is built from this very same view.
-    SELECT
-        rs.req_ts                                                  AS req_ts,
-        CASE
-            WHEN rs.last_snap_ts IS NULL THEN rs.req_ts
-            WHEN rs.req_ts - rs.last_snap_ts <= 15/1440
-                 AND rs.edge_snaps > 0 THEN rs.req_ts
-            ELSE TRUNC(rs.last_snap_ts, 'MI')
-        END                                                        AS eff_ts
-    FROM (
-        SELECT
-            req.req_ts                                             AS req_ts,
-            (SELECT MAX(CAST(end_interval_time AS DATE))
-             FROM   dba_hist_snapshot
-             WHERE  CAST(end_interval_time AS DATE) <= req.req_ts + 5/1440)
-                                                                    AS last_snap_ts,
-            (SELECT COUNT(*)
-             FROM   dba_hist_snapshot
-             WHERE  CAST(end_interval_time AS DATE) >= req.req_ts - 5/1440
-               AND  CAST(end_interval_time AS DATE) <= req.req_ts + 15/1440)
-                                                                    AS edge_snaps
-        FROM (
-            SELECT
-                CASE
-                    WHEN UPPER('~target_end') IN ('AUTO','NOW','')
-                        THEN TRUNC(SYSDATE, 'HH24')
-                    ELSE TO_DATE('~target_end', 'YYYY-MM-DD HH24:MI')
-                END AS req_ts
-            FROM dual
-        ) req
-    ) rs
-) snp
+    -- Which DBIDs to read, and target_end snapped to their snapshots.
+    -- One shared body, see that file for the rule.
+@@sql/lib/dbid_resolve.sql
+) dbr
 CROSS JOIN (
     SELECT
         TO_CHAR(SYSTIMESTAMP, 'YYYYMMDDHH24MISSFF3')      AS run_id,

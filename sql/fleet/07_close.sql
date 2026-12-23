@@ -76,6 +76,12 @@ BEGIN
             || DBMS_XMLGEN.CONVERT(SUBSTR('~target_end_resolved', 1, 16))
             || '</div>');
     END IF;
+    -- An overlapping AWR history that sql/lib/dbid_resolve.sql left out.
+    IF TRIM('~dbid_skipped') IS NOT NULL THEN
+        DBMS_OUTPUT.PUT_LINE('<div class="detail-link muted">This container has AWR histories that overlap in time. This row reads DBID '
+            || REPLACE('~dbid_list', ',', ', ') || ', not DBID '
+            || REPLACE('~dbid_skipped', ',', ', ') || '.</div>');
+    END IF;
 
     DBMS_OUTPUT.PUT_LINE('__FLEET_DETAIL_LINE__');
 

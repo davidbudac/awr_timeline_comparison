@@ -1542,6 +1542,14 @@ BEGIN
             || DBMS_XMLGEN.CONVERT(SUBSTR('~target_end_resolved', 1, 16))
             || '</p>');
     END IF;
+    -- Two AWR histories cover the same time and sql/lib/dbid_resolve.sql
+    -- left one out: say which, or a PDB report could pass for the other.
+    IF TRIM('~dbid_skipped') IS NOT NULL THEN
+        DBMS_OUTPUT.PUT_LINE('<p class="snapnote" id="dbid-note">This container has AWR histories that overlap in time. This report reads DBID '
+            || REPLACE('~dbid_list', ',', ', ') || ', not DBID '
+            || REPLACE('~dbid_skipped', ',', ', ')
+            || '. Set <code>DBIDS</code> to choose.</p>');
+    END IF;
     DBMS_OUTPUT.PUT_LINE('</section>');
     -- =========================================================
     -- v1.6.0 Activity, whole span, emitted right AFTER the verdict hero:

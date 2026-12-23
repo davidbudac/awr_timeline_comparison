@@ -151,6 +151,12 @@ DEF_PROFILE_DAYS='0'
 # Rides into the design DEFINE; normalised by norm_design.
 : "${DESIGN:=}"
 
+# Which AWR DBID(s) to read travels in the DBIDS environment variable.  Empty
+# (the default) lets the driver choose from the data, see
+# sql/lib/dbid_resolve.sql.  One DBID or a comma list pins the report, e.g.
+#   DBIDS=3730626044 ./run_awr_trend.sh user/pw@pdb
+: "${DBIDS:=}"
+
 # ---- optional terminal styling (degrades to plain text) --------------------
 # NB: a missing capability must never be fatal.  Some terminfo entries (notably
 # several AIX terminal types) lack the half-bright `dim` cap, so `tput dim`
@@ -219,6 +225,11 @@ Environment variables:
                 layout in a neutral, shadcn-like skin; dashboard = that skin
                 plus KPI cards, an expandable findings table and a Ctrl+K
                 "Jump to" palette instead of the left rail.  e.g. DESIGN=quiet
+  DBIDS         which AWR DBID(s) to read, one or a comma list.  Empty
+                (default) = chosen from the data; when two histories cover
+                the same time (a PDB with its own snapshots also sees the
+                CDB root's) one is used and a note under the verdict says so.
+                e.g. DBIDS=3730626044
 
 Tip: not sure which arguments you need?  Run  ./run_awr_trend.sh --configure
 USAGE
@@ -332,6 +343,17 @@ norm_sqlmon() {
         *) echo "error: SQLMON='$1' must be Y/yes/1/on (default) or N/no/0/off." >&2
            return 1 ;;
     esac
+}
+
+# norm_dbids <value> -- prints the DBIDS list without spaces; exits 1 when it
+# is not a comma list of numbers.
+norm_dbids() {
+    local v="${1// /}"
+    [[ -z "$v" || "$v" =~ ^[0-9]+(,[0-9]+)*$ ]] || {
+        echo "error: DBIDS='$1' must be one DBID or a comma list of DBIDs." >&2
+        return 1
+    }
+    printf '%s\n' "$v"
 }
 
 # norm_design <value> -- prints classic / quiet / dashboard for DESIGN;
@@ -460,6 +482,7 @@ run_report() {
     ARCHIVE_FMT="$(resolve_archive_fmt "$ARCHIVE")" || return 2
     SQLMON="$(norm_sqlmon "$SQLMON")" || return 2
     DESIGN="$(norm_design "$DESIGN")" || return 2
+    DBIDS="$(norm_dbids "$DBIDS")" || return 2
 
     # awr_trend.sql does not DEFINE defaults itself; we set them here and the
     # driver inherits them from this sqlplus session.  We load sql/defaults.sql
@@ -469,13 +492,19 @@ run_report() {
     # "Enter value for ...:" prompt (the driver runs under SET TERMOUT OFF, so
     # such a prompt is silent and hangs the run).  The explicit DEFINEs that
     # follow override the defaults with the caller's chosen values.
-    sqlplus -S -L "$CONN" <<EOF
+    # rc is run_report's return value (the configurator tests it, and it is the
+    # script's exit status on the positional path), so nothing below may clobber
+    # it.  `|| rc=$?`: under set -e a failed run would otherwise end the script
+    # here, before the message about DBIDS.
+    local rc=0
+    sqlplus -S -L "$CONN" <<EOF || rc=$?
 @sql/defaults.sql
 DEFINE target_end = '${TARGET_END}'
 DEFINE win_hours  = ${WIN_HOURS}
 DEFINE weeks_back = ${WEEKS_BACK}
 DEFINE top_n      = ${TOP_N}
 DEFINE inst_num   = ${INST_NUM}
+DEFINE dbids      = '${DBIDS}'
 DEFINE step       = ${STEP}
 DEFINE step_unit  = '${STEP_UNIT}'
 DEFINE template   = '${TEMPLATE}'
@@ -489,15 +518,19 @@ DEFINE design = '${DESIGN:-classic}'
 @@awr_trend.sql
 EXIT
 EOF
-    # Preserve sqlplus's exit status: it is run_report's return value (the
-    # configurator tests it, and it's the script's final command on the
-    # positional path).  The inline step below must not clobber it.
-    local rc=$?
 
     # Discover the just-generated report once so the inlining step and the
     # archiving step below both operate on the exact same file.
     local newest=''
     [[ "$rc" -eq 0 ]] && newest="$(newest_report)"
+    # A DBIDS list that matches no snapshot aborts in the driver with
+    # ORA-01722 (exit status 1722 mod 256), which SQL*Plus does not print
+    # under TERMOUT OFF.
+    if [[ "$rc" -eq 186 && -n "$DBIDS" ]]; then
+        echo "error: the run stopped early (ORA-01722).  Most likely no DBID in" \
+             "DBIDS='$DBIDS' owns AWR snapshots in this container; check with:" >&2
+        echo "  SELECT dbid, COUNT(*) FROM dba_hist_snapshot GROUP BY dbid;" >&2
+    fi
 
     # When the run succeeded and `echarts` is a LOCAL FILE path (not empty,
     # not a URL), inline its bytes into the just-generated report so the HTML
@@ -551,6 +584,7 @@ v_posdec()    { { [[ "$1" =~ ^([0-9]+|[0-9]*\.[0-9]+|[0-9]+\.[0-9]*)$ ]] && [[ "
 v_step_unit() { case "$1" in h|d|w) return 0;; esac; echo "  -> enter h, d or w." >&2; return 1; }
 v_cadence()   { [[ "$1" =~ ^[1-4]$ ]] && return 0; echo "  -> enter 1, 2, 3 or 4." >&2; return 1; }
 v_design()    { case "$1" in 1|2|3|classic|quiet|dashboard) return 0;; esac; echo "  -> enter 1, 2 or 3 (or classic / quiet / dashboard)." >&2; return 1; }
+v_dbids()     { norm_dbids "$1" >/dev/null; }
 v_target_end() {
     [[ "$1" =~ ^[Aa][Uu][Tt][Oo]$ ]] && return 0
     if [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]]; then
@@ -719,6 +753,7 @@ build_shell_cmd() {
     [[ -n "$ARCHIVE" ]] && out+="ARCHIVE=$(shq "$ARCHIVE") "
     [[ "$SQLMON" == N ]] && out+="SQLMON=N "
     [[ -n "$DESIGN" && "$DESIGN" != classic ]] && out+="DESIGN=$DESIGN "
+    [[ -n "$DBIDS" ]] && out+="DBIDS=$DBIDS "
     out+='./run_awr_trend.sh'
     for (( i = 0; i <= last; i++ )); do
         out+=" $(shq "${vals[$i]}")"
@@ -739,6 +774,7 @@ DEFINE win_hours  = ${WIN_HOURS}
 DEFINE weeks_back = ${WEEKS_BACK}
 DEFINE top_n      = ${TOP_N}
 DEFINE inst_num   = ${INST_NUM}
+DEFINE dbids      = '${DBIDS}'
 DEFINE step       = ${STEP}
 DEFINE step_unit  = '${STEP_UNIT}'
 DEFINE template   = '${TEMPLATE}'
@@ -808,6 +844,7 @@ print_summary() {
     [[ -n "$ARCHIVE" ]] && printf '  %-14s %s\n' 'archive' "$ARCHIVE"
     printf '  %-14s %s\n' 'sqlmon' "$([[ "$SQLMON" == N ]] && echo 'N  (SQL Monitor section skipped)' || echo 'Y')"
     printf '  %-14s %s  %s%s%s\n' 'design' "${DESIGN:-classic}" "$DIM" "$(design_desc "${DESIGN:-classic}")" "$RST"
+    [[ -n "$DBIDS" ]] && printf '  %-14s %s\n' 'dbids' "$DBIDS"
     echo "${BOLD}=================================================================${RST}"
     print_span_hint
     echo
@@ -835,6 +872,7 @@ configure() {
     PROFILE_DAYS="$DEF_PROFILE_DAYS"
     SQLMON="$(norm_sqlmon "$SQLMON")" || exit 2
     DESIGN="$(norm_design "$DESIGN")" || exit 2
+    DBIDS="$(norm_dbids "$DBIDS")" || exit 2
 
     echo "${BOLD}AWR timeline comparison — interactive configurator${RST}"
     echo "${DIM}Press Enter to accept the [default] shown for each question.  Ctrl-C to abort.${RST}"
@@ -866,6 +904,9 @@ configure() {
         prompt_value TOP_N    "Top-N rows per ranking (Top SQL / waits)" "$TOP_N" v_posint
         echo "${DIM}RAC: 0 aggregates across all instances; >0 filters to that instance.${RST}"
         prompt_value INST_NUM "RAC instance number (0 = aggregate)" "$INST_NUM" v_nonneg
+        echo "${DIM}Which AWR history: leave empty unless a report's note says it read the wrong one.${RST}"
+        prompt_value DBIDS "AWR DBID, or a comma list (empty = automatic)" "$DBIDS" v_dbids
+        DBIDS="$(norm_dbids "$DBIDS")"
 
         choose_template
 
