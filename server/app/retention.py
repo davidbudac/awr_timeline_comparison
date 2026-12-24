@@ -1,4 +1,4 @@
-"""Retention: prune old fleet and detail run artifacts, but ONLY what the
+"""Retention: prune old fleet, detail and single run artifacts, but ONLY what the
 server has a record for. Never glob-deletes reports/awr_* -- ad-hoc CLI
 reports are not the server's to touch; only paths the server itself recorded in a run's
 JSON are candidates for deletion.
@@ -113,6 +113,28 @@ def _latest_detail_ids(all_records):
     return set(r["run_id"] for r in best.values())
 
 
+def _protected_single_ids(all_records, keep_single_per_alias):
+    """run_ids of the single-run reports that stay whatever their age: every
+    one with the "keep" flag, and the newest N others of each alias."""
+    reports = [
+        r
+        for r in all_records
+        if r.get("kind") == records.KIND_SINGLE
+        and r.get("state") == records.STATE_SUCCESS
+        and r.get("report_path")
+        and not r.get("artifacts_pruned")
+    ]
+    out, n = set(), {}
+    for r in sorted(reports, key=_record_sort_key, reverse=True):
+        alias = r.get("alias")
+        if r.get("keep"):
+            out.add(r["run_id"])
+        elif n.get(alias, 0) < keep_single_per_alias:
+            n[alias] = n.get(alias, 0) + 1
+            out.add(r["run_id"])
+    return out
+
+
 def _prune_probe_records(data_dir, all_records):
     """Keep the newest finished probe record per alias (it explains the
     calendar on the page of the database) and drop the older ones with their
@@ -145,10 +167,18 @@ def _prune_artifacts(data_dir, rec, reports_dir):
     return n
 
 
-def prune_runs(data_dir, reports_dir=None, keep_fleet_runs=14, keep_days=30, keep_run_records=200, now=None):
+def prune_runs(
+    data_dir,
+    reports_dir=None,
+    keep_fleet_runs=14,
+    keep_days=30,
+    keep_run_records=200,
+    keep_single_per_alias=30,
+    now=None,
+):
     """Prune terminal run artifacts + thin old records/logs.
 
-    Three passes:
+    Four passes:
       1. Among terminal-state 'fleet' records, keep the newest
          `keep_fleet_runs` OR anything younger than `keep_days`; for the
          rest, delete their recorded report/detail-report/workdir paths
@@ -156,11 +186,15 @@ def prune_runs(data_dir, reports_dir=None, keep_fleet_runs=14, keep_days=30, kee
       2. Among terminal-state 'detail' records, keep the newest successful
          one per alias (the report the home page links) and anything
          younger than `keep_days`; delete the artifacts of the rest.
-      3. Across ALL terminal records (any kind), keep only the newest
+      3. Among terminal-state 'single' records, keep those with the "keep"
+         flag, the newest `keep_single_per_alias` reports of each alias and
+         anything younger than `keep_days`; delete the reports of the rest.
+      4. Across ALL terminal records (any kind), keep only the newest
          `keep_run_records`; anything older loses its artifacts (if not
          pruned yet), its .json record and its .log file. Queued/running
          records and the newest successful detail per alias are never
-         dropped.
+         dropped. The single reports that pass 3 keeps by flag or by number
+         are not dropped either and do not count.
 
     Probe records are thinned on their own (newest per alias) and do not
     count towards `keep_run_records`: a calendar refresh must never push out
@@ -207,8 +241,19 @@ def prune_runs(data_dir, reports_dir=None, keep_fleet_runs=14, keep_days=30, kee
             continue
         pruned_artifacts += _prune_artifacts(data_dir, r, reports_dir)
 
-    # ---- pass 3: thin records/logs beyond keep_run_records -------------
-    all_records_sorted = sorted(all_records, key=_record_sort_key, reverse=True)
+    # ---- pass 3: single-run report pruning -----------------------------
+    protected = _protected_single_ids(all_records, keep_single_per_alias)
+    for r in all_records:
+        if r.get("kind") != records.KIND_SINGLE or r.get("state") not in records.TERMINAL_STATES:
+            continue
+        if r["run_id"] in protected or _record_sort_key(r) >= cutoff or not r.get("report_path"):
+            continue
+        pruned_artifacts += _prune_artifacts(data_dir, r, reports_dir)
+
+    # ---- pass 4: thin records/logs beyond keep_run_records -------------
+    all_records_sorted = sorted(
+        (r for r in all_records if r["run_id"] not in protected), key=_record_sort_key, reverse=True
+    )
     thinned = 0
     for r in all_records_sorted[keep_run_records:]:
         if r.get("state") not in records.TERMINAL_STATES:

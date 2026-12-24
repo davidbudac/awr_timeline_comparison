@@ -430,6 +430,7 @@ class RetentionConfig:
     keep_fleet_runs: int = 14
     keep_days: int = 30
     keep_run_records: int = 200
+    keep_single_per_alias: int = 30
 
 
 @dataclass
@@ -592,7 +593,8 @@ def load_config(path):
     ret.keep_fleet_runs = _getint(cp, "retention", "keep_fleet_runs", 14)
     ret.keep_days = _getint(cp, "retention", "keep_days", 30)
     ret.keep_run_records = _getint(cp, "retention", "keep_run_records", 200)
-    if ret.keep_fleet_runs < 0 or ret.keep_days < 0 or ret.keep_run_records < 0:
+    ret.keep_single_per_alias = _getint(cp, "retention", "keep_single_per_alias", 30)
+    if min(ret.keep_fleet_runs, ret.keep_days, ret.keep_run_records, ret.keep_single_per_alias) < 0:
         raise ConfigError("[retention] values must be >= 0")
     cfg.retention = ret
 

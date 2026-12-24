@@ -14,7 +14,7 @@ import time
 import urllib.parse
 
 from . import config as config_mod
-from . import fleetconf, paths, records, runner
+from . import fleetconf, paths, records, rerun, runner
 
 
 _RUN_ID_RE = re.compile(r"[A-Za-z0-9-]+")
@@ -125,7 +125,8 @@ def h_db_run(ctx, m, query, content_type, body):
     """The forms of /db/<alias>. The body is the whole run form, or
     `preset` (a preset on top of the defaults), or `from` (the parameters of
     an earlier single run of this database). A refused request answers with
-    the page, the entered values and the errors."""
+    the page, the entered values and the errors. Except for `from`, a report
+    that already answers the request is opened instead of made again."""
     from . import views
 
     alias, refused = _db_page_alias(ctx, m)
@@ -148,7 +149,7 @@ def h_db_run(ctx, m, query, content_type, body):
     else:
         given = data
     try:
-        rec = ctx.run_manager.enqueue_single(alias, given, "manual")
+        rec, reused = ctx.run_manager.request_single(alias, given, force="from" in data)
     except config_mod.ParamError as exc:
         fields = [k for k in exc.errors if k is not None]
         message = "Not started. "
@@ -165,7 +166,84 @@ def h_db_run(ctx, m, query, content_type, body):
         return html_response(
             views.render_db(ctx, alias, params=given, message="Not started: %s." % exc), status=409
         )
-    return redirect("/runs/%s" % urllib.parse.quote(rec["run_id"]))
+    return redirect(_view_url(rec, reused))
+
+
+def _view_url(rec, reused=False):
+    return "/view/%s%s" % (urllib.parse.quote(rec["run_id"]), "?reused=1" if reused else "")
+
+
+def _view_record(ctx, m):
+    """(record, None), or (None, the error response)."""
+    from . import views
+
+    rec = records.load_record(ctx.data_dir, m.group("run_id"))
+    if rec is None:
+        return None, html_response(views.render_error("No such run: %s" % m.group("run_id")), status=404)
+    return rec, None
+
+
+def h_view(ctx, m, query, content_type, body):
+    from . import views
+
+    rec, refused = _view_record(ctx, m)
+    if refused:
+        return refused
+    if rec.get("kind") != records.KIND_SINGLE:
+        return redirect("/runs/%s" % urllib.parse.quote(rec["run_id"]))
+    return html_response(views.render_view(ctx, rec, reused="reused" in query))
+
+
+def h_view_action(ctx, m, query, content_type, body):
+    """The toolbar: `action` is one of rerun.CHANGES. Queues the run with that
+    one change and goes to it, or to the report that already shows it."""
+    from . import views
+
+    rec, refused = _view_record(ctx, m)
+    if refused:
+        return refused
+
+    def refuse(status, msg):
+        return html_response(views.render_view(ctx, rec, message=msg), status=status)
+
+    if rec.get("kind") != records.KIND_SINGLE:
+        return html_response(views.render_error("Not a single-database run."), status=400)
+    action = str(_parse_body(content_type, body).get("action") or "")
+    alias = rec["alias"]
+    try:
+        params = rerun.changed_params(rec, action, ctx.run_manager.db_now(alias))
+        new, reused = ctx.run_manager.request_single(alias, params, force=action == "again")
+    except (rerun.ChangeError, config_mod.ParamError) as exc:
+        return refuse(400, "Not started: %s." % exc)
+    except runner.NotFoundError as exc:
+        return refuse(404, "Not started: %s." % exc)
+    except runner.ConflictError as exc:
+        # A second click: the run it asks for is on its way.
+        return redirect(_view_url({"run_id": exc.run_id}))
+    return redirect(_view_url(new, reused))
+
+
+def h_view_keep(ctx, m, query, content_type, body):
+    """keep=1 or 0; back=db returns to the report list of the database."""
+    from . import views
+
+    is_json = _content_type_base(content_type) == "application/json"
+    data = _parse_body(content_type, body)
+    keep = {"1": True, "true": True, "0": False, "false": False}.get(str(data.get("keep")).lower())
+    if keep is None:
+        status, msg = 400, "'keep' must be 1 or 0"
+    else:
+        rec = ctx.run_manager.set_keep(m.group("run_id"), keep)
+        if rec is not None:
+            if is_json:
+                return json_response({"run_id": rec["run_id"], "keep": rec["keep"]})
+            if data.get("back") == "db":
+                return redirect("/db/%s#reports" % urllib.parse.quote(rec["alias"], safe=""))
+            return redirect(_view_url(rec))
+        status, msg = 404, "No such report."
+    if is_json:
+        return json_response({"error": msg}, status=status)
+    return html_response(views.render_error(msg), status=status)
 
 
 def h_db_calendar(ctx, m, query, content_type, body):
@@ -247,7 +325,9 @@ def h_api_detail_run(ctx, m, query, content_type, body):
 def h_api_single_run(ctx, m, query, content_type, body):
     """Body: alias, plus any of config.SINGLE_DEFAULTS. A name that is left
     out (and a blank one, where blank has no meaning) takes the [single]
-    default; an unknown name is an error, not a silent default."""
+    default; an unknown name is an error, not a silent default. When a
+    finished report already answers the request, the answer names it (200,
+    "reused": true) and nothing runs; `force` makes a new one."""
     is_json = _content_type_base(content_type) == "application/json"
 
     def refuse(status, msg):
@@ -259,8 +339,13 @@ def h_api_single_run(ctx, m, query, content_type, body):
     alias = str(data.pop("alias", None) or "").strip()
     if not alias or not fleetconf.ALIAS_RE.match(alias):
         return refuse(400, "missing or invalid 'alias'")
+    force = {"": False, "0": False, "false": False, "1": True, "true": True}.get(
+        str(data.pop("force", "")).strip().lower()
+    )
+    if force is None:
+        return refuse(400, "force must be 1 or 0")
     try:
-        rec = ctx.run_manager.enqueue_single(alias, data, "manual")
+        rec, reused = ctx.run_manager.request_single(alias, data, force=force)
     except config_mod.ParamError as exc:
         return refuse(400, str(exc))
     except runner.NotFoundError as exc:
@@ -268,8 +353,11 @@ def h_api_single_run(ctx, m, query, content_type, body):
     except runner.ConflictError as exc:
         return refuse(409, str(exc))
     if is_json:
-        return json_response({"run_id": rec["run_id"], "state": rec["state"]}, status=202)
-    return redirect("/runs/%s" % urllib.parse.quote(rec["run_id"]))
+        out = {"run_id": rec["run_id"], "state": rec["state"]}
+        if reused:
+            return json_response(dict(out, reused=True))
+        return json_response(out, status=202)
+    return redirect(_view_url(rec, reused))
 
 
 def h_api_probe_run(ctx, m, query, content_type, body):
@@ -351,6 +439,9 @@ ROUTES = [
     ("GET", re.compile(r"^/db/(?P<alias>[^/]+)/calendar$"), h_db_calendar),
     ("GET", re.compile(r"^/runs$"), h_runs),
     ("GET", re.compile(r"^/runs/(?P<run_id>[^/]+)$"), h_run_detail),
+    ("GET", re.compile(r"^/view/(?P<run_id>[A-Za-z0-9-]+)$"), h_view),
+    ("POST", re.compile(r"^/view/(?P<run_id>[A-Za-z0-9-]+)$"), h_view_action),
+    ("POST", re.compile(r"^/view/(?P<run_id>[A-Za-z0-9-]+)/keep$"), h_view_keep),
     # One optional run-folder segment ahead of the filename (the current
     # per-run folder layout, e.g. "awr_fleet_<ts>_run<id>/index.html") --
     # safe_report_path() does the real shape/containment validation; this

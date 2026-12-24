@@ -14,15 +14,20 @@
 # localhost. This server has NO built-in authentication. The reports it
 # serves, and the run-history pages it renders, can expose SQL text,
 # hostnames and (masked, but present) usernames from every database in your
-# fleet.conf. Keep bind_host at 127.0.0.1 (the default) and reach it via an
-# SSH tunnel, or front it with a reverse proxy that adds auth (nginx +
-# basic-auth, an internal SSO proxy, etc). Do not bind 0.0.0.0 on a host
-# that isn't already inside a trust boundary you control.
+# fleet.conf, and anyone who can open the port can start runs. Pick one:
+#   - 127.0.0.1 (the default), reached on the machine or via an SSH tunnel.
+#   - The tailscale address of this machine, when you are the only user of the
+#     tailnet (or its access rules let only you reach the port).
+#   - A reverse proxy that adds a login (nginx + basic-auth, an SSO proxy).
+# Do not bind 0.0.0.0: that also listens on every other network.
 # ---------------------------------------------------------------------------
 
 [server]
 # Loopback-only by default -- see the security warning above before
-# changing this.
+# changing this. For a tailnet, put the address that `tailscale ip -4` prints
+# (a 100.x.y.z address) here; the server listens on nothing else then.
+# If the address is not up, the server exits with code 1; the systemd unit in
+# server/deploy/ tries again until it is.
 bind_host = 127.0.0.1
 port = 8765
 
@@ -68,7 +73,8 @@ max_run_minutes = 60
 [single]
 # On-demand report of one database (run_awr_trend.sh): POST /api/single/run,
 # or "Run report" on the home page. The values below are the defaults of a
-# request; a request may override any of them except max_run_minutes. A key
+# request; a request may override any of them except max_run_minutes. "Run
+# report" opens a report that already exists for the same window. A key
 # that is not listed here is a startup error.
 target_end = AUTO
 win_hours = 1
@@ -138,20 +144,27 @@ every_hours = 24
 catchup = true
 
 [retention]
+# A single-database report with the "keep" flag (the "Keep" button) is never
+# removed by any value here.
+#
 # Prune only what this server has a run record for -- it never touches
 # reports/ files it didn't itself generate and track.
 #
 # Applied automatically at server start and after every run.
 # Per-DB detail reports follow keep_days too, except that the newest
 # successful detail report of each database is always kept.
-# The most recent fleet run and the most recent record are never removed,
-# even when a value below is 0.
+# The most recent fleet run, the most recent single report of each database
+# and the most recent record are never removed, even when a value below is 0.
 #
 # Keep the newest N fleet runs' report/detail-report/workdir artifacts...
 keep_fleet_runs = 14
 # ...OR anything younger than this many days, whichever keeps more.
 keep_days = 30
+# Single-database reports: keep the newest N of each database, OR anything
+# younger than keep_days. The flagged ones do not count.
+keep_single_per_alias = 30
 # Beyond this many total run records (any kind), old .json records and
 # .log files are deleted outright, and a record removed by this limit
-# takes its report files with it.
+# takes its report files with it. The single-database reports kept by the
+# flag or by keep_single_per_alias stay and do not count here.
 keep_run_records = 200

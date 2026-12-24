@@ -18,7 +18,7 @@ import urllib.parse
 from string import Template
 
 from . import config as config_mod
-from . import fleetconf, paths, records, snapcal
+from . import fleetconf, records, rerun, snapcal
 
 _STYLE = r"""
 :root {
@@ -185,6 +185,27 @@ button.link:hover { text-decoration:underline; filter:none; }
 .cal-key span { display:flex; align-items:center; gap:4px; }
 .cal-key i { width:18px; height:14px; }
 .cal-key i.none { border-color:transparent; background:none; }
+/* /view/<run_id>: toolbar above the report, which scrolls in its own frame */
+body.view { display:flex; flex-direction:column; height:100vh; }
+.bar { background:var(--panel); border-bottom:1px solid var(--border); padding:8px 14px; font-size:13px; }
+.bar .row { display:flex; flex-wrap:wrap; align-items:center; gap:6px 18px; }
+.bar .row + .row { margin-top:7px; }
+.bar h1 { font-size:14px; font-weight:650; margin:0; }
+.bar .end { margin-left:auto; display:flex; align-items:center; gap:14px; }
+.bar .set { display:flex; align-items:center; gap:6px; color:var(--muted); font-size:12px; }
+.seg { display:inline-flex; }
+.seg button { border-radius:0; margin-left:-1px; padding:3px 10px; font-size:12px; }
+.seg button:first-of-type { border-radius:5px 0 0 5px; margin-left:0; }
+.seg button:last-of-type { border-radius:0 5px 5px 0; }
+.seg button:only-of-type { border-radius:5px; }
+.seg button[aria-pressed=true] { background:var(--accent-bg); border-color:var(--accent); color:var(--accent); font-weight:650; z-index:1; }
+.seg button:disabled { cursor:default; filter:none; }
+.seg button:disabled:not([aria-pressed=true]) { color:var(--muted); opacity:.55; }
+.bar .note { padding:5px 10px; border-radius:6px; background:var(--accent-bg); }
+.bar .error-banner { margin:0; padding:5px 10px; }
+body.view iframe { flex:1; width:100%; min-height:0; border:0; background:var(--paper); }
+body.view .wait { flex:1; width:100%; min-height:0; overflow:auto; padding:14px; }
+body.view .wait pre.log { max-height:none; margin:0 0 12px; }
 """
 
 _PAGE = Template(
@@ -203,8 +224,8 @@ _PAGE = Template(
 <main>
 $body
 <p class="security-note">No authentication. Reports may expose SQL text,
-hostnames and usernames -- keep this bound to localhost or front it with a
-reverse proxy / SSH tunnel.</p>
+hostnames and usernames: keep this on localhost or on a private network
+(tailnet), or put a reverse proxy with a login in front.</p>
 </main>
 <script>
 (function(){
@@ -557,18 +578,7 @@ def _latest_fleet_report(ctx):
 
 def single_reports(ctx, recs):
     """The records of `recs` whose single-run report still exists."""
-    out = []
-    for rec in recs:
-        path = rec.get("report_path") or ""
-        if (
-            rec.get("kind") == records.KIND_SINGLE
-            and rec.get("state") == records.STATE_SUCCESS
-            and path.startswith("reports/")
-        ):
-            full = paths.safe_report_path(path[len("reports/") :], reports_dir=ctx.reports_dir)
-            if full is not None and full.is_file():
-                out.append(rec)
-    return out
+    return rerun.finished_reports(recs, ctx.reports_dir)
 
 
 def _window_text(rec):
@@ -631,6 +641,24 @@ def _run_again_form(rec):
     ) % (html.escape(db_url(rec["alias"]), quote=True), html.escape(rec["run_id"], quote=True))
 
 
+def _keep_form(rec, link=False):
+    """The switch of the "keep" flag. `link`: for the list, which it returns to."""
+    keep = bool(rec.get("keep"))
+    return (
+        '<form class="inline%s" method="post" action="/view/%s/keep"><input type="hidden" name="keep" value="%d">%s'
+        '<button type="submit" class="%s" aria-pressed="%s" title="%s">%s</button></form>'
+    ) % (
+        "" if link else " seg",
+        html.escape(rec["run_id"], quote=True),
+        not keep,
+        '<input type="hidden" name="back" value="db">' if link else "",
+        "link" if link else "secondary",
+        "true" if keep else "false",
+        "Kept: never deleted by the retention. Click to undo" if keep else "Never delete this report by the retention",
+        ("kept" if keep else "keep") if link else ("Kept" if keep else "Keep"),
+    )
+
+
 def _single_report_row(rec):
     params = rec.get("params") or {}
     other = _other_params(params)
@@ -638,7 +666,7 @@ def _single_report_row(rec):
     return (
         '<tr><td class="tnum"><a href="/runs/%s" title="Run details">%s</a></td><td class="cmp" title="%s">%s%s</td><td>%s</td>'
         '<td data-sort="%d" title="%s">%s</td>'
-        '<td class="act"><a href="/reports/%s">open</a> &nbsp; %s</td></tr>'
+        '<td class="act"><a href="/view/%s">open</a> &nbsp; %s &nbsp; %s</td></tr>'
     ) % (
         html.escape(rec["run_id"], quote=True),
         html.escape(_window_text(rec)),
@@ -649,8 +677,9 @@ def _single_report_row(rec):
         ended,
         _fmt_ts(ended),
         _fmt_age(ended),
-        html.escape(rec["report_path"][len("reports/") :], quote=True),
+        html.escape(rec["run_id"], quote=True),
         _run_again_form(rec),
+        _keep_form(rec, link=True),
     )
 
 
@@ -853,7 +882,7 @@ def render_db(ctx, alias, params=None, errors=None, message=None, preset=None):
         parts.append('<div class="card"><h2>In progress</h2><table>')
         for r in reversed(pending):
             parts.append(
-                '<tr><td>%s</td><td class="tnum">%s</td><td>%s</td><td class="act"><a href="/runs/%s">log</a></td></tr>'
+                '<tr><td>%s</td><td class="tnum">%s</td><td>%s</td><td class="act"><a href="/view/%s">open</a></td></tr>'
                 % (
                     _badge(r["state"]),
                     html.escape(_window_text(r)),
@@ -899,8 +928,8 @@ def render_error(message):
 def _latest_single_cell(rec):
     if rec is None:
         return "-"
-    return '<a href="/reports/%s">%s</a> <span class="notes">%s</span><br>%s' % (
-        html.escape(rec["report_path"][len("reports/") :], quote=True),
+    return '<a href="/view/%s">%s</a> <span class="notes">%s</span><br>%s' % (
+        html.escape(rec["run_id"], quote=True),
         html.escape(_window_text(rec)),
         _fmt_age(rec.get("ended_at")),
         _cards_cell(rec.get("findings")),
@@ -1091,58 +1120,9 @@ def _alias_note(rec):
     return " (alias %s)" % text
 
 
-def render_run_detail(ctx, rec):
-    run_id = rec["run_id"]
-    live = rec.get("state") in (records.STATE_QUEUED, records.STATE_RUNNING)
-
-    parts = ['<div class="card"><h2>Run %s</h2>' % html.escape(run_id)]
-    parts.append('<div class="kv">')
-    parts.append('<div class="k">State</div><div id="state">%s</div>' % _badge(rec.get("state")))
-    parts.append("<div class=\"k\">Kind</div><div>%s%s</div>" % (
-        html.escape(rec.get("kind") or "-"),
-        _alias_note(rec),
-    ))
-    parts.append('<div class="k">Trigger</div><div>%s</div>' % html.escape(rec.get("trigger") or "-"))
-    parts.append('<div class="k">Queued</div><div>%s</div>' % _fmt_ts(rec.get("queued_at")))
-    parts.append('<div class="k">Started</div><div>%s</div>' % _fmt_ts(rec.get("started_at")))
-    parts.append('<div class="k">Ended</div><div id="ended">%s</div>' % _fmt_ts(rec.get("ended_at")))
-    parts.append('<div class="k">Duration</div><div id="duration">%s</div>' % _fmt_dur(rec.get("duration_s")))
-    parts.append('<div class="k">Exit code</div><div class="tnum">%s</div>' % html.escape(str(rec.get("exit_code"))))
-    if rec.get("kind") != records.KIND_PROBE:
-        parts.append('<div class="k">Window</div><div class="tnum">%s</div>' % html.escape(_fmt_params(rec.get("params"))))
-        parts.append('<div class="k">Report</div><div id="report">%s</div>' % _report_link(rec.get("report_path")))
-    if rec.get("workdir"):
-        parts.append(
-            '<div class="k">Workdir</div><div><code>%s</code> '
-            '<span class="muted">(kept on disk)</span></div>' % html.escape(rec["workdir"])
-        )
-    parts.append("</div>")
-
-    if rec.get("warnings"):
-        parts.append('<div class="error-banner">%s</div>' % "<br>".join(html.escape(w) for w in rec["warnings"]))
-    if rec.get("error"):
-        parts.append('<pre class="log">%s</pre>' % html.escape(rec["error"]))
-
-    parts.append("</div>")
-
-    if rec.get("kind") == records.KIND_SINGLE:
-        if rec.get("findings"):
-            parts.append(_findings_card(rec["findings"]))
-        parts.append(
-            '<div class="card"><h2>Parameters</h2>%s</div>'
-            % _single_form(rec.get("alias") or "", rec.get("params") or {}, "Run again")
-        )
-    elif rec.get("kind") != records.KIND_PROBE:
-        parts.append(
-            '<div class="card"><h2>Databases</h2><div id="databases">%s</div></div>'
-            % _db_rows(rec.get("databases"))
-        )
-
-    parts.append('<div class="card"><h2>Log</h2><pre class="log" id="logbox"></pre></div>')
-
-    if live:
-        parts.append(
-            """
+# Follows the log of a queued or running run and loads the page again when it
+# has ended. Needs #logbox and #state.
+_LIVE_LOG_JS = """
 <script>
 (function(){
   var runId = %s;
@@ -1175,8 +1155,64 @@ def render_run_detail(ctx, rec):
 })();
 </script>
 """
-            % json.dumps(run_id)
+
+
+def render_run_detail(ctx, rec):
+    run_id = rec["run_id"]
+    live = rec.get("state") in (records.STATE_QUEUED, records.STATE_RUNNING)
+
+    parts = ['<div class="card"><h2>Run %s</h2>' % html.escape(run_id)]
+    parts.append('<div class="kv">')
+    parts.append('<div class="k">State</div><div id="state">%s</div>' % _badge(rec.get("state")))
+    parts.append("<div class=\"k\">Kind</div><div>%s%s</div>" % (
+        html.escape(rec.get("kind") or "-"),
+        _alias_note(rec),
+    ))
+    parts.append('<div class="k">Trigger</div><div>%s</div>' % html.escape(rec.get("trigger") or "-"))
+    parts.append('<div class="k">Queued</div><div>%s</div>' % _fmt_ts(rec.get("queued_at")))
+    parts.append('<div class="k">Started</div><div>%s</div>' % _fmt_ts(rec.get("started_at")))
+    parts.append('<div class="k">Ended</div><div id="ended">%s</div>' % _fmt_ts(rec.get("ended_at")))
+    parts.append('<div class="k">Duration</div><div id="duration">%s</div>' % _fmt_dur(rec.get("duration_s")))
+    parts.append('<div class="k">Exit code</div><div class="tnum">%s</div>' % html.escape(str(rec.get("exit_code"))))
+    if rec.get("kind") != records.KIND_PROBE:
+        parts.append('<div class="k">Window</div><div class="tnum">%s</div>' % html.escape(_fmt_params(rec.get("params"))))
+        report = _report_link(rec.get("report_path"))
+        if rec.get("kind") == records.KIND_SINGLE:
+            report = '<a href="/view/%s">open with the toolbar</a> &nbsp; raw file: %s' % (
+                html.escape(run_id, quote=True), report
+            )
+        parts.append('<div class="k">Report</div><div id="report">%s</div>' % report)
+    if rec.get("workdir"):
+        parts.append(
+            '<div class="k">Workdir</div><div><code>%s</code> '
+            '<span class="muted">(kept on disk)</span></div>' % html.escape(rec["workdir"])
         )
+    parts.append("</div>")
+
+    if rec.get("warnings"):
+        parts.append('<div class="error-banner">%s</div>' % "<br>".join(html.escape(w) for w in rec["warnings"]))
+    if rec.get("error"):
+        parts.append('<pre class="log">%s</pre>' % html.escape(rec["error"]))
+
+    parts.append("</div>")
+
+    if rec.get("kind") == records.KIND_SINGLE:
+        if rec.get("findings"):
+            parts.append(_findings_card(rec["findings"]))
+        parts.append(
+            '<div class="card" id="parameters"><h2>Parameters</h2>%s</div>'
+            % _single_form(rec.get("alias") or "", rec.get("params") or {}, "Run again")
+        )
+    elif rec.get("kind") != records.KIND_PROBE:
+        parts.append(
+            '<div class="card"><h2>Databases</h2><div id="databases">%s</div></div>'
+            % _db_rows(rec.get("databases"))
+        )
+
+    parts.append('<div class="card"><h2>Log</h2><pre class="log" id="logbox"></pre></div>')
+
+    if live:
+        parts.append(_LIVE_LOG_JS % json.dumps(run_id))
     else:
         parts.append(
             """
@@ -1190,3 +1226,172 @@ fetch('/api/runs/%s/log').then(function(r){return r.text();}).then(function(t){
         )
 
     return _page("Run %s - AWR Fleet Server" % run_id, "\n".join(parts))
+
+
+_VIEW_PAGE = Template(
+    r"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>$title</title>
+<style>$style</style></head>
+<body class="view">
+<script>
+/* The report has the light/dark switch; it stores the choice, this follows. */
+(function(){
+  function sync(){
+    var s=null; try{ s=localStorage.getItem('awr-theme'); }catch(e){}
+    document.body.classList.toggle('dark', s ? s==='dark' : matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+  sync();
+  addEventListener('storage', sync);
+})();
+</script>
+$body
+</body></html>
+"""
+)
+
+
+def _seg(label, buttons):
+    """One group of toolbar buttons: (action, text, title, current, why it
+    cannot be used or None)."""
+    out = ['<div class="set">%s<span class="seg">' % html.escape(label)]
+    for action, text, title, current, blocked in buttons:
+        out.append(
+            '<button type="submit" class="secondary" name="action" value="%s" title="%s"%s%s>%s</button>'
+            % (
+                action,
+                html.escape(blocked or title, quote=True),
+                "" if current is None else ' aria-pressed="%s"' % ("true" if current else "false"),
+                " disabled" if current or blocked else "",
+                html.escape(text),
+            )
+        )
+    out.append("</span></div>")
+    return "".join(out)
+
+
+def _toolbar(ctx, rec):
+    """Each button posts one change of the parameters of `rec`."""
+    params = rec["params"]
+
+    def shift(action, text, direction):
+        try:
+            end = rerun.shifted_end(rec, direction)
+        except rerun.ChangeError as exc:
+            return (action, text, "", None, str(exc).capitalize())
+        blocked = None
+        if direction > 0 and end > ctx.run_manager.db_now(rec["alias"]):
+            blocked = "The next window has not ended yet"
+        return (action, text, "Window ending %s" % rerun.format_time(end), None, blocked)
+
+    weeks = int(params["weeks_back"])
+    cadence = params["step_unit"] if params["step"] == "1" else ""
+    return '<form method="post" action="/view/%s" class="row">%s</form>' % (
+        html.escape(rec["run_id"], quote=True),
+        "".join(
+            (
+                _seg("Window", (shift("earlier", "Earlier", -1), shift("later", "Later", 1))),
+                _seg(
+                    "History",
+                    (
+                        (
+                            "less",
+                            "Less",
+                            _plural(max(1, weeks // 2), "prior window"),
+                            None,
+                            "One prior window is the least" if weeks == 1 else None,
+                        ),
+                        ("more", "More", _plural(weeks * 2, "prior window"), None, None),
+                    ),
+                ),
+                _seg(
+                    "Cadence",
+                    [
+                        (action, action.capitalize(), "Compare with the same window of prior %s" % unit, key == cadence, None)
+                        for action, unit, key in (("hourly", "hours", "h"), ("daily", "days", "d"), ("weekly", "weeks", "w"))
+                    ],
+                ),
+                _seg(
+                    "SQL Monitor",
+                    [
+                        ("sqlmon-" + text, text.capitalize(), "SQL Monitor section " + text, params["sqlmon"] == value, None)
+                        for text, value in (("on", "Y"), ("off", "N"))
+                    ],
+                ),
+                _seg(
+                    "Design",
+                    [
+                        ("design-" + d, d.capitalize(), "The %s design" % d, params["design"] == d, None)
+                        for d in config_mod.DESIGNS
+                    ],
+                ),
+                _seg("", (("again", "Run again", "Make this report again: same window, same parameters", None, None),)),
+            )
+        ),
+    )
+
+
+def render_view(ctx, rec, reused=False, message=None):
+    """/view/<run_id> of a single run: the toolbar, and below it the report,
+    or the log while there is none."""
+    run_id, alias, params = rec["run_id"], rec.get("alias") or "-", rec.get("params") or {}
+    url_id = html.escape(run_id, quote=True)
+    live = rec.get("state") in (records.STATE_QUEUED, records.STATE_RUNNING)
+    has_report = bool(single_reports(ctx, [rec]))
+    window = _window_text(rec)
+
+    end = ['<span id="state">%s</span>' % _badge(rec.get("state"))] if not has_report else []
+    if has_report:
+        end.append('<span class="muted" title="%s">%s</span>' % (_fmt_ts(rec.get("ended_at")), _fmt_age(rec.get("ended_at"))))
+    end.append('<a href="/runs/%s#parameters" title="Change anything else">All parameters</a>' % url_id)
+    if has_report:
+        end.append('<a href="/reports/%s">Raw file</a>' % html.escape(rec["report_path"][len("reports/") :], quote=True))
+        end.append(_keep_form(rec))
+
+    other = _other_params(params)
+    out = ['<header class="bar"><div class="row"><a href="/">Home</a>']
+    out.append(
+        '<h1><a href="%s">%s</a> &nbsp; <span class="tnum">%s</span></h1><span>vs %s%s</span><span class="end">%s</span></div>'
+        % (
+            html.escape(db_url(alias), quote=True),
+            html.escape(alias),
+            html.escape(window),
+            html.escape(_cadence_text(params)),
+            ' <span class="notes">%s</span>' % html.escape(other) if other else "",
+            "".join(end),
+        )
+    )
+    out.append(_toolbar(ctx, rec))
+    if message:
+        out.append('<div class="row"><div class="error-banner" role="alert">%s</div></div>' % html.escape(message))
+    if reused and has_report:
+        out.append(
+            '<form method="post" action="/view/%s" class="row"><div class="note" role="status">This report was already there. '
+            '<button type="submit" class="link" name="action" value="again">Run anyway</button></div></form>' % url_id
+        )
+    asked, shown = params.get("target_end"), rerun.window_end(rec)
+    if asked != "AUTO" and shown and rerun.format_time(shown) != asked:
+        out.append(
+            '<div class="row"><div class="note">Asked for a window ending %s: no snapshot there, so the report ends at the last one before.</div></div>'
+            % html.escape(str(asked))
+        )
+    out.append("</header>")
+
+    if has_report:
+        out.append(
+            '<iframe src="/reports/%s" title="Report"></iframe>'
+            % html.escape(rec["report_path"][len("reports/") :], quote=True)
+        )
+    else:
+        out.append('<main class="wait">')
+        if live:
+            out.append('<p class="muted">The report opens here when it is done.</p>')
+        elif rec.get("state") == records.STATE_SUCCESS:
+            out.append("<p>The report file was deleted. &ldquo;Run again&rdquo; makes it again.</p>")
+        for w in rec.get("warnings") or []:
+            out.append('<div class="error-banner">%s</div>' % html.escape(w))
+        if live:
+            out.append('<pre class="log" id="logbox"></pre>%s' % (_LIVE_LOG_JS % json.dumps(run_id)))
+        elif rec.get("error"):
+            out.append('<pre class="log">%s</pre><p><a href="/runs/%s">Full log</a></p>' % (html.escape(rec["error"]), url_id))
+        out.append("</main>")
+    return _VIEW_PAGE.substitute(title=html.escape("%s %s" % (alias, window)), style=_STYLE, body="\n".join(out))

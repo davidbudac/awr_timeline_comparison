@@ -9,10 +9,18 @@
 # OS account that owns TNS_ADMIN / the Oracle client (commonly "oracle").
 # Adjust or drop the TNS_ADMIN Environment= line if you use a different
 # connect mechanism (bare user/pw@svc, external auth, ...).
+#
+# With bind_host = the tailscale address of this machine: the unit starts
+# after tailscaled, but the address can come up later than that. The server
+# then exits with "cannot listen on ..." before it starts any run, and systemd
+# tries again every 5 seconds, without a limit. On a machine without tailscale
+# the tailscaled lines have no effect.
 
 [Unit]
 Description=AWR Fleet Server
-After=network.target
+Wants=network-online.target tailscaled.service
+After=network-online.target tailscaled.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple

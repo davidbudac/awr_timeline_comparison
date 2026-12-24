@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 
 from . import config as config_mod
-from . import fleetconf, paths, records, retention, snapcal
+from . import fleetconf, paths, records, rerun, retention, snapcal
 
 WRAPPER_ENV_VAR = "AWRSERVE_WRAPPER"
 DEFAULT_WRAPPER = "run_awr_fleet.sh"
@@ -36,7 +36,11 @@ DEFAULT_SQLPLUS = "sqlplus"
 
 class ConflictError(Exception):
     """A manual run was requested while an equivalent job is already
-    queued or running."""
+    queued or running. `run_id` is that job, where the caller can use it."""
+
+    def __init__(self, message, run_id=None):
+        super().__init__(message)
+        self.run_id = run_id
 
 
 class NotFoundError(Exception):
@@ -78,6 +82,8 @@ class RunManager:
         self._popen = popen
         self._queue = queue.Queue()
         self._lock = threading.RLock()
+        # Held by whoever rewrites a finished record: retention and set_keep.
+        self._finished_lock = threading.Lock()
         self._current_job = None
         self._queued_jobs = []
         self._worker_thread = None
@@ -123,19 +129,21 @@ class RunManager:
         """Apply [retention] (see retention.prune_runs). Called at startup
         and after every job, always from a point where no wrapper is
         running. Never raises: housekeeping must not fail a run. The newest
-        fleet run and the newest record are always kept, whatever the
-        configured numbers."""
+        fleet run, the newest single report per alias and the newest record
+        are always kept, whatever the configured numbers."""
         ret = getattr(self.config, "retention", None)
         if ret is None:
             return None
         try:
-            return retention.prune_runs(
-                self.data_dir,
-                reports_dir=self.reports_dir,
-                keep_fleet_runs=max(1, ret.keep_fleet_runs),
-                keep_days=ret.keep_days,
-                keep_run_records=max(1, ret.keep_run_records),
-            )
+            with self._finished_lock:
+                return retention.prune_runs(
+                    self.data_dir,
+                    reports_dir=self.reports_dir,
+                    keep_fleet_runs=max(1, ret.keep_fleet_runs),
+                    keep_days=ret.keep_days,
+                    keep_run_records=max(1, ret.keep_run_records),
+                    keep_single_per_alias=max(1, ret.keep_single_per_alias),
+                )
         except Exception:
             return None
 
@@ -253,31 +261,77 @@ class RunManager:
             return rec
 
     def _has_pending_single_locked(self, alias, params):
+        """The run_id of that job, or None."""
         jobs = list(self._queued_jobs)
         if self._current_job:
             jobs.append(self._current_job)
-        return any(
-            j["kind"] == records.KIND_SINGLE and j.get("alias") == alias and j.get("params") == params
-            for j in jobs
+        return next(
+            (
+                j["run_id"]
+                for j in jobs
+                if j["kind"] == records.KIND_SINGLE and j.get("alias") == alias and j.get("params") == params
+            ),
+            None,
         )
 
-    def enqueue_single(self, alias, params, trigger):
-        """Queue one run of run_awr_trend.sh for `alias`. `params` holds any
-        subset of config.SINGLE_DEFAULTS; the rest comes from [single].
-        Raises config.ParamError on a bad value, before anything is queued."""
+    def db_now(self, alias, recs=None):
+        """The clock of the database, as far as the server knows it."""
+        if recs is None:
+            recs = records.list_records(self.data_dir)
+        return rerun.db_now(recs, alias, snapcal.load(self.data_dir, alias), time.time())
+
+    def request_single(self, alias, params, force=False):
+        """A manual request: (record, reused). `reused` is True when a
+        finished report already answers it and `force` is not set; nothing is
+        queued then. Raises what enqueue_single raises."""
+        self._require_alias(alias)
+        params = config_mod.norm_single_params(params, defaults=self.config.single.params, root=self.cwd)
+        if not force:
+            rec = rerun.find_report(
+                records.list_records(self.data_dir),
+                alias,
+                params,
+                self.reports_dir,
+                self.cwd,
+                snapcal.load(self.data_dir, alias),
+                time.time(),
+            )
+            if rec is not None:
+                return rec, True
+        return self.enqueue_single(alias, params, "manual"), False
+
+    def set_keep(self, run_id, keep):
+        """Set or clear the "keep" flag of a finished single report. Returns
+        the record, or None when there is no such report."""
+        with self._finished_lock:
+            rec = records.load_record(self.data_dir, run_id)
+            if rec is None or not rerun.finished_reports([rec], self.reports_dir):
+                return None
+            rec["keep"] = bool(keep)
+            records.save_record(self.data_dir, rec)
+            return rec
+
+    def _require_alias(self, alias):
         try:
             entries = fleetconf.parse_fleet_conf(self.config.fleet.conf_path)
         except fleetconf.FleetConfError as exc:
             raise NotFoundError("cannot read fleet.conf: %s" % exc)
         if alias not in entries:
             raise NotFoundError("unknown alias: %s" % alias)
+
+    def enqueue_single(self, alias, params, trigger):
+        """Queue one run of run_awr_trend.sh for `alias`. `params` holds any
+        subset of config.SINGLE_DEFAULTS; the rest comes from [single].
+        Raises config.ParamError on a bad value, before anything is queued."""
+        self._require_alias(alias)
         params = config_mod.norm_single_params(params, defaults=self.config.single.params, root=self.cwd)
 
         with self._lock:
             pending = self._has_pending_single_locked(alias, params)
             if pending and trigger == "manual":
                 raise ConflictError(
-                    "a run for '%s' with the same parameters is already queued or running" % alias
+                    "a run for '%s' with the same parameters is already queued or running" % alias,
+                    run_id=pending,
                 )
             run_id = records.new_run_id()
             rec = records.new_record(run_id, records.KIND_SINGLE, trigger, alias=alias, params=params)

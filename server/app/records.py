@@ -71,6 +71,7 @@ def new_record(run_id, kind, trigger, alias=None, params=None):
         "workdir": None,
         "databases": [],
         "findings": None,  # only for kind='single', see read_findings()
+        "keep": False,  # kind='single': retention leaves the report alone
         "error": None,
         "warnings": [],
     }
@@ -272,6 +273,8 @@ def fleet_workdir_name(wrapper_run_id):
 # awr_trend.sql, after SPOOL OFF: "PROMPT  Report written to: ~report_path".
 _TREND_REPORT_RE = re.compile(r"\s*Report written to:\s+(reports/awr_trend_[A-Za-z0-9._-]+\.html)\s*")
 
+_WRAPPER_RUN_ID_RE = re.compile(r"([0-9]{4})([0-9]{2})([0-9]{2})([0-9]{2})([0-9]{2})([0-9]{2})[0-9]{3}")
+
 # sql/07_summary.sql prints the block at the start of a line.
 _FINDINGS_RE = re.compile(
     r'^<script type="application/json" id="awr-findings">(.*?)</script>', re.DOTALL | re.MULTILINE
@@ -296,6 +299,13 @@ def _is_int(value):
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def _made_at(run_id):
+    """The report's run_id is the clock of the database when the run began,
+    'YYYYMMDDHH24MISSFF3'. None when it is anything else."""
+    m = _WRAPPER_RUN_ID_RE.fullmatch(run_id) if isinstance(run_id, str) else None
+    return "%s-%s-%s %s:%s:%s" % m.groups() if m else None
+
+
 def parse_findings(html_text):
     """What the run record keeps of a report's awr-findings block (schema 1).
 
@@ -314,6 +324,7 @@ def parse_findings(html_text):
             "db_name": report["db_name"],
             "dbid": report["dbid"],
             "target_end": report["target_end"],
+            "made_at": _made_at(report.get("run_id")),
             "counts": {k: counts[k] for k in ("cards", "large", "moderate")},
             "cards": [
                 {"label": c["label"], "severity": c["severity"], "impact_aas": c["impact_aas"]}

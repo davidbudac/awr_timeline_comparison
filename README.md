@@ -763,8 +763,11 @@ command on the row.
 `server/` is an optional, separate add-on: a small pure-stdlib Python web
 app that runs `run_awr_fleet.sh` on a schedule and on demand, runs a
 single-database report (`run_awr_trend.sh`, any parameter) from a form per
-database (with presets and the list of earlier reports) or `curl`, serves the generated reports, and keeps a run history with live log
-tails. Reports come only from the exact same wrappers described above; the
+database (with presets and the list of earlier reports) or `curl`, serves the
+generated reports, and keeps a run history with live log tails. A toolbar
+above a single-database report opens the window before or after it, or the same
+window with more history, another cadence or another design; a report that
+already exists is opened instead of made again. Reports come only from the exact same wrappers described above; the
 server edits no generator file. It owns one read-only SQL file,
 `server/sql/probe.sql`, for the calendar of hours with AWR snapshots that the
 form offers to pick a window end from.
@@ -774,8 +777,9 @@ cp server/server.conf.example server/server.conf   # edit conf_path + window par
 python3 server/awrserve.py -c server/server.conf
 ```
 
-Then open `http://127.0.0.1:8765/`. No authentication by default — see
-`server/README.md` for the full security notes, deployment examples
+Then open `http://127.0.0.1:8765/`. There is no login: keep it on localhost,
+or bind it to the machine's tailscale address when you are the only user of the
+tailnet — see `server/README.md` for the full security notes, deployment examples
 (systemd / Docker / nohup for AIX), and the test suite
 (`python3 -m unittest discover server/tests`).
 

@@ -3,8 +3,8 @@
 A small hosted wrapper around `run_awr_fleet.sh` and `run_awr_trend.sh`: it
 runs the fleet report on a schedule and on demand, runs single-database
 reports on demand, serves the generated HTML, and keeps a run history with
-live log tails. Pure Python 3.9+ stdlib -- nothing to `pip
-install`, no build step. It **edits no generator file**: reports come only
+live log tails. Pure Python 3.9+ stdlib: nothing to `pip install`, no build
+step. It **edits no generator file**: reports come only
 from the wrappers at the repo root. It owns one SQL file, `sql/probe.sql`, a
 read-only query for the snapshot calendar (see CONTRIBUTING.md, "Ground rules").
 
@@ -17,7 +17,33 @@ cp server/server.conf.example server/server.conf
 python3 server/awrserve.py -c server/server.conf
 ```
 
-Then open `http://127.0.0.1:8765/` (or whatever `[server] port` you set).
+Then open `http://127.0.0.1:8765/` (or whatever `[server] port` you set). To
+reach it from your other machines, see "On a tailnet" below.
+
+## Pages and routes
+
+| Page | Content |
+|---|---|
+| `/` | Fleet report, every database with its latest reports, recent runs |
+| `/db/<alias>` | One database: presets, calendar, run form, its reports |
+| `/view/<run_id>` | A single-database report with the toolbar; the log while it runs |
+| `/runs`, `/runs/<run_id>` | Run history; one run with its log, findings and all parameters |
+| `/reports/<file>` | The report file as the wrapper wrote it |
+
+| Request | Does |
+|---|---|
+| `POST /api/fleet/run` | fleet run |
+| `POST /api/detail/run` (`alias`) | detailed report of one database through the fleet wrapper |
+| `POST /api/single/run` (`alias`, parameters, `force`) | single-database report |
+| `POST /api/probe/run` (`alias`) | read the snapshot calendar |
+| `POST /db/<alias>` | the forms of that page |
+| `POST /view/<run_id>` (`action`) | a toolbar button |
+| `POST /view/<run_id>/keep` (`keep` 1 or 0) | the "keep" flag |
+| `GET /db/<alias>/calendar` | the calendar alone, as HTML |
+| `GET /api/status` | queue and scheduler |
+| `GET /api/runs`, `/api/runs/<run_id>` | run records as JSON |
+| `GET /api/runs/<run_id>/log?offset=N` | log text from byte N |
+| `GET /healthz` | `ok` |
 
 ## What it does
 
@@ -56,14 +82,59 @@ Click a database on the home page to open `/db/<alias>`:
   before", "Same hour, 7 prior days", "Fast (no SQL Monitor)". "Fill the form"
   puts the preset and the defaults in the form, "Run now" starts it at once.
 - **Reports**: one line per report of that database that still exists: window,
-  what it was compared with, findings (large, moderate, top card), age, "open"
-  and "run again". "Run again" repeats the parameters, so `AUTO` then means the
-  current last hour. The window links to the run page.
+  what it was compared with, findings (large, moderate, top card), age, "open",
+  "run again" and "keep". "Run again" always makes a new report and repeats the
+  parameters, so `AUTO` then means the current last hour. The window links to
+  the run page.
 
 The home page shows each database's latest report next to its fleet result;
 "Run report" there starts one with the defaults. The run page shows the live
 log, the link to the report, its findings and the same form, filled with the
 values of that run: change one and press "Run again".
+
+### The report with its toolbar
+
+`/view/<run_id>` shows the report in a frame under a toolbar. While the run is
+queued or running the log is there instead, and the report replaces it. Each
+button changes one parameter and goes to the new run:
+
+| Button | Change |
+|---|---|
+| Earlier / Later | `target_end` one window width back / forward |
+| Less / More | `weeks_back` halved (at least 1) / doubled |
+| Hourly / Daily / Weekly | `step` 1 with `step_unit` h / d / w |
+| SQL Monitor On / Off | `sqlmon` |
+| Classic / Quiet / Dashboard | `design` |
+| Run again | nothing: the same window and parameters, a new file |
+
+- Every button starts from the window the report shows, not from what was
+  typed: "More" on yesterday's `AUTO` report stays on yesterday's hour.
+- `target_end` has no seconds, so a window width that is not a whole number of
+  minutes is rounded to one for Earlier / Later.
+- "Later" is off while the next window has not ended. When there is no snapshot
+  at the wanted time, the report ends at the last snapshot before it, and the
+  page says so.
+- "All parameters" opens the full form with the values of this run, "Raw file"
+  the report without the toolbar. The report file itself is never changed.
+
+### Finished reports are opened, not made again
+
+A request for which a finished report exists opens that one, with a "Run
+anyway" link. It has to be the same alias, the same parameters and the same
+window end, the one the report resolved `target_end` to. So `AUTO` finds a
+report of the last full hour, however that one was asked for.
+
+- A window that ended less than one snapshot interval ago is always run again.
+  The interval comes from the snapshot calendar, or is taken as 1 hour. With
+  hourly snapshots an `AUTO` request therefore always runs.
+- Not opened: a report whose file is gone, one without a findings block, and
+  one whose `marker_file` changed since.
+- The clock of the database is known from its reports and its calendar, so
+  another time zone than the server's does no harm.
+- The alias counts, not the database: after pointing an alias at another
+  database, use "Run anyway".
+
+### From a script
 
 The same from a script; leave out what should take the default:
 
@@ -92,7 +163,9 @@ curl -s http://127.0.0.1:8765/api/runs/1766600000000-0a1b2c3d
 | `echarts` | a `.js` file inside the project directory, an http(s) URL, or empty (CDN) |
 
 - Answers: 202 with the run id; 400 for a bad or unknown parameter (the
-  message names it); 404 for an unknown alias; 409 when the same alias with
+  message names it); 404 for an unknown alias; 200 with `"reused": true` and the
+  run id of a finished report that already answers it (`"force": true` runs
+  anyway); 409 when the same alias with
   the same parameters is already queued or running. A form post gets a
   redirect instead.
 - SQL*Plus takes at most 240 bytes per value and silently uses the default
@@ -102,11 +175,11 @@ curl -s http://127.0.0.1:8765/api/runs/1766600000000-0a1b2c3d
   always off. `[env]` applies to `run_awr_fleet.sh` only.
 - After a successful run the record (`/api/runs/<id>`) holds `findings`, read
   from the report's `awr-findings` block (schema 1): database name, DBID,
-  resolved `target_end`, card counts, and each card's label, severity and
-  impact. It is `null` when the block is missing or not schema 1.
+  resolved `target_end`, `made_at` (the database time of the run), card counts,
+  and each card's label, severity and impact. It is `null` when the block is
+  missing or not schema 1.
 - The wrapper passes the connect string to `sqlplus` as an argument, so a
-  password is visible in `ps` on the server's host while a run is active, as
-  it is for a run from the shell. A wallet alias (`/@svc`) avoids that.
+  password is visible in `ps`, see "Data & security".
 
 ## Snapshot calendar
 
@@ -173,12 +246,17 @@ only the canonical `detail_<alias>.html`, alongside it in the same
   displayed by the server itself (only aliases; the wrapper's own
   `mask_conn` masking is defense-in-depth on top of that). `calendar/` holds the
   snapshot calendars.
-- **No authentication.** Default bind is `127.0.0.1`. If you need remote
-  access, put a reverse proxy with auth (or an SSH tunnel) in front --
-  do not bind a non-loopback address without one. See the warning at the
-  top of `server.conf.example`.
-- **Cross-site requests are refused.** The state-changing routes
-  (`POST /api/fleet/run`, `/api/detail/run`, `/api/single/run`, `/api/probe/run`, `/db/<alias>`) reject a request whose
+- **No authentication.** Anyone who can open the port can read every report
+  and start runs. Default bind is `127.0.0.1`. For remote access use a tailnet
+  that only you use (below), an SSH tunnel, or a reverse proxy with a login.
+  Do not bind `0.0.0.0` or an address on a shared network.
+- **The password is visible in `ps` during a run.** `run_awr_trend.sh` and
+  `run_awr_fleet.sh` pass the connect string to `sqlplus` as an argument, so
+  every OS user of the server's host can see it while a run is active, as for
+  a run from the shell. A wallet alias avoids it: put the credentials in an
+  Oracle wallet and write `prod1|/@prod1_svc` in `fleet.conf`. The calendar
+  read is not affected, it hands over the connect string on standard input.
+- **Cross-site requests are refused.** Every `POST` route rejects a request whose
   `Origin` / `Referer` names a different host than the one it was sent to
   (HTTP 403), so a web page open in your browser cannot start runs. This is
   not authentication: scripts that send neither header are accepted, and
@@ -190,15 +268,51 @@ only the canonical `detail_<alias>.html`, alongside it in the same
   resolved path still lives under `reports/` -- both checks run on every
   request, independent of each other.
 
+### On a tailnet
+
+The accepted setup for one user: bind the server to the machine's tailscale
+address, and only the devices of your tailnet can reach it.
+
+```bash
+tailscale ip -4        # e.g. 100.101.102.103
+```
+
+```ini
+[server]
+bind_host = 100.101.102.103
+port = 8765
+```
+
+Then open `http://100.101.102.103:8765/`, or use the MagicDNS name. This is
+enough only while every user and device of the tailnet may see the reports; if
+others are on it, limit the port with the tailnet's access rules. The refusal of
+cross-site requests stays on: it covers what the tailnet does not, a web page
+in your own browser. The server then does not listen on `127.0.0.1`.
+
+If the address is not up yet (at boot, or with tailscale stopped) the server
+exits with code 1 and "cannot listen on ...", before it starts any run. The
+systemd unit starts after `tailscaled` and tries again every 5 seconds.
+
 ## Retention
 
 `[retention]` in `server.conf` prunes only artifacts the server itself
 generated and recorded -- it never glob-deletes `reports/awr_*`, so ad-hoc
-CLI-run reports are untouched. Retention runs at startup and after each
-run; the newest fleet run and each database's newest successful detail
-report are always kept. A single-database report is kept until its run record
-falls out of `keep_run_records`. See the comments in `server.conf.example` for the
-three knobs.
+CLI-run reports are untouched. Retention runs at startup and after each run.
+
+| Reports | Kept |
+|---|---|
+| Fleet | the newest `keep_fleet_runs`, and any younger than `keep_days`; always the newest |
+| Detail | any younger than `keep_days`; always the newest of each database |
+| Single-database | the newest `keep_single_per_alias` of each database, and any younger than `keep_days`; always the newest of each database |
+| With the "keep" flag | always |
+
+"Keep" on the report page, or "keep" in the list of the database, sets the
+flag of a single-database report; a second click clears it.
+
+Beyond `keep_run_records` the oldest run records go, with their logs and
+reports. The single-database reports kept by their flag or by
+`keep_single_per_alias` are not touched by that and do not count, so they never
+push out a fleet run.
 
 ## Docker (easiest)
 
@@ -239,7 +353,8 @@ troubleshooting — are in [`server/deploy/README.md`](deploy/README.md).
 
 See `server/deploy/`:
 
-- `awr-fleet-server.service` -- a systemd unit (Linux).
+- `awr-fleet-server.service` -- a systemd unit (Linux), also for a tailscale
+  address (see "On a tailnet").
 - `run-nohup.sh` -- a POSIX/AIX-friendly nohup wrapper for hosts without
   systemd.
 

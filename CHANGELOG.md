@@ -10,6 +10,23 @@ entry here. Dates are release dates.
 Changes on `main` since 1.6.1 (the footer still says v1.6.1 until the next
 release bumps `awr_version`).
 
+- **Server: a toolbar above the report.** `/view/<run>` shows a single-database
+  report below a toolbar: earlier / later window, more / less history, hourly /
+  daily / weekly, SQL Monitor on / off, the design, run again. Each button
+  changes one parameter and opens the new report, with the live log until it is
+  done. The report file is not changed.
+- **Server: a finished report is opened, not made again.** The same database,
+  parameters and window end open the existing report, with "Run anyway"; not
+  while the window ended less than one snapshot interval ago.
+  `POST /api/single/run` then answers 200 with `"reused": true`; `"force": true`
+  runs anyway.
+- **Server: retention of single-database reports.** `keep_single_per_alias`
+  (default 30) and `keep_days`, and a "Keep" button that exempts a report.
+  Until now such a report went when its record fell out of `keep_run_records`.
+- **Server: use on a tailnet.** Documented as a supported setup for one user.
+  The systemd unit starts after `tailscaled` and tries again while the address
+  is not up; the server now listens before it starts any run, so a failed
+  start leaves none behind.
 - **Server: snapshot calendar.** The form on `/db/<alias>` shows a day by hour
   grid of the AWR history: hours without a snapshot cannot be picked, restarts
   are marked, the shade follows the ASH samples, and a click sets the window

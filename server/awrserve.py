@@ -63,6 +63,17 @@ def main(argv=None):
     lock_fd = acquire_single_instance_lock()
 
     run_manager = runner.RunManager(cfg)
+    sched = scheduler_mod.Scheduler(cfg, run_manager)
+    ctx = webapp.AppContext(cfg, run_manager, scheduler=sched)
+    # Listen first: when the address is not up yet (a tailscale address at
+    # boot) the service manager starts us again, and no run must have begun.
+    try:
+        httpd = webapp.create_server(ctx)
+    except OSError as exc:
+        print("error: cannot listen on %s:%d: %s" % (cfg.bind_host, cfg.port, exc), file=sys.stderr)
+        os.close(lock_fd)
+        return 1
+
     recovered = run_manager.start()
     if recovered:
         print(
@@ -71,11 +82,7 @@ def main(argv=None):
             flush=True,
         )
 
-    sched = scheduler_mod.Scheduler(cfg, run_manager)
     sched.start()
-
-    ctx = webapp.AppContext(cfg, run_manager, scheduler=sched)
-    httpd = webapp.create_server(ctx)
 
     def _shutdown(signum, frame):
         # httpd.shutdown() blocks until serve_forever()'s loop notices and

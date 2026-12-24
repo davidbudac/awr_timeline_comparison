@@ -45,7 +45,8 @@ def findings_block(body):
 
 GOOD = {
     "schema": 1,
-    "report": {"db_name": "ORCL", "dbid": 42, "target_end": "2026-01-01 00:00:00", "host": "h"},
+    "report": {"db_name": "ORCL", "dbid": 42, "target_end": "2026-01-01 00:00:00", "host": "h",
+               "run_id": "20260101010203456"},
     "counts": {"cards": 1, "large": 1, "moderate": 0},
     "cards": [{"id": "f-io", "label": "Physical I/O", "severity": "large", "impact_aas": 6.3, "z": 4}],
 }
@@ -228,6 +229,7 @@ class FindingsBlockTest(unittest.TestCase):
                 "db_name": "ORCL",
                 "dbid": 42,
                 "target_end": "2026-01-01 00:00:00",
+                "made_at": "2026-01-01 01:02:03",
                 "counts": {"cards": 1, "large": 1, "moderate": 0},
                 "cards": [{"label": "Physical I/O", "severity": "large", "impact_aas": 6.3}],
             },
@@ -434,7 +436,7 @@ class SingleRouteTest(RouteTestBase):
         form = "application/x-www-form-urlencoded"
         r = self.post({"alias": "db1"}, form)
         self.assertEqual(r.status, 303)
-        self.assertTrue(r.headers["Location"].startswith("/runs/"))
+        self.assertTrue(r.headers["Location"].startswith("/view/"))
         for body in ({"alias": "db1"}, {"alias": "db1", "design": "x"}, {"alias": "zzz"}):
             r = self.post(body, form)
             self.assertEqual(r.status, 303)
@@ -569,7 +571,7 @@ class DbPageTest(RouteTestBase):
         r = self.post(given)
         self.assertEqual(r.status, 303)
         (rec,) = self.recs()
-        self.assertEqual(r.headers["Location"], "/runs/" + rec["run_id"])
+        self.assertEqual(r.headers["Location"], "/view/" + rec["run_id"])
         self.assertEqual((rec["alias"], rec["params"]), ("db1", given))
 
     def test_errors_are_next_to_the_field_and_values_are_kept(self):
@@ -648,7 +650,7 @@ class DbPageTest(RouteTestBase):
         self.add("6-f", alias="db2")
         page = self.page()
         self.assertIn("Reports (3)", page)
-        rows = [r for r in page.split('id="reports"')[1].split("<tr>") if "/reports/" in r]
+        rows = [r for r in page.split('id="reports"')[1].split("<tr>") if ">open<" in r]
         self.assertEqual(len(rows), 3)
         self.assertIn("no findings", rows[0])
         self.assertIn("just now", rows[0])
@@ -659,7 +661,7 @@ class DbPageTest(RouteTestBase):
         self.assertIn("5 min ago", rows[1])
         for text in (
             "2026-01-02 09:00 to 10:00", "24 prior hours", "2 large", "1 moderate", "Physical I/O", "2 h ago",
-            'href="/reports/awr_trend_X_1_2_run1-a.html">open<', ">run again<",
+            'href="/view/1-a">open<', ">run again<",
         ):
             self.assertIn(text, rows[2])
         self.assertNotIn("Second", rows[2])
@@ -679,8 +681,8 @@ class DbPageTest(RouteTestBase):
         page = self.page("/").split("<h2>Databases</h2>")[1].split("<h2>Recent runs</h2>")[0]
         self.assertIn('<a href="/db/db1">db1</a>', page)
         self.assertIn('<a href="/db/db2">db2</a>', page)
-        self.assertIn("run2-new.html", page)
-        self.assertNotIn("run1-old.html", page)
+        self.assertIn("/view/2-new", page)
+        self.assertNotIn("1-old", page)
         self.assertIn("2026-01-02 09:00 to 10:00", page)
         self.assertIn("Physical I/O", page)
 
