@@ -235,7 +235,7 @@ HEAD_EXTRA = (
     "<script>try{var t=localStorage.getItem('awr-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>"
 )
 TOP_BAR = ('<header class="top"><div><a class="home" href="index.html">AWR Timeline Comparison</a>'
-           '<a href="index.html#s-install">Quick start</a><a href="index.html#docs">Docs</a>'
+           '<a href="start.html">First report</a><a href="reference.html">Reference</a>'
            '<a href="cheatsheet.html">Cheat sheet</a><a href="configurator.html">Configurator</a></div></header>')
 
 

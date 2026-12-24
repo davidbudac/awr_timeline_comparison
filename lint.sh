@@ -41,7 +41,7 @@ while IFS= read -r hit; do
     file=${hit%%:*}; rest=${hit#*:}; lineno=${rest%%:*}
     inc=$(sed -E 's/^[^:]+:[0-9]+:[[:space:]]*//' <<<"$hit")
     case "$inc" in
-        @@sql/*|@@~template_dir/*|@@~marker_include*|@@~sqlmon_include*|@@~design_head*|@@~design_tail*) : ;;
+        @@sql/*|@@~template_dir/*|@@~marker_include*|@@~sqlmon_include*|@@~design_head*|@@~design_tail*|@@~chk_next*) : ;;
         *) finding include-path "$file:$lineno" \
              "include '$inc' does not resolve from the project root; use @@sql/lib/<file> or @@~template_dir/<file> (see CONTRIBUTING.md)";;
     esac
@@ -593,7 +593,7 @@ fi
 # 35. Optional grants.  DBA_HIST_EVENT_HISTOGRAM (22), DBA_HIST_SERVICE_NAME and
 #     DBA_HIST_PDB_INSTANCE (29), DBA_HIST_OSSTAT, DBA_HIST_PGASTAT,
 #     DBA_HIST_MEM_DYNAMIC_COMP, DBA_HIST_MEMORY_RESIZE_OPS and
-#     DBA_HIST_UNDOSTAT (30) are not in the README's required grant list;
+#     DBA_HIST_UNDOSTAT (30) are not in the required grant list of REFERENCE.md;
 #     nor are DBA_HIST_SQL_PLAN, DBA_OBJECTS, DBA_INDEXES,
 #     DBA_TAB_STATISTICS, DBA_TAB_STATS_HISTORY and their CDB_ twins (no
 #     section reads these today, the check stays in case one does; the
@@ -606,6 +606,33 @@ fi
 while IFS= read -r line; do
     finding optional-grant-static "${line%%:*}:$(printf '%s' "$line" | cut -d: -f2)" "static read of an optional-grant view -- use dynamic SQL and catch ORA-00942 / ORA-01031"
 done < <(grep -n -i -E '(from|join)[[:space:]]+dba_hist_(event_histogram|sql_plan|service_name|pdb_instance|osstat|pgastat|mem_dynamic_comp|memory_resize_ops|undostat)\b|(from|join)[[:space:]]+(dba|cdb)_(objects|indexes|tab_statistics|tab_stats_history)\b' sql/[0-9][0-9]_*.sql sql/lib/*.sql 2>/dev/null | grep -v "'" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*--')
+
+# ----------------------------------------------------------------------
+# 36. Grant lists.  REFERENCE.md "Grants" and sql/check/main.sql (what
+#     ./run_awr_trend.sh --check tests) must name the same views, required
+#     and optional apart: a view in one list only would make the check call a
+#     user ready who is not, or ask for a grant nobody documented.
+# ----------------------------------------------------------------------
+doc_grants() {   # doc_grants req|opt -- views of the REFERENCE.md block
+    awk -v want="$1" '
+        /^## Grants/ { g = 1; next }  /^## / { g = 0 }
+        g && /^-- Optional:/ { opt = 1 }
+        g && /^GRANT SELECT ON/ { if ((opt ? "opt" : "req") == want) print $4 }
+    ' REFERENCE.md | sort
+}
+chk_grants() {   # chk_grants req|opt -- views of the preflight list
+    awk -v want="$1" '
+        /v_req t_list/ { l = "req" }  /v_opt t_list/ { l = "opt" }
+        l == want { s = $0; while (match(s, /\047[^\047]*\047/)) {
+            v = substr(s, RSTART + 1, RLENGTH - 2); s = substr(s, RSTART + RLENGTH)
+            sub(/\|.*/, "", v); if (v ~ /^(DBA_HIST|V_\$)/) print v } }
+        /\);/ { l = "" }
+    ' sql/check/main.sql | sort
+}
+for k in req opt; do
+    d="$(doc_grants "$k")"; c="$(chk_grants "$k")"
+    [ -n "$d" ] && [ "$d" = "$c" ] || finding grant-lists "sql/check/main.sql" "the $k grant list differs from REFERENCE.md 'Grants': $(printf '%s\n%s\n' "$d" "$c" | sort | uniq -u | tr '\n' ' ')"
+done
 
 [ -s "$failflag" ] && fail=1
 if [ "$fail" -eq 0 ]; then

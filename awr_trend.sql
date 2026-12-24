@@ -9,7 +9,7 @@
 -- issues INSERT / UPDATE / DELETE / COMMIT.  Everything is computed
 -- in-flight from the DBA_HIST_* views and the result is emitted as a
 -- single self-contained HTML file.  It only needs SELECT access to the
--- AWR views (see README).
+-- AWR views (see REFERENCE.md).
 --
 -- Usage (two modes):
 --

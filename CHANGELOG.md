@@ -10,6 +10,26 @@ entry here. Dates are release dates.
 Changes on `main` since 1.6.1 (the footer still says v1.6.1 until the next
 release bumps `awr_version`).
 
+- **A first run that works.** `./run_awr_trend.sh --check user/pw@svc` tests the
+  connection, the grants and the AWR history in a few seconds and prints the
+  comparison this database can fill (a stock 19c keeps 8 days of AWR, so the
+  weekly default had nothing to compare). It only reads. `./run_awr_trend.sh`
+  with no arguments at a terminal now opens a menu of questions ("Is the last
+  hour normal?", "What did the release change?") and builds the command; every
+  setting is still behind `--configure`. After a run the wrapper prints the
+  verdict, the number of findings and the file to open, and a failed run says
+  what to do about a refused login, a missing grant or a PL/SQL error. Without
+  a terminal nothing changed: no arguments still prints the usage and exits 1.
+  The check also runs from SQL\*Plus alone (`sql/check/main.sql`).
+- **README and site rewritten** around what the report answers. The home page
+  lets you pick any hour of the demo database and see how it is scored, plays
+  one release hour by hour, walks one incident through the report as you
+  scroll, lets you drag the numbers to see what counts as a finding, and
+  re-sorts a sample fleet by the hour you pick. "First report"
+  (`docs/start.html`) replays the check and tours the result. Without
+  JavaScript the pages show screenshots and tables instead. The
+  reference material moved from the README to `REFERENCE.md`; entries below
+  that name a README section mean that file.
 - **A shorter report.** Removed: Instance map, Blocking, Volume vs unit cost,
   Plan shape, Database time (the full-span chart),
   Utilization, the "Reading the charts" guide, and section 09's visible part

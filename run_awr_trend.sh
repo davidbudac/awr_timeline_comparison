@@ -6,6 +6,8 @@
 #   ./run_awr_trend.sh <connect_string> [target_end] [win_hours] [weeks_back] \
 #                      [top_n] [inst_num] [step] [step_unit] [template] [debug] \
 #                      [marker_file] [profile_days]
+#   ./run_awr_trend.sh                    # guided start (at a terminal)
+#   ./run_awr_trend.sh --check <connect_string> [target_end]   # preflight
 #   ./run_awr_trend.sh --configure        # interactive configurator (see below)
 #   ./run_awr_trend.sh --help
 #
@@ -179,7 +181,12 @@ Usage:
   ./run_awr_trend.sh <connect> [target_end] [win_hours] [weeks_back] \\
                      [top_n] [inst_num] [step] [step_unit] [template] \\
                      [debug] [marker_file] [profile_days]
-  ./run_awr_trend.sh --configure        interactive configurator
+  ./run_awr_trend.sh                    guided start: pick a question
+  ./run_awr_trend.sh --check <connect> [target_end]
+                                        test the connection, the grants and the
+                                        AWR history, and name the comparison to
+                                        start with (SELECT only, a few seconds)
+  ./run_awr_trend.sh --configure        interactive configurator, every option
   ./run_awr_trend.sh --help             this help
 
 Positional arguments (all but <connect> are optional, left to right):
@@ -231,7 +238,7 @@ Environment variables:
                 CDB root's) one is used and a note under the verdict says so.
                 e.g. DBIDS=3730626044
 
-Tip: not sure which arguments you need?  Run  ./run_awr_trend.sh --configure
+First time on this database?  Run  ./run_awr_trend.sh --check <connect>
 USAGE
 }
 
@@ -454,6 +461,57 @@ archive_report() {
     return 1
 }
 
+# show_result <html> -- the report's own answer on the terminal: its verdict
+# sentence, the finding counts and how many prior windows were usable, read
+# from the finished file (h1.verdict and the awr-findings JSON block).  Prints
+# nothing it cannot find, and never fails the run.
+show_result() {
+    local html="$1" json verdict cards large moderate valid back n
+    [[ -r "$html" ]] || return 0
+    verdict="$(grep '<h1 class="verdict' "$html" | head -1 \
+        | sed -e 's/<[^>]*>//g' -e 's/&times;/x/g' -e 's/&ndash;/-/g' -e 's/&mdash;/-/g' \
+              -e "s/&rsquo;/'/g" -e 's/&#39;/'"'"'/g' -e 's/&quot;/"/g' -e 's/&sigma;/ sigma/g' \
+              -e 's/&nbsp;/ /g' -e 's/&gt;/>/g' -e 's/&lt;/</g' -e 's/&amp;/\&/g' || true)"
+    json="$(awk '/id="awr-findings"/ { p = 1 } p { print } p && /<\/script>/ { exit }' "$html" || true)"
+    _num() { printf '%s\n' "$json" | sed -n 's/.*"'"$1"'":\([0-9][0-9]*\).*/\1/p' | head -1; }
+    cards="$(_num cards || true)"; large="$(_num large || true)"; moderate="$(_num moderate || true)"
+    valid="$(_num valid_prior_windows || true)"; back="$(_num weeks_back || true)"
+
+    [[ -n "$verdict" ]] && echo "${BOLD}Verdict:${RST}   $verdict"
+    if [[ -n "$valid" && "$valid" -lt 3 ]]; then
+        echo "${BOLD}Findings:${RST}  not scored. $valid of $back prior windows had usable snapshots, 3 are needed."
+        echo "           Find a comparison your AWR history can carry:"
+        echo "             ./run_awr_trend.sh --check <connect>"
+    elif [[ -n "$cards" ]]; then
+        echo "${BOLD}Findings:${RST}  $cards ($large large, $moderate moderate), scored against $valid of $back prior windows"
+    fi
+    echo "${BOLD}Open:${RST}      $html"
+    # First report in this checkout: say where the reading guide is.
+    n="$(ls "$SCRIPT_DIR"/reports/*.html 2>/dev/null | wc -l | tr -d ' ' || true)"
+    if [[ "$n" == 1 ]]; then
+        echo "${DIM}It is one HTML file: copy it to your desktop and open it in a browser."
+        echo "How to read it: https://davidbudac.github.io/awr_timeline_comparison/start.html#read${RST}"
+    fi
+    return 0
+}
+
+# explain_failure <exit status> -- a failed run prints little: the driver runs
+# with TERMOUT OFF, and the exit status is the ORA number mod 256.  Say what
+# the common ones mean and point to --check.  The connect string is never
+# echoed (this output lands in cron logs).
+explain_failure() {
+    {
+        case "$1" in
+            1)   echo "SQL*Plus could not log in (see the ORA- line above), or stopped early." ;;
+            174) echo "The run stopped: ORA-00942, a view the report needs is not readable." ;;
+            150) echo "The run stopped: ORA-06550, a section did not compile. Nearly always a view it needs is not readable." ;;
+            7)   echo "The run stopped: ORA-01031, a privilege is missing." ;;
+            *)   echo "The run stopped with SQL*Plus exit status $1; the report is missing or incomplete." ;;
+        esac
+        echo "To see what is wrong:  ./run_awr_trend.sh --check <connect>"
+    } >&2
+}
+
 run_report() {
     local CONN="$1" TARGET_END="$2" WIN_HOURS="$3" WEEKS_BACK="$4" TOP_N="$5" \
           INST_NUM="$6" STEP="$7" STEP_UNIT="$8" TEMPLATE="$9" DEBUG="${10}" \
@@ -550,6 +608,12 @@ EOF
     # -- it just changes the script's exit status to 4 (documented in usage()).
     if [[ "$rc" -eq 0 && -n "$ARCHIVE_FMT" && -n "$newest" ]]; then
         archive_report "$newest" "$ARCHIVE_FMT" || rc=4
+    fi
+
+    if [[ -n "$newest" ]]; then
+        show_result "$newest"
+    elif [[ "$rc" -ne 0 && ! ( "$rc" -eq 186 && -n "$DBIDS" ) ]]; then
+        explain_failure "$rc"
     fi
 
     return "$rc"
@@ -860,11 +924,10 @@ print_summary() {
     echo
 }
 
-configure() {
-    # Discover templates once.
+# seed_defaults -- working values for the interactive paths from the canonical
+# defaults (CONN starts empty / is reused).
+seed_defaults() {
     IFS=' ' read -r -a TEMPLATES <<< "$(list_templates)"
-
-    # Seed working values from canonical defaults (CONN starts empty / reused).
     CONN="${CONN:-}"
     TARGET_END="$DEF_TARGET_END"; WIN_HOURS="$DEF_WIN_HOURS"; WEEKS_BACK="$DEF_WEEKS_BACK"
     TOP_N="$DEF_TOP_N"; INST_NUM="$DEF_INST_NUM"; STEP="$DEF_STEP"; STEP_UNIT="$DEF_STEP_UNIT"
@@ -873,7 +936,24 @@ configure() {
     SQLMON="$(norm_sqlmon "$SQLMON")" || exit 2
     DESIGN="$(norm_design "$DESIGN")" || exit 2
     DBIDS="$(norm_dbids "$DBIDS")" || exit 2
+}
 
+# run_configured -- run the report with the working values.
+run_configured() {
+    echo
+    echo "Running the report$([[ "$DEBUG" == Y ]] && echo ' (one progress line per section)')..."
+    run_report "$CONN" "$TARGET_END" "$WIN_HOURS" "$WEEKS_BACK" "$TOP_N" \
+               "$INST_NUM" "$STEP" "$STEP_UNIT" "$TEMPLATE" "$DEBUG" "$MARKER_FILE" \
+               "$PROFILE_DAYS"
+}
+
+configure() {
+    seed_defaults
+    configure_loop
+}
+
+# configure_loop -- every option, starting from the working values.
+configure_loop() {
     echo "${BOLD}AWR timeline comparison — interactive configurator${RST}"
     echo "${DIM}Press Enter to accept the [default] shown for each question.  Ctrl-C to abort.${RST}"
     echo
@@ -925,27 +1005,8 @@ configure() {
         prompt_value action "${BOLD}Now what?${RST} [r]un it / re-[e]dit / [q]uit (keep the commands above)" "r"
         case "$action" in
             [Rr]|[Rr][Uu][Nn])
-                echo
-                echo "Running the report${DEBUG:+ }$([[ "$DEBUG" == Y ]] && echo '(progress markers below)')..."
                 local rc=0
-                if run_report "$CONN" "$TARGET_END" "$WIN_HOURS" "$WEEKS_BACK" "$TOP_N" \
-                               "$INST_NUM" "$STEP" "$STEP_UNIT" "$TEMPLATE" "$DEBUG" "$MARKER_FILE" \
-                               "$PROFILE_DAYS"; then
-                    rc=0
-                else
-                    rc=$?
-                fi
-                if [[ "$rc" -eq 0 ]]; then
-                    local newest
-                    newest="$(ls -t "$SCRIPT_DIR"/reports/*.html 2>/dev/null | head -1 || true)"
-                    if [[ -n "$newest" ]]; then
-                        echo "${BOLD}Done.${RST} Newest report: $newest"
-                    else
-                        echo "${BOLD}Done.${RST} See the reports/ directory."
-                    fi
-                else
-                    echo "sqlplus exited with status $rc — see the messages above." >&2
-                fi
+                run_configured || rc=$?
                 return "$rc"
                 ;;
             [Qq]|[Qq][Uu][Ii][Tt])
@@ -961,6 +1022,152 @@ configure() {
 }
 
 # ===========================================================================
+# Preflight and guided start
+# ===========================================================================
+
+# preflight <target_end> -- run sql/check/main.sql for $CONN and print it.
+# Sets CHECK_STATUS (ready / nohistory / blocked, empty when SQL*Plus failed)
+# and CHECK_ARGS (win_hours weeks_back top_n inst_num step step_unit of the
+# recommended comparison) from its two '#' lines.
+CHECK_STATUS=''
+CHECK_ARGS=''
+preflight() {
+    local out rc=0 line
+    CHECK_STATUS=''; CHECK_ARGS=''
+    check_oracle_env || return 2
+    DBIDS="$(norm_dbids "$DBIDS")" || return 2
+    cd "$SCRIPT_DIR"
+    out="$(sqlplus -S -L "$CONN" <<EOF
+@sql/defaults.sql
+DEFINE target_end = '$1'
+DEFINE dbids = '${DBIDS}'
+@sql/check/main.sql
+EXIT
+EOF
+)" || rc=$?
+    while IFS= read -r line; do
+        case "$line" in
+            '#status '*) CHECK_STATUS="${line#'#status '}" ;;
+            '#args '*)   CHECK_ARGS="${line#'#args '}" ;;
+            *)           printf '%s\n' "$line" ;;
+        esac
+    done <<< "$out"
+    if [[ "$rc" -ne 0 || -z "$CHECK_STATUS" ]]; then
+        echo
+        case "$out" in
+            *ORA-01017*) echo "  Wrong user or password. For OS authentication as SYSDBA, quote it: '/ as sysdba'" ;;
+            *ORA-12154*) echo "  The name after @ is not in tnsnames.ora. Try user/pw@//host:1521/service" ;;
+            *ORA-12514*) echo "  The listener does not know this service. On the database host, see: lsnrctl services" ;;
+            *ORA-12541*|*ORA-12170*|*ORA-12543*) echo "  No listener answers at that host and port." ;;
+            *ORA-12162*|*ORA-01034*) echo "  No instance: is ORACLE_SID set, and is the database open?" ;;
+            *ORA-28000*) echo "  The account is locked." ;;
+            *) echo "  The check itself stopped (SQL*Plus exit status $rc)." ;;
+        esac
+        return 1
+    fi
+    [[ "$CHECK_STATUS" == ready ]]
+}
+
+# use_check_args -- the recommended comparison into the working values.
+use_check_args() {
+    read -r WIN_HOURS WEEKS_BACK TOP_N INST_NUM STEP STEP_UNIT <<< "$CHECK_ARGS"
+}
+
+# offer_run -- print the command for the working values; at a terminal, ask
+# whether to run it.  [e] opens the full configurator on the same values.
+offer_run() {
+    local action
+    echo
+    echo "    $(build_shell_cmd)"
+    echo
+    [[ -t 0 && -t 1 ]] || return 0
+    prompt_value action "[r]un it, [e]dit every option, or [q]uit" "r"
+    case "$action" in
+        [Rr]|[Rr][Uu][Nn]|[Yy]|[Yy][Ee][Ss]) run_configured ;;
+        [Ee]|[Ee][Dd][Ii][Tt]) echo; configure_loop ;;
+        *) echo "Not run." ;;
+    esac
+}
+
+# check_command <connect> [target_end] -- ./run_awr_trend.sh --check
+check_command() {
+    seed_defaults
+    CONN="${1:-}"; TARGET_END="${2:-$DEF_TARGET_END}"
+    if [[ -z "$CONN" ]]; then
+        if [[ -t 0 && -t 1 ]]; then
+            prompt_value CONN "Database connect string (user/pw@svc, or / as sysdba)" "" v_nonempty
+        else
+            echo "usage: ./run_awr_trend.sh --check <connect> [target_end]" >&2
+            return 2
+        fi
+    fi
+    v_target_end "$TARGET_END" || return 2
+    preflight "$TARGET_END" || return 1
+    use_check_args
+    offer_run
+}
+
+# start_menu -- what you get with no arguments at a terminal: a question to
+# pick instead of twelve options.  Every choice ends in offer_run, so the
+# command it stands for is always shown before anything runs.
+start_menu() {
+    local choice when label days now then
+    seed_defaults
+    cat <<MENU
+${BOLD}AWR timeline comparison${RST}
+Compares one window of your database with the same window on earlier weeks,
+days or hours, scores what moved, and writes one HTML report. It only reads.
+
+${BOLD}What do you want to know?${RST}
+  1) Is the last hour normal?         checks the database first, then picks
+                                      the comparison its history can carry
+  2) Was last night's batch normal?   the same hours on the 7 days before
+  3) What did a release change?       days before and after, release marked
+  4) What just went wrong?            the last hour against the 8 before it
+  5) Which hour of the day changed?   all 24 hours against the 7 days before
+
+  6) Set every option myself
+  7) Only check the connection, grants and AWR history
+MENU
+    v_menu() { [[ "$1" =~ ^[1-7]$ ]] && return 0; echo "  -> enter a number from 1 to 7." >&2; return 1; }
+    v_when() {
+        [[ "$1" =~ ^[Aa][Uu][Tt][Oo]$ ]] && { echo "  -> a time, like 2026-04-15 09:00." >&2; return 1; }
+        v_target_end "$1"
+    }
+    v_label() { [[ -n "$1" && "$1" != *[\'\|\~\&\;\"]* ]] && return 0; echo "  -> a short label without quotes, | ; & or a tilde." >&2; return 1; }
+    prompt_value choice "Choose 1-7" "1" v_menu
+    echo
+    if [[ "$choice" == 6 ]]; then configure_loop; return; fi
+
+    echo "${DIM}user/pw@svc, /@tns_alias (wallet), or / as sysdba on the database host.${RST}"
+    prompt_value CONN "Database connect string" "$CONN" v_nonempty
+    case "$choice" in
+        1)  preflight AUTO || return 1
+            use_check_args ;;
+        2)  prompt_value TARGET_END "When did the batch end?" "$(date '+%Y-%m-%d') 06:00" v_when
+            prompt_value WIN_HOURS "How many hours did it run?" "2" v_posdec
+            WEEKS_BACK=7; STEP=1; STEP_UNIT=d ;;
+        3)  prompt_value when "When was the release? (YYYY-MM-DD HH:MM)" "$(date '+%Y-%m-%d') 00:00" v_when
+            prompt_value label "What to call it on the charts" "Release" v_label
+            MARKERS="$when|$label"
+            # At least 5 days before the release; 7 when this box's date
+            # cannot do the arithmetic (non-GNU).
+            days=2
+            if date -d "2000-01-01 00:00" >/dev/null 2>&1 && then="$(date -d "$when" '+%s')"; then
+                now="$(date '+%s')"
+                days=$(( (now - then) / 86400 + 1 ))
+                [[ "$days" -lt 0 ]] && days=0
+            fi
+            WEEKS_BACK=$(( days + 5 )); STEP=1; STEP_UNIT=d ;;
+        4)  WEEKS_BACK=8; STEP=1; STEP_UNIT=h ;;
+        5)  WEEKS_BACK=7; STEP=1; STEP_UNIT=d; PROFILE_DAYS=7 ;;
+        7)  preflight AUTO || return 1
+            use_check_args ;;
+    esac
+    offer_run
+}
+
+# ===========================================================================
 # Dispatch
 # ===========================================================================
 case "${1:-}" in
@@ -968,19 +1175,20 @@ case "${1:-}" in
         configure
         exit $?
         ;;
+    --check|check)
+        check_command "${2:-}" "${3:-}"
+        exit $?
+        ;;
     -h|--help)
         usage
         exit 0
         ;;
     '')
-        # No arguments: offer the configurator at an interactive terminal,
-        # otherwise preserve the original "print usage, exit 1" contract.
+        # No arguments: the guided start at an interactive terminal,
+        # otherwise print usage and exit 1.
         if [[ -t 0 && -t 1 ]]; then
-            printf 'No arguments given.  Launch the interactive configurator? %s[Y/n]%s: ' "$DIM" "$RST"
-            if IFS= read -r _ans && [[ ! "${_ans:-}" =~ ^[Nn] ]]; then
-                configure
-                exit $?
-            fi
+            start_menu
+            exit $?
         fi
         usage
         exit 1

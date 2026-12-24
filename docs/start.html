@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your first report: AWR Timeline Comparison</title>
+<meta name="description" content="Download the toolkit, check your Oracle database, run the first comparison and read the result.">
+<meta property="og:title" content="Your first report: AWR Timeline Comparison">
+<meta property="og:description" content="Download the toolkit, check your Oracle database, run the first comparison and read the result.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://davidbudac.github.io/awr_timeline_comparison/assets/shot_page.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0E1621" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&amp;display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<script>try{var t=localStorage.getItem('awr-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="index.html" aria-label="AWR Timeline Comparison, home">
+      <svg width="26" height="20" viewBox="0 0 26 20" aria-hidden="true">
+        <rect x="0" y="10" width="3.5" height="10" rx="1" fill="currentColor" opacity=".55"/>
+        <rect x="5.5" y="7" width="3.5" height="13" rx="1" fill="currentColor" opacity=".55"/>
+        <rect x="11" y="11" width="3.5" height="9" rx="1" fill="currentColor" opacity=".55"/>
+        <rect x="16.5" y="8" width="3.5" height="12" rx="1" fill="currentColor" opacity=".55"/>
+        <rect x="22" y="0" width="4" height="20" rx="1" fill="var(--accent)"/>
+      </svg>
+      <span>AWR Timeline Comparison</span><span class="rev">v1.6.1</span>
+    </a>
+    <nav class="nav" aria-label="Site">
+      <a href="start.html" aria-current="page">First report</a>
+      <a href="examples/demo_busy_db.html">Demo</a>
+      <a href="reference.html">Reference</a>
+      <a href="cheatsheet.html">Cheat sheet</a>
+      <a href="configurator.html">Configurator</a>
+      <a href="https://github.com/davidbudac/awr_timeline_comparison">GitHub</a>
+    </nav>
+    <details class="menu">
+      <summary class="iconbtn" aria-label="Menu"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14"/></svg></summary>
+      <div class="sheet">
+        <a href="start.html" aria-current="page">First report</a>
+        <a href="examples/demo_busy_db.html">Demo</a>
+        <a href="reference.html">Reference</a>
+        <a href="cheatsheet.html">Cheat sheet</a>
+        <a href="configurator.html">Configurator</a>
+        <a href="https://github.com/davidbudac/awr_timeline_comparison">GitHub</a>
+      </div>
+    </details>
+    <button class="iconbtn" type="button" data-theme-toggle aria-label="Switch light or dark theme">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 3a7 7 0 0 0 0 14z" fill="currentColor"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="main">
+<section class="page-head">
+  <div class="wrap">
+    <h1>Your first report</h1>
+    <p class="lede">Four steps, and the check in step 2 tells you what to run in step 3. You need Oracle 19c with the Diagnostic and Tuning Pack licences, SQL*Plus, and a user that can read the AWR views. Any DBA account can.</p>
+  </div>
+</section>
+<section class="page-body">
+  <div class="wrap ref">
+    <nav class="toc" aria-label="Steps">
+      <ol>
+        <li><a href="#get">Get it</a></li>
+        <li><a href="#check">Check your database</a></li>
+        <li><a href="#run">Run the report</a></li>
+        <li><a href="#read">Read it</a></li>
+        <li><a href="#ask">Ask something else</a></li>
+        <li><a href="#trouble">If it does not work</a></li>
+      </ol>
+    </nav>
+    <div class="refs">
+      <section class="doc" id="get">
+        <div class="doc-head"><h2>1. Get it</h2></div>
+        <div class="doc-body">
+          <p>Clone it on any machine with SQL*Plus. The database host is fine, and so is your workstation.</p>
+          <div class="lcode"><pre id="s1"><span class="p">$ </span>git clone https://github.com/davidbudac/awr_timeline_comparison.git
+<span class="p">$ </span>cd awr_timeline_comparison</pre><button class="copy" type="button" data-copy="s1"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+          <p class="aside">No git there? Download the ZIP from GitHub and copy it over.</p>
+        </div>
+      </section>
+      <section class="doc" id="check">
+        <div class="doc-head"><h2>2. Check your database</h2></div>
+        <div class="doc-body">
+          <div class="lcode"><pre id="s2"><span class="p">$ </span>./run_awr_trend.sh --check user/pw@svc
+<span class="c"># on the database host, as the oracle user:</span>
+<span class="p">$ </span>./run_awr_trend.sh --check '/ as sysdba'</pre><button class="copy" type="button" data-copy="s2"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+          <p>It only reads, and it takes a few seconds.</p>
+          <div class="replay" id="replay"><p class="rp-q">Show me a database that</p><div class="iv-pre" role="group" aria-label="Kind of database"><button type="button" data-r="d8">keeps 8 days of AWR</button><button type="button" data-r="d35">keeps 35 days</button><button type="button" data-r="gr">is missing a grant</button><button type="button" data-r="no">has no AWR</button></div><div class="rp-s"><div class="rp-o on" data-o="d8"><div class="lcode term"><pre><span class="p">$ </span>./run_awr_trend.sh --check '/ as sysdba'
+
+Grants
+  <span class="ok">ok</span>     All 18 required views are readable.
+  <span class="ok">ok</span>     All 9 optional views too.
+
+AWR history
+  <span class="ok">ok</span>     768 snapshots over 8 days, one every 15 min, the last at Thu 24 Dec 2026 23:00
+
+What you can compare with Thu 24 Dec 22:00 to 23:00
+  -      weekly   the same hour, 4 prior weeks    1 of 4 usable, 3 needed: no snapshot at/before window start
+  <span class="ok">ok</span>     daily    the same hour, 7 prior days     7 of 7 usable
+  <span class="ok">ok</span>     hourly   the 8 hours just before         8 of 8 usable
+  <span class="nt">note</span>   Weekly comparison needs 29 days of AWR (19c keeps 8 by default). To keep 35,
+         a DBA can run this. It changes the database and needs SYSAUX space:
+           EXEC DBMS_WORKLOAD_REPOSITORY.MODIFY_SNAPSHOT_SETTINGS(retention =&gt; 50400)
+
+Start with the daily comparison.
+
+    ./run_awr_trend.sh '/ as sysdba' AUTO 1 7 10 0 1 d
+
+[r]un it, [e]dit every option, or [q]uit [r]:</pre></div><p>The 19c default. A comparison needs 3 usable earlier windows, and four weeks do not fit in 8 days, so the check suggests the last 7 days instead.</p></div><div class="rp-o" data-o="d35"><div class="lcode term"><pre><span class="p">$ </span>./run_awr_trend.sh --check '/ as sysdba'
+
+Grants
+  <span class="ok">ok</span>     All 18 required views are readable.
+  <span class="ok">ok</span>     All 9 optional views too.
+
+AWR history
+  <span class="ok">ok</span>     2778 snapshots over 35 days, one every 15 min, the last at Thu 24 Dec 2026 23:00
+
+What you can compare with Thu 24 Dec 22:00 to 23:00
+  <span class="ok">ok</span>     weekly   the same hour, 4 prior weeks    3 of 4 usable
+  <span class="ok">ok</span>     daily    the same hour, 7 prior days     7 of 7 usable
+  <span class="ok">ok</span>     hourly   the 8 hours just before         8 of 8 usable
+
+Start with the weekly comparison.
+
+    ./run_awr_trend.sh '/ as sysdba'
+
+[r]un it, [e]dit every option, or [q]uit [r]:</pre></div><p>Everything fits. The weekly comparison is the default, so the command needs no options.</p></div><div class="rp-o" data-o="gr"><div class="lcode term"><pre><span class="p">$ </span>./run_awr_trend.sh --check awr_reader/pw@svc
+
+Grants
+  <span class="no">STOP</span>   1 of 18 required views are not readable. As a DBA:
+           GRANT SELECT ON SYS.DBA_HIST_SYSSTAT TO AWR_READER;
+  <span class="nt">note</span>   1 of 9 optional views are not readable. The report runs without them:
+           GRANT SELECT ON SYS.DBA_HIST_OSSTAT TO AWR_READER;             -- host CPU, load and paging
+
+AWR history
+  <span class="ok">ok</span>     2778 snapshots over 35 days, one every 15 min, the last at Thu 24 Dec 2026 23:00
+
+What you can compare with Thu 24 Dec 22:00 to 23:00
+  <span class="ok">ok</span>     weekly   the same hour, 4 prior weeks    3 of 4 usable
+  <span class="ok">ok</span>     daily    the same hour, 7 prior days     7 of 7 usable
+  <span class="ok">ok</span>     hourly   the 8 hours just before         8 of 8 usable
+
+After that, start with the weekly comparison.</pre></div><p>Send the GRANT lines to a DBA. Required views stop the report, optional ones only leave out the part named next to them.</p></div><div class="rp-o" data-o="no"><div class="lcode term"><pre><span class="p">$ </span>./run_awr_trend.sh --check '/ as sysdba'
+
+Grants
+  <span class="ok">ok</span>     All 18 required views are readable.
+  <span class="ok">ok</span>     All 9 optional views too.
+
+AWR history
+  <span class="no">STOP</span>   No AWR snapshots here. In a PDB, connect to the CDB root instead, or turn
+         on awr_pdb_autoflush_enabled and give the PDB a snapshot interval.</pre></div><p>Usually a pluggable database that does not collect its own snapshots.</p></div></div></div>
+        </div>
+      </section>
+      <section class="doc" id="run">
+        <div class="doc-head"><h2>3. Run the report</h2></div>
+        <div class="doc-body">
+          <p>Press Enter at the prompt, or paste the command later. Progress lines show which section is running. It took under a minute on our test database; a busy system with a long history takes longer.</p>
+          <div class="lcode term"><pre><b>Verdict:</b>   Physical reads 5.4x normal, most of it on ORDERS_APP.ORDER_LINES; DB time up 79.7%, mostly wait.
+<b>Findings:</b>  5 (4 large, 1 moderate), scored against 12 of 12 prior windows
+<b>Open:</b>      /home/oracle/awr_timeline_comparison/reports/awr_trend_ORCLPRD_&hellip;.html</pre></div>
+          <p>The answer is on the terminal, the evidence is in the file. Copy it to your desktop and open it in a browser.</p>
+        </div>
+      </section>
+      <section class="doc" id="read">
+        <div class="doc-head"><h2>4. Read it</h2></div>
+        <div class="doc-body">
+          <div class="tour" id="tour"><figure><a class="screen" href="examples/demo_busy_db.html"><img class="on-light" src="assets/shot_page.jpg" width="2040" height="1290" alt="The top of the demo report: verdict, the bar of extra DB time, counts, and the activity chart with release flags."><img class="on-dark" src="assets/shot_page_dark.jpg" width="2040" height="1290" alt="The top of the demo report: verdict, the bar of extra DB time, counts, and the activity chart with release flags." loading="lazy"></a>
+          <figcaption>The demo report. Point at a step to see where it is, or click the picture to open the report.</figcaption></figure>
+          <ol class="ol">
+            <li data-box="19 11.2 63 14.6"><p><b>Start with the sentence at the top.</b> It names the biggest change. &ldquo;Nothing moved beyond its normal range&rdquo; is an answer too: look outside the database.</p></li>
+            <li data-box="19 27.6 63.2 13.4"><p><b>Look at the bar under it.</b> It splits the added DB time by CPU and wait class. A solid part has a finding behind it; a hatched part grew but stayed normal.</p></li>
+            <li data-box=".9 34.1 15.6 20.9"><p><b>Open the finding cards, first one first.</b> They are sorted by the time they added. On the right of each card is the evidence, and every dotted name jumps to its row.</p></li>
+            <li data-box=".9 54.6 15.6 4.1"><p><b>Read &ldquo;What changed around it&rdquo;.</b> Plan changes and parameter changes sit there. If one of them explains a finding, it moves up next to it.</p></li>
+            <li data-box="73 1.2 12.4 4.2"><p><b>Switch to Timeline</b> in the top bar when you want to know since when. All sections has every number.</p></li>
+          </ol></div>
+          <figure><a class="screen" href="examples/demo_busy_db.html#f-io"><img class="on-light" src="assets/shot_io_next.jpg" width="1551" height="421" alt="The end of a finding card: what the pattern usually means, and a SELECT on dba_hist_sqlstat ready to copy." loading="lazy"><img class="on-dark" src="assets/shot_io_next_dark.jpg" width="1551" height="421" alt="The end of a finding card: what the pattern usually means, and a SELECT on dba_hist_sqlstat ready to copy." loading="lazy"></a>
+          <figcaption>Many cards end with what the pattern usually means and the next query to run, snapshot range filled in.</figcaption></figure>
+          <h3>The one symbol to know</h3>
+          <div class="glyph" id="glyph">
+            <svg viewBox="0 0 420 62" role="img" aria-label="Band glyph: a scale from minus 4 to plus 8 sigma, shaded around zero, with a red dot at plus 6.1">
+              <rect x="10" y="14" width="400" height="10" rx="5" class="g0"/><rect x="76.7" y="14" width="133.3" height="10" class="g2"/><rect x="110" y="14" width="66.7" height="10" class="g1"/>
+              <path class="gt" d="M143.3 9v20M76.7 11v16M210 11v16M243.3 11v16"/>
+              <text x="143.3" y="48">usual</text><text x="76.7" y="48">&minus;2&sigma;</text><text x="210" y="48">+2&sigma;</text><text x="243.3" y="48">+3&sigma;</text><text x="346.7" y="48" class="gn">now</text><circle cx="346.7" cy="19" r="8" class="gd large"/>
+            </svg>
+            <div><p>Every scored row has it. The shaded zone is where the earlier windows put this metric, the dot is the current window. Drag it.</p><p class="gs"></p></div>
+          </div>
+        </div>
+      </section>
+      <section class="doc" id="ask">
+        <div class="doc-head"><h2>Ask something else</h2></div>
+        <div class="doc-body">
+          <p>Run <code>./run_awr_trend.sh</code> with no arguments and it asks what you want to know, then shows the command it built. Or copy one of these.</p>
+          <div class="recipes">
+            <div class="recipe"><h3>Is the last hour normal?</h3><p>The same hour on the 4 weeks before. The default. <a href="configurator.html#wb=4&amp;su=w">Adjust it</a></p>
+              <div class="lcode"><pre id="q0"><span class="p">$ </span>./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="q0"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div></div>
+            <div class="recipe"><h3>Was last night's batch normal?</h3><p>04:00 to 06:00 against the same hours on the 7 days before. <a href="configurator.html#te=2026-04-15+06:00&amp;wh=2&amp;wb=7&amp;su=d">Adjust it</a></p>
+              <div class="lcode"><pre id="q1"><span class="p">$ </span>./run_awr_trend.sh user/pw@svc '2026-04-15 06:00' 2 7 10 0 1 d</pre><button class="copy" type="button" data-copy="q1"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div></div>
+            <div class="recipe"><h3>What did the release change?</h3><p>Days before and after it, with the release marked on every chart. <a href="configurator.html#wb=8&amp;su=d&amp;mk=2026-04-14+22:00%7CRelease+4.2">Adjust it</a></p>
+              <div class="lcode"><pre id="q2"><span class="p">$ </span>MARKERS='2026-04-14 22:00|Release 4.2' ./run_awr_trend.sh user/pw@svc AUTO 1 8 10 0 1 d</pre><button class="copy" type="button" data-copy="q2"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div></div>
+            <div class="recipe"><h3>What just went wrong?</h3><p>The last hour against the 8 hours before it. <a href="configurator.html#wb=8&amp;su=h">Adjust it</a></p>
+              <div class="lcode"><pre id="q3"><span class="p">$ </span>./run_awr_trend.sh user/pw@svc AUTO 1 8 10 0 1 h</pre><button class="copy" type="button" data-copy="q3"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div></div>
+            <div class="recipe"><h3>Which hour of the day changed?</h3><p>All 24 hours, each against the same hour on the 7 days before. <a href="configurator.html#wb=7&amp;su=d&amp;pd=7">Adjust it</a></p>
+              <div class="lcode"><pre id="q4"><span class="p">$ </span>./run_awr_trend.sh user/pw@svc AUTO 1 7 10 0 1 d comprehensive Y '' 7</pre><button class="copy" type="button" data-copy="q4"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div></div>
+            <div class="recipe"><h3>What does my application drive?</h3><p>The report for application teams: throughput, query work, parsing, locks. <a href="configurator.html#tpl=dev">Adjust it</a></p>
+              <div class="lcode"><pre id="q5"><span class="p">$ </span>./run_awr_trend.sh user/pw@svc AUTO 1 4 10 0 1 w dev</pre><button class="copy" type="button" data-copy="q5"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div></div>
+          </div>
+          <p>Several databases? <a href="reference.html#s-fleet">The fleet console</a> puts them on one page. Everything else is in the <a href="cheatsheet.html">cheat sheet</a> and the <a href="configurator.html">configurator</a>.</p>
+        </div>
+      </section>
+      <section class="doc" id="trouble">
+        <div class="doc-head"><h2>If it does not work</h2></div>
+        <div class="doc-body">
+          <p>Run <code>--check</code> first; it names most of these for you.</p>
+          <div class="tw"><table class="dt stack">
+            <thead><tr><th>You see</th><th>What to do</th></tr></thead>
+            <tbody>
+              <tr><td class="k" data-l="You see">sqlplus was not found on PATH</td><td class="n" data-l="Do">Run <code>. oraenv</code> first, or add <code>$ORACLE_HOME/bin</code> to <code>PATH</code>.</td></tr>
+              <tr><td class="k" data-l="You see">ORA-01017 with <code>/</code></td><td class="n" data-l="Do">A bare <code>/</code> is an ordinary user. For SYSDBA, quote it: <code>'/ as sysdba'</code>.</td></tr>
+              <tr><td class="k" data-l="You see">The run stopped: ORA-00942 or ORA-06550</td><td class="n" data-l="Do">A grant is missing. The check prints the line a DBA has to run.</td></tr>
+              <tr><td class="k" data-l="You see">Too little history to score this window</td><td class="n" data-l="Do">Fewer than 3 earlier windows were usable. Use the comparison the check suggests.</td></tr>
+              <tr><td class="k" data-l="You see">A PDB report with no load profile or verdict</td><td class="n" data-l="Do">The PDB does not collect its own AWR. Connect to the CDB root, or turn on <code>awr_pdb_autoflush_enabled</code>.</td></tr>
+              <tr><td class="k" data-l="You see">&ldquo;Charts hidden&rdquo; in the report</td><td class="n" data-l="Do">Your browser cannot reach the chart library. Run with <code>ECHARTS=vendor/echarts.min.js</code> to put it in the file.</td></tr>
+              <tr><td class="k" data-l="You see">It sits in section 18 for minutes</td><td class="n" data-l="Do">SQL Monitor history is slow to read on a busy database. Run with <code>SQLMON=N</code>.</td></tr>
+            </tbody>
+          </table></div>
+          <p class="note">Still stuck? <a href="https://github.com/davidbudac/awr_timeline_comparison/issues">Open an issue</a> with the output of <code>--check</code>, with host and database names removed.</p>
+        </div>
+      </section>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <span>AWR Timeline Comparison v1.6.1, fleet 0.7.0. MIT licence.</span>
+    <nav aria-label="Footer">
+      <a href="start.html">First report</a>
+      <a href="examples/demo_busy_db.html">Demo report</a>
+      <a href="reference.html">Reference</a>
+      <a href="cheatsheet.html">Cheat sheet</a>
+      <a href="configurator.html">Configurator</a>
+      <a href="metric_policy.html">Scoring policy</a>
+      <a href="https://github.com/davidbudac/awr_timeline_comparison">GitHub</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="assets/site.js"></script>
+<script src="assets/start.js"></script>
+</body>
+</html>

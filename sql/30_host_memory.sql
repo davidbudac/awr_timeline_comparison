@@ -49,7 +49,7 @@
 -- the lowest con_id wins (the instance-level row, as section 12 does).
 --
 -- Optional grants.  OSSTAT, PGASTAT, MEM_DYNAMIC_COMP, MEMORY_RESIZE_OPS and
--- UNDOSTAT are not in the README's required list: each is read only
+-- UNDOSTAT are not in the required list of REFERENCE.md: each is read only
 -- through dynamic SQL in its own block.  ORA-00942 / ORA-01031 -> "needs
 -- SELECT on <view>"; ANY other error of that read -> "could not read
 -- <view>: <message>" (a deliberate exception to the -942 / -1031-only
