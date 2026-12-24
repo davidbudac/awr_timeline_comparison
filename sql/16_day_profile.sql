@@ -342,7 +342,7 @@ BEGIN
             -- hour row (that is what the shifts table above is for)
             IF v_shift(o) = 0 THEN
                 IF v_cls = 'crit' THEN v_row_cls := 'crit';
-                ELSIF v_cls = 'warn' AND v_row_cls <> 'crit' THEN v_row_cls := 'warn';
+                ELSIF v_cls = 'warn' THEN v_row_cls := NVL(v_row_cls, 'warn');
                 END IF;
             END IF;
             v_row := v_row || '<td class="num" title="'

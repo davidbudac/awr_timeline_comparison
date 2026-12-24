@@ -21,11 +21,13 @@ cd awr_timeline_comparison
 # 3. Open the HTML file it wrote to reports/
 ```
 
-That compares the last full hour with the same hour on each of the 4
-prior weeks. **The defaults are the recommended settings; everything
-below is optional.** Not sure about options? `./run_awr_trend.sh
---configure` asks a few questions and prints the command. What the output
-looks like: [demo report](https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db.html).
+The file holds the last 8 weeks of AWR (or what the database still keeps).
+It opens on the last full hour against the same hour of each of the 4 prior
+weeks; **Change** at the top picks any other period to compare. **The defaults
+are the recommended settings; everything below is optional.** Not sure about
+options? `./run_awr_trend.sh --configure` asks a few questions and prints the
+command. What the output looks like:
+[demo report](https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db_explorer.html).
 
 ## What it does
 
@@ -112,6 +114,7 @@ ECHARTS=vendor/echarts.min.js ./run_awr_trend.sh user/pw@svc           # self-co
 ARCHIVE=zip ./run_awr_trend.sh user/pw@svc                             # also zip the finished report
 SQLMON=N ./run_awr_trend.sh user/pw@svc                                # skip SQL Monitor (slow DBA_HIST_REPORTS reads)
 DESIGN=dashboard ./run_awr_trend.sh user/pw@svc                        # another look: classic (default) / quiet / dashboard
+REPORT=classic ./run_awr_trend.sh user/pw@svc                          # one fixed comparison, scored in the database
 ```
 
 Arguments: `connect_string [target_end [win_hours [weeks_back [top_n [inst_num [step [step_unit [template [debug [marker_file [profile_days]]]]]]]]]]]`
@@ -139,6 +142,7 @@ self-contained report" below).
 | `ARCHIVE` *(env var)* | *(empty)* | Also zip/tar the finished report. Empty/`0`/`N`/`no`/`off` = disabled. `1`/`Y`/`yes`/`on`/`auto` = auto-pick zip, else tar+gzip, else plain tar. `zip`/`tgz`/`tar` force that format. See "Archive the output (zip)" below |
 | `SQLMON` *(env var)* / `sqlmon` *(DEFINE)* | `Y` | `N`/`no`/`0`/`off` skips the SQL Monitor section (18) and the verdict's SQL Monitor pills, so `DBA_HIST_REPORTS` is never read (its XML parsing can take minutes on a busy DB). The About line notes the skip |
 | `DBIDS` *(env var)* / `dbids` *(DEFINE)* | *(empty)* | Which AWR DBID(s) to read, one or a comma list. Empty = chosen from the data. See "Which AWR history is read" below |
+| `REPORT`, `HISTORY_DAYS` *(env vars)* | `explorer`, `58` | `explorer` loads that many days of AWR and compares in the page; the arguments above only set what it opens on. `REPORT=classic` writes one fixed comparison. See "Pick the comparison in the page" below |
 | `DESIGN` *(env var)* / `design` *(DEFINE)* | `classic` | The report's look; presentation only, every number, section and view is in all three. `classic` = the report as before (byte-identical). `quiet` = the same layout in a neutral, shadcn-like skin (zinc greys, the Geist typeface embedded, hairline borders, release flags without boxes, severity as a dot). `dashboard` = that skin plus a scan-first Summary: the verdict and KPI cards on top, the Activity charts one at a time (or both), every moved metric as a row you open in place with "What changed around it" beside the table, and a Ctrl+K "Jump to" palette instead of the left rail. An unknown name aborts the run. See "Report designs" below |
 
 `step` × `step_unit` defines the gap between adjacent comparison
@@ -158,8 +162,65 @@ SQL*Net chattiness, response time, and app-caused contention waits — and
 omits host/OS and storage-engine internals. To add your own template, drop a directory under
 `sql/lib/templates/<name>/` with three files
 (`sysstat_load_targets.sql`, `sysmetric_targets.sql`,
-`wait_event_targets.sql`) and extend the whitelist in `awr_trend.sql`.
+`wait_event_targets.sql`) and extend the whitelist in `awr_trend.sql`
+(and in `awr_explorer.sql`).
 See [CHEATSHEET.md](CHEATSHEET.md) for ready-to-paste recipes.
+
+### Pick the comparison in the page
+
+```bash
+./run_awr_trend.sh user/pw@svc                    # the default, REPORT=explorer
+REPORT=classic ./run_awr_trend.sh user/pw@svc     # one comparison, fixed by the arguments
+```
+
+The default run writes `reports/awr_explorer_….html`: the report with a
+**Compare** panel on top. The script compares nothing. It loads the last 58
+days of AWR into the page, one row per snapshot interval, and the page does the
+comparing and the scoring. You choose the Current window and its baseline
+there, as often as you like, without going back to the database.
+[Live example](https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db_explorer.html).
+
+- **Change**, in the pill with the Current window, opens the panel; **Done**
+  closes it. Its presets: the current hour against the last 4 weeks (how the
+  page opens) or 8 weeks, the entire last day against the last 8 weeks, the
+  current hour against each of the last 28 days, the last day against each of
+  the last 14, and the current hour against the 24 before it. A shorter
+  history gets presets that fit it. Any other end, length, cadence and number
+  of windows can be typed in, or click the history chart to move Current.
+- **Leave out** a day, a week, a weekday or a single window, and the baseline
+  is scored without it. A window with an instance restart, a DBID change or
+  no snapshot at its edges is skipped by itself, and says why.
+- **Copy link** opens the file on the same comparison, exclusions included.
+- Rows per table and the day profile can be changed there too.
+
+A change recomputes the whole report in a second or two.
+
+`REPORT=classic` writes `reports/awr_trend_….html` instead: the same report for
+one comparison, scored in the database. Same sections, policy table, floors and
+finding cards. Take it for a smaller file, or when a script reads the findings
+from the HTML (see "Machine-readable result" below).
+
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `REPORT` *(env var)* | `explorer` | `explorer` or `classic` |
+| `HISTORY_DAYS` *(env var)* / `history_days` *(DEFINE)* | `58` | Days of AWR to load, 8 weeks and 2 days. Stretched when the arguments ask for more; AWR retention decides what is there |
+| `explorer_sql` *(DEFINE)* | `0` | `0` loads every statement AWR holds. `30` keeps only those among the 30 biggest of some snapshot (by elapsed, CPU, gets, reads or executions, in total or per execution), for a smaller file |
+
+Every positional argument is optional and only sets what the page opens on:
+`./run_awr_trend.sh user/pw@svc '2026-04-15 09:00' 2 8` opens
+on 07:00 to 09:00 against the 8 weeks before. All other settings (`DESIGN`,
+`ECHARTS`, `profile_days`, `template`, `DBIDS`, `SQLMON`, `ARCHIVE`, markers)
+work in both reports. In SQL\*Plus, `@awr_explorer.sql` is this report and
+`@awr_trend.sql` the classic one.
+
+Good to know:
+
+- The file is bigger, about 5 to 15 MB for 8 weeks, and needs a browser from
+  2023 or newer with JavaScript on.
+- The plan history chart of a statement covers the loaded days. Its table and
+  "first seen" cover the whole AWR retention.
+- ASH samples are loaded per minute, so a window that starts between two
+  minutes can count a sample in the neighbouring window.
 
 ### Timeline markers (milestones)
 
@@ -217,7 +278,7 @@ canonical defaults first:
 
 ```sql
 SQL> @sql/defaults.sql
-SQL> @awr_trend.sql
+SQL> @awr_explorer.sql                       -- or @awr_trend.sql, one fixed comparison
 -- or, to customize one-off:
 SQL> DEFINE target_end = '2026-04-15 09:00'
 SQL> DEFINE win_hours  = 2
@@ -234,11 +295,11 @@ SQL> DEFINE markers     = ''                 -- optional file-free markers; '' f
 SQL> @awr_trend.sql
 ```
 
-Output: `reports/awr_trend_<DBID>_<YYYYMMDDHH24MI>_run<run_id>.html`. Open
-it in a browser. The report is self-contained (one HTML file with inline
-CSS, JS and SVG for the Summary and Timeline views; by default the larger
-All-sections charts load ECharts
-from `cdn.jsdelivr.net` and degrade gracefully when the CDN is blocked).
+Output: `reports/awr_explorer_<DB>_<DBID>_<YYYYMMDDHH24MI>_run<run_id>.html`,
+or `awr_trend_…` for the classic report. Open it in a browser. The report is
+self-contained (one HTML file with inline CSS, JS and SVG for the Summary and
+Timeline views; by default the larger All-sections charts load ECharts from
+`cdn.jsdelivr.net` and degrade gracefully when the CDN is blocked).
 For a **fully offline** report — charts and all — see "Offline /
 self-contained report" below.
 
@@ -498,7 +559,8 @@ notes.
 The finding cards are also in the page as data: one
 `<script type="application/json" id="awr-findings">` block (schema 1; it is
 never executed and nothing in the page reads it), so a scheduler or ticket
-system need not scrape the HTML. It holds `report` (version, run_id,
+system need not scrape the HTML. Run it with `REPORT=classic`: the default
+report computes its findings in the browser, so they are not in the file. It holds `report` (version, run_id,
 db_name, dbid, host, target_end, win_hours, step_hours, weeks_back,
 valid_prior_windows, template, inst_num), `counts` (cards, large, moderate)
 and `cards`, one object per finding card in card order: `id` (the card's
@@ -816,6 +878,7 @@ SQL> @side/create_weekly_baselines.sql
 ```
 .
 ├── awr_trend.sql                    -- driver (pure SELECT, one spooled HTML)
+├── awr_explorer.sql                 -- driver of the explorer report (compared in the page)
 ├── run_awr_trend.sh                 -- single-DB wrapper + interactive configurator
 ├── run_awr_fleet.sh                 -- fleet wrapper: run+assemble across many DBs
 ├── awr_fleet_extract.sql            -- lean per-DB fleet extractor (spools fragments)
@@ -847,6 +910,7 @@ SQL> @side/create_weekly_baselines.sql
 │   │                                --   histograms (22), trend breaks (25), window similarity (26),
 │   │                                --   before / after a release (28), who added the load (29), host
 │   │                                --   and memory (30)
+│   ├── explorer/                    -- explorer report: one data part per script, app.plsql = the page script
 │   ├── fleet/                       -- fleet-report sections (spooled by awr_fleet_extract.sql)
 │   │   ├── 00_fleet_chrome.sql      -- shared page head/CSS/JS + inline-SVG renderers
 │   │   ├── 01_row.sql               -- summary row + detail scaffold + ASH bands
@@ -869,6 +933,8 @@ SQL> @side/create_weekly_baselines.sql
 │       ├── timeline.plsql           -- Timeline lane rows
 │       ├── js_wingrid.plsql / js_timeline.plsql / js_microstrip.plsql
 │       │                            -- client scripts, generated from src/*.js by tools/js2plsql.sh
+│       ├── ix_put.plsql             -- explorer: snapshots, deltas, packed output of a data part
+│       ├── css_ix.plsql             -- explorer: the Compare panel's styles (generated too)
 │       ├── js_markers.plsql         -- inits window.AWR_MARKERS + AWR_markLine()
 │       ├── marker.sql               -- emit one timeline marker (used by marker_file)
 │       ├── markers_inline.sql       -- file-free markers parser (used by the MARKERS var)

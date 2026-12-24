@@ -292,7 +292,9 @@ BEGIN
     INTO   v_range_start, v_range_end
     FROM   dual;
 
-    v_total_hours   := GREATEST((v_range_end - v_range_start) * 24, 1);
+    -- rounded: a third of a day times 24 is not quite 8, and CEIL below would
+    -- add an empty bucket
+    v_total_hours   := GREATEST(ROUND((v_range_end - v_range_start) * 24, 6), 1);
     -- CEIL, not ROUND: bucket assignment uses FLOOR(elapsed/bucket), so a
     -- fractional final bucket has index = FLOOR(total/bucket) which equals
     -- ROUND(total/bucket) only when the tail is >= half a bucket -- otherwise

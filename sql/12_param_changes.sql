@@ -122,10 +122,10 @@ DECLARE
         IF REGEXP_LIKE(p_v, '^[0-9]{7,}$') THEN
             v_n := TO_NUMBER(p_v);
             IF v_n >= 1073741824 THEN
-                RETURN TO_CHAR(ROUND(v_n / 1073741824, 1), 'FM999999990D9', 'NLS_NUMERIC_CHARACTERS=''.,''')
+                RETURN TO_CHAR(ROUND(v_n / 1073741824, 1), 'FM999999990D0', 'NLS_NUMERIC_CHARACTERS=''.,''')
                     || ' GB';
             ELSIF v_n >= 1048576 THEN
-                RETURN TO_CHAR(ROUND(v_n / 1048576, 1), 'FM999999990D9', 'NLS_NUMERIC_CHARACTERS=''.,''')
+                RETURN TO_CHAR(ROUND(v_n / 1048576, 1), 'FM999999990D0', 'NLS_NUMERIC_CHARACTERS=''.,''')
                     || ' MB';
             END IF;
         END IF;

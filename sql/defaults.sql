@@ -88,3 +88,15 @@ DEFINE markers = ''
 -- vendor/echarts.min.js (Apache-2.0), so echarts='vendor/echarts.min.js' is
 -- turnkey offline out of a fresh clone.  The value must not contain a " .
 DEFINE echarts = ''
+-- The explorer report (awr_explorer.sql, REPORT=explorer in the wrapper)
+-- holds the AWR history itself and compares windows in the browser.
+-- history_days is how much of it to load, counted back from the newest
+-- snapshot: 58 = 8 weeks plus 2 days, so an entire day still has 8 prior
+-- weeks.  AWR keeping less is fine, the page uses what there is.
+DEFINE history_days = 58
+-- explorer_sql: 0 = every statement AWR holds.  30, say, keeps only those
+-- that are among the 30 biggest of some snapshot (by elapsed, CPU, gets,
+-- reads or executions, in total or per execution), for a smaller file on a
+-- database with very many statements; totals and the schema, module and
+-- action rankings stay exact.
+DEFINE explorer_sql = 0
