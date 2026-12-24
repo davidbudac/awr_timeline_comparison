@@ -4,9 +4,12 @@
 #   2. bash -n                        syntax of every tracked *.sh
 #   3. strict Python parse            any SyntaxWarning in a tracked *.py is an error
 #   4. server unit tests              python3 -m unittest (stdlib only)
-#   5. generated docs                 demo report + policy page match their generators;
-#                                     baseline_conf.plsql matches the t distribution (plan 039)
-#   6. client JS unit tests           tools/js_unit_tests.js (skipped without node)
+#   5. generated docs                 demo pages + policy page match their generators;
+#                                     baseline_conf.plsql matches the t distribution (plan 039);
+#                                     sql/explorer/app.plsql matches its sources
+#   6. client JS unit tests           tools/js_unit_tests.js, tools/js_explorer_tests.js
+#                                     (the explorer's sections against their Python twins,
+#                                     about 30 s); skipped without node
 # Read-only: writes nothing but Python bytecode caches.  Dev/CI tooling only;
 # nothing in the report path may depend on it.
 set -u
@@ -48,12 +51,15 @@ python3 -m unittest discover -s server/tests -t . || fail=1
 step "client JS unit tests (node)"
 if command -v node >/dev/null 2>&1; then
     node tools/js_unit_tests.js || fail=1
+    node tools/js_explorer_tests.js || fail=1
 else
     echo "node not found: skipped"
 fi
 
-step "generated docs are fresh (demo report, policy page)"
+step "generated files are fresh (demo pages, policy page, explorer script)"
+python3 tools/explorer_build.py --check || fail=1
 python3 demo/gen_demo_report.py --check || fail=1
+python3 demo/gen_demo_explorer.py --check || fail=1
 python3 docs/gen_policy_doc.py --check || fail=1
 python3 tools/gen_baseline_conf.py --check || fail=1
 

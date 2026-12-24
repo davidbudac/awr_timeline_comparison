@@ -4,6 +4,9 @@
  *
  *   node demo/verify_report.js docs/examples/demo_busy_db.html [shots_dir]
  *
+ * An explorer page (REPORT=explorer) is the same report and takes the same
+ * test, but for the JS-off checks; its Compare panel: verify_explorer.js.
+ *
  * Playwright is resolved portably: require('playwright') (set NODE_PATH to
  * a node_modules that has it, e.g. `T=$(mktemp -d); (cd $T && npm i
  * playwright@1.55); NODE_PATH=$T/node_modules node demo/verify_report.js`),
@@ -243,6 +246,8 @@ const LABEL_BAND = () => {
 
 (async () => {
   const file = path.resolve(process.argv[2] || 'docs/examples/demo_busy_db.html');
+  /* an explorer page (REPORT=explorer): the same report, computed in the page */
+  const explorer = fs.readFileSync(file, 'latin1').includes('class="awr-part"');
   const shots = process.argv[3] ? path.resolve(process.argv[3]) : null;
   if (shots) fs.mkdirSync(shots, { recursive: true });
   const browser = await launch();
@@ -1117,6 +1122,8 @@ const LABEL_BAND = () => {
       });
       if (/^FAIL/.test(sb.flagBand)) fail('side by side: flag band ' + sb.flagBand);
       const cp = await page.evaluate(() => { const c = document.querySelector('#ax-cls .axsvg .xw.xpn.cur').getBoundingClientRect(); return { x: c.left + c.width / 2, y: c.top + c.height * 0.6 }; });
+      // a scroll event still due from the load would hide the tooltip again
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
       await page.mouse.move(cp.x, cp.y); await page.waitForTimeout(150);
       sb.hover = await page.evaluate(() => {
         const t = document.getElementById('tip'); if (!t || t.hidden || !/AAS/.test(t.textContent)) return 'FAIL tooltip';
@@ -2396,7 +2403,8 @@ const LABEL_BAND = () => {
       return out;
     }, isDemo);
     // (d) JS off
-    if (/^ok/.test(r43.tbl || '')) {
+    if (explorer) r43.nojs = 'ok (skipped: the explorer page needs JS)';
+    else if (/^ok/.test(r43.tbl || '')) {
       const ctx = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1440, height: 1000 } });
       const p2 = await ctx.newPage();
       await p2.goto('file://' + file, { waitUntil: 'load' });
@@ -2522,7 +2530,8 @@ const LABEL_BAND = () => {
       return out;
     }, isDemo);
     // (e) JS off
-    if (/^ok/.test(r45.sum || '')) {
+    if (explorer) r45.nojs = 'ok (skipped: the explorer page needs JS)';
+    else if (/^ok/.test(r45.sum || '')) {
       const ctx = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1440, height: 1000 } });
       const p2 = await ctx.newPage();
       await p2.goto('file://' + file, { waitUntil: 'load' });
@@ -2623,7 +2632,8 @@ const LABEL_BAND = () => {
         : 'FAIL lopen ' + lo + ', reasons: ' + (why.join(' ') || 'none');
       return out;
     }, isDemo);
-    if (/^ok/.test(r46.tbl || '')) {
+    if (explorer) r46.nojs = 'ok (skipped: the explorer page needs JS)';
+    else if (/^ok/.test(r46.tbl || '')) {
       const ctx = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1440, height: 1000 } });
       const p2 = await ctx.newPage();
       await p2.goto('file://' + file, { waitUntil: 'load' });

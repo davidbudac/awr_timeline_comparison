@@ -10,6 +10,16 @@ entry here. Dates are release dates.
 Changes on `main` since 1.6.1 (the footer still says v1.6.1 until the next
 release bumps `awr_version`).
 
+- **Explorer report, now what `./run_awr_trend.sh <connect>` writes** (driver
+  `awr_explorer.sql`): the same report, with the comparison picked in the page.
+  It loads the last 58 days of AWR (`HISTORY_DAYS`) into the HTML file; a
+  Compare panel at the top offers presets (current hour vs the last 4 or 8
+  weeks, entire day vs the last 8 weeks, and more), any other window and
+  cadence, and days, weeks, weekdays or single windows to leave out of the
+  baseline. Every section is recomputed in the browser, without the database.
+  `REPORT=classic` writes the report of one fixed comparison as before; use it
+  when a script reads the findings from the HTML. `@awr_trend.sql` in SQL\*Plus
+  is unchanged. New DEFINEs `history_days`, `explorer_sql`.
 - **Fixed in the report:** File I/O by file type left out "Data File" and
   "Temp File" in a CDB root. The day profile never marked an hour with only
   moderate changes. Some round values printed a stray dot ("52. MB",

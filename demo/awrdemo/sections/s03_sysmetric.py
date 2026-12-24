@@ -101,19 +101,16 @@ _PEAK_SPREAD = {
 _PCT = ('Host CPU Utilization (%)', 'Database CPU Time Ratio', 'Database Wait Time Ratio')
 
 
+def peak(w, name, key, v):
+    """the synthetic one-minute peak above the average v of the window (or hour) `key`"""
+    u = w.rng("sm-peak", name, key).random()
+    p = v * (1 + _PEAK_SPREAD.get(name, 0.45) * (0.3 + 1.2 * u))
+    return min(100.0, max(p, v)) if name in _PCT else p
+
+
 def peak_series(w, name, vals):
-    """the synthetic per-window peak (None where the window has no value)"""
-    out = []
-    for k, v in enumerate(vals):
-        if v is None:
-            out.append(None)
-            continue
-        u = w.rng("sm-peak", name, k).random()
-        p = v * (1 + _PEAK_SPREAD.get(name, 0.45) * (0.3 + 1.2 * u))
-        if name in _PCT:
-            p = min(100.0, max(p, v))
-        out.append(p)
-    return out
+    """the peak per window (None where the window has no value)"""
+    return [None if v is None else peak(w, name, k, v) for k, v in enumerate(vals)]
 
 
 def peak_cells(cur_peak, priors) -> str:

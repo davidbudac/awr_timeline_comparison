@@ -1,0 +1,101 @@
+/* css_ix.css -- the Compare panel of the explorer report (awr_explorer.sql):
+   the pill in the top bar that opens it and the panel below the bar.  The
+   rest of the page is the classic report with its own stylesheet.  Every
+   class is ix- prefixed; colours come from the classic tokens.  Desktop
+   only, like the rest of the report. */
+
+/* ---- the "Current ..." pill of the top bar opens the panel ---- */
+.topbar .win.ix-pill { flex:none; padding:4px 5px 4px 8px; margin-left:-9px; border:1px solid var(--rule); border-radius:999px; background:var(--panel); cursor:pointer; overflow:visible; }
+.topbar .win.ix-pill:hover { border-color:var(--muted); }
+.topbar .win.ix-pill.ix-on { border-color:var(--acc); background:var(--acc-soft); }
+#ix-toggle { display:inline-flex; align-items:center; gap:5px; margin-left:2px; padding:0 8px; border:0; border-left:1px solid var(--rule); background:none; font:inherit; font-size:12.5px; line-height:22px; font-weight:600; color:var(--acc-ink); cursor:pointer; }
+#ix-toggle:focus-visible { outline:2px solid var(--acc); outline-offset:2px; border-radius:999px; }
+#ix-toggle svg { transition:transform .15s ease; }
+#ix-toggle[aria-expanded="true"] svg { transform:rotate(180deg); }
+.topbar .win .ix-exn { color:var(--warn); font-weight:600; font-size:13px; }
+@media (prefers-reduced-motion: reduce) { #ix-toggle svg { transition:none; } }
+
+/* ---- the panel ---- */
+body > section.ix-panel { order:1; margin:16px 0 8px; padding:16px 24px 18px; border:1px solid var(--acc); border-radius:12px; background:var(--panel); box-shadow:0 8px 28px rgba(16, 24, 40, .10); }
+body > section.ix-panel[hidden] { display:none; }
+.ix-top { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 16px; margin:0 0 12px; }
+.ix-top h2 { margin:0; padding:0; border:0; }
+body.dark .ix-panel { color-scheme:dark; }
+.ix-top p { margin:0; font-size:13px; color:var(--muted); }
+.ix-panel button:focus-visible, .ix-panel input:focus-visible, .ix-panel select:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+body.ix-busy { cursor:progress; }
+body.ix-busy .ix-panel { opacity:.6; pointer-events:none; }
+
+.ix-presets { display:flex; flex-wrap:wrap; gap:8px; margin:4px 0 16px; }
+.ix-presets button { font:inherit; font-size:13px; line-height:20px; padding:6px 14px; border-radius:999px; border:1px solid var(--rule); background:var(--panel); color:var(--ink-soft); cursor:pointer; text-align:left; }
+.ix-presets button b { font-weight:600; color:var(--ink); }
+.ix-presets button:hover { border-color:var(--muted); }
+.ix-presets button[aria-pressed="true"] { background:var(--acc-soft); border-color:var(--acc); color:var(--acc-ink); }
+.ix-presets button[aria-pressed="true"] b { color:var(--acc-ink); }
+
+.ix-form { display:flex; flex-wrap:wrap; gap:12px 32px; align-items:center; padding:12px 16px; border:1px solid var(--hairline); border-radius:10px; background:var(--panel-2); }
+.ix-grp { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; font-size:13.5px; color:var(--ink-soft); }
+.ix-grp label { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+.ix-lab { font-size:12px; font-weight:600; color:var(--ink); min-width:104px; }
+.ix-form input, .ix-form select { font:inherit; font-size:13.5px; line-height:20px; padding:4px 8px; border:1px solid var(--rule); border-radius:6px; background:var(--panel); color:var(--ink); font-variant-numeric:tabular-nums; }
+.ix-form input[type="number"] { width:64px; }
+#ix-stepn { width:52px; }
+.ix-step { display:inline-flex; gap:4px; }
+.ix-step button { font:inherit; font-size:13px; line-height:20px; padding:4px 10px; border:1px solid var(--rule); border-radius:6px; background:var(--panel); color:var(--ink-soft); cursor:pointer; }
+.ix-step button:hover:not(:disabled) { color:var(--ink); border-color:var(--muted); }
+.ix-step button:disabled { opacity:.45; cursor:default; }
+
+.ix-histo { margin:20px 0 0; --axl:44px; --axr:12px; }
+.ix-legend { display:flex; flex-wrap:wrap; gap:4px 16px; font-size:12.5px; color:var(--ink-soft); padding:0 var(--axr) 6px var(--axl); }
+.ix-legend span { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+.ix-legend i { width:10px; height:10px; border-radius:2px; background:var(--c); flex:none; }
+.ix-legend .ix-lg-w { margin-left:auto; display:inline-flex; gap:16px; color:var(--muted); }
+.ix-legend .ix-k-cur { background:var(--acc); }
+.ix-legend .ix-k-pri { background:var(--ink-4); }
+.ix-legend .ix-k-out { background:repeating-linear-gradient(135deg,var(--skip) 0 1.5px,transparent 1.5px 4px); border:1px solid var(--skip); }
+.ix-legend .ix-k-nodata { background:color-mix(in srgb, var(--skip) 22%, transparent); }
+.ix-chart { position:relative; height:232px; cursor:crosshair; }
+.ix-chart canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
+.ix-flags { position:absolute; left:var(--axl); right:var(--axr); top:0; height:20px; pointer-events:none; }
+.ix-flags span { position:absolute; top:0; transform:translateX(-1px); padding:0 6px; font-size:11px; line-height:18px; background:var(--flagbg); color:var(--mk); border-left:2px solid var(--mk); white-space:nowrap; border-radius:0 3px 3px 0; }
+.ix-flags span.ix-r { transform:translateX(calc(-100% + 1px)); border-left:0; border-right:2px solid var(--mk); border-radius:3px 0 0 3px; }
+.ix-tip { position:absolute; z-index:3; top:26px; pointer-events:none; padding:6px 10px; border-radius:8px; border:1px solid var(--hairline); background:var(--panel); box-shadow:0 4px 14px rgba(0,0,0,.12); font-size:12px; line-height:18px; color:var(--ink-soft); white-space:nowrap; font-variant-numeric:tabular-nums; }
+.ix-tip b { color:var(--ink); font-weight:600; }
+.ix-tip i { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:6px; background:var(--c); }
+
+.ix-weeks, .ix-days { position:relative; margin:0 var(--axr) 0 var(--axl); }
+.ix-weeks { margin-top:8px; height:18px; }
+.ix-days { height:26px; }
+.ix-weeks button { position:absolute; top:0; height:18px; font:inherit; font-size:11px; line-height:18px; color:var(--muted); background:none; border:0; border-left:1px solid var(--rule); padding:0 0 0 5px; text-align:left; cursor:pointer; white-space:nowrap; overflow:hidden; }
+.ix-weeks button:hover { color:var(--ink); }
+.ix-weeks button.ix-off { color:var(--ink); text-decoration:line-through; }
+.ix-days button { position:absolute; top:0; height:26px; border:0; border-left:1px solid var(--panel); padding:0; cursor:pointer; background:color-mix(in srgb, var(--accent-2) calc(var(--h) * 100%), var(--track)); font:inherit; overflow:hidden; }
+.ix-days button.ix-we { box-shadow:inset 0 -3px 0 var(--ink-4); }
+.ix-days button:hover { outline:1px solid var(--ink); outline-offset:-1px; z-index:1; }
+.ix-days button.ix-off { background:repeating-linear-gradient(135deg,var(--skip) 0 1.5px,var(--panel) 1.5px 5px); }
+.ix-days button.ix-has::after { content:""; position:absolute; left:50%; top:3px; width:5px; height:5px; margin-left:-2.5px; border-radius:50%; background:var(--ink); box-shadow:0 0 0 1.5px var(--panel); }
+.ix-days button.ix-cur::after { background:var(--acc); width:7px; height:7px; margin-left:-3.5px; top:2px; box-shadow:0 0 0 2px var(--panel); }
+.ix-days button span { position:absolute; left:0; right:0; bottom:3px; font-size:9.5px; line-height:10px; color:var(--ink); text-align:center; font-variant-numeric:tabular-nums; }
+.ix-days button.ix-dk span { color:#fff; }
+.ix-days button.ix-off span { color:var(--muted); }
+.ix-days button.ix-we span { bottom:4px; }
+.ix-hint { margin:8px 0 0; font-size:12.5px; color:var(--muted); }
+
+.ix-dow { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:16px 0 0; font-size:13px; }
+.ix-dow button { font:inherit; font-size:12.5px; line-height:20px; padding:2px 10px; margin-right:4px; border-radius:6px; border:1px solid var(--rule); background:var(--panel); color:var(--ink-soft); cursor:pointer; }
+.ix-dow button[aria-pressed="true"] { background:repeating-linear-gradient(135deg,var(--skip-bg) 0 4px,var(--panel) 4px 8px); color:var(--muted); text-decoration:line-through; }
+.ix-dow button:disabled { opacity:.4; cursor:default; }
+.ix-dow-note { color:var(--muted); font-size:12.5px; }
+.ix-base { margin:14px 0 0; }
+.ix-sum { display:flex; flex-wrap:wrap; gap:4px 16px; align-items:center; padding:10px 14px; border-radius:8px; background:var(--panel-2); font-size:13.5px; color:var(--ink-soft); }
+.ix-sum b { color:var(--ink); font-weight:600; }
+.ix-sum .ix-warn { color:var(--warn); font-weight:600; }
+.ix-foot { margin-left:auto; display:inline-flex; gap:8px; }
+.ix-foot button, .ix-chips button { font:inherit; font-size:12.5px; line-height:20px; padding:2px 10px; border-radius:6px; border:1px solid var(--rule); background:var(--panel); color:var(--ink-soft); cursor:pointer; }
+.ix-foot button:hover, .ix-chips button:hover:not(:disabled) { color:var(--ink); border-color:var(--muted); }
+.ix-foot #ix-close { background:var(--acc-soft); border-color:var(--acc); color:var(--acc-ink); font-weight:600; }
+.ix-chips { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 0; max-height:92px; overflow:auto; font-variant-numeric:tabular-nums; }
+.ix-chips button[aria-pressed="true"] { background:repeating-linear-gradient(135deg,var(--skip-bg) 0 4px,var(--panel) 4px 8px); color:var(--muted); text-decoration:line-through; }
+.ix-chips button:disabled { cursor:default; color:var(--skip); border-style:dashed; }
+
+@media print { body > section.ix-panel, #ix-toggle, #ix-boot { display:none; } .topbar .win.ix-pill { border:0; padding:0; margin:0; } }
