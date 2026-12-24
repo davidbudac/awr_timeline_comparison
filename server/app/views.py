@@ -9,13 +9,15 @@ One inline <style> block loosely echoes the fleet report's dark palette
 byte-for-byte copy.
 """
 
+import datetime
 import html
 import json
 import time
+import urllib.parse
 from string import Template
 
 from . import config as config_mod
-from . import fleetconf, records
+from . import fleetconf, paths, records
 
 _STYLE = r"""
 :root {
@@ -100,6 +102,7 @@ a:hover { text-decoration:underline; }
 .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:7px; vertical-align:middle; }
 .dot.crit { background:var(--crit); } .dot.warn { background:var(--warn); }
 .dot.ok { background:var(--ok); } .dot.dead { background:var(--muted); }
+form { margin:0; }
 form.inline { display:inline; }
 button, input[type=submit] {
   font:inherit; font-size:13px; background:var(--accent); color:#fff; border:none;
@@ -135,12 +138,32 @@ code { font-size:12px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,mo
 .notes { color:var(--muted); font-size:12px; }
 .run-actions { margin-top:14px; }
 .counts.left { margin:0 0 10px; }
-.params { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:12px 18px; align-items:end; }
+fieldset.group {
+  border:0; border-top:1px solid var(--line-soft); margin:0; padding:12px 0; min-width:0;
+  display:grid; grid-template-columns:100px 1fr; gap:4px 18px;
+}
+fieldset.group:first-of-type { border-top:0; padding-top:0; }
+fieldset.group legend { float:left; padding:0; font-size:13px; font-weight:600; }
+.params { display:grid; grid-template-columns:repeat(3,1fr); gap:12px 18px; align-items:start; }
+.params .field.wide { grid-column:span 3; }
 .params label { font-size:12px; color:var(--muted); }
 .params input, .params select {
-  display:block; width:100%; margin-top:3px; font:inherit; font-size:13px; padding:5px 8px;
+  display:block; width:100%; height:32px; margin-top:3px; font:inherit; font-size:13px; padding:5px 8px;
   border-radius:6px; border:1px solid var(--rule); background:var(--panel-2); color:var(--ink);
 }
+.params [aria-invalid] { border-color:var(--crit); }
+.field-error { margin:3px 0 0; font-size:12px; color:var(--crit); overflow-wrap:anywhere; }
+td.act { text-align:right; white-space:nowrap; }
+.presets { display:grid; grid-template-columns:1fr 1fr; gap:8px 32px; margin-bottom:10px; }
+.preset { display:flex; align-items:center; gap:12px; padding:4px 8px; border-radius:6px; }
+.preset .name { flex:1; }
+.preset.on { background:var(--accent-bg); }
+/* one line per report: the comparison takes what is left and is cut */
+.reports td { white-space:nowrap; }
+.reports td.cmp { width:99%; max-width:0; overflow:hidden; text-overflow:ellipsis; }
+.pagehead { font-size:20px; font-weight:650; margin:0 0 14px; }
+button.link { background:none; color:var(--accent); padding:0; }
+button.link:hover { text-decoration:underline; filter:none; }
 """
 
 _PAGE = Template(
@@ -178,7 +201,7 @@ reverse proxy / SSH tunnel.</p>
     var idx=[].indexOf.call(th.parentNode.children,th), desc=!th.classList.contains('desc');
     [].forEach.call(th.parentNode.children,function(x){x.classList.remove('asc','desc');x.removeAttribute('aria-sort');});
     th.classList.add(desc?'desc':'asc'); th.setAttribute('aria-sort',desc?'descending':'ascending');
-    rows.map(function(r,i){var c=r.children[idx], s=c?c.textContent.trim():''; return {r:r,i:i,s:s,n:num(s)};})
+    rows.map(function(r,i){var c=r.children[idx], s=c?(c.getAttribute('data-sort')||c.textContent.trim()):''; return {r:r,i:i,s:s,n:num(s)};})
       .sort(function(a,b){ if(a.n!==null&&b.n!==null&&a.n!==b.n) return desc?b.n-a.n:a.n-b.n; if(a.n!==null&&b.n===null) return -1; if(a.n===null&&b.n!==null) return 1; var c=a.s.localeCompare(b.s); return c?(desc?-c:c):a.i-b.i; })
       .forEach(function(d){ d.r.parentNode.appendChild(d.r); });
   });
@@ -219,6 +242,19 @@ def _fmt_dur(seconds):
     if m:
         return "%dm%02ds" % (m, s)
     return "%ds" % (s,)
+
+
+def _fmt_age(epoch, now=None):
+    if not epoch:
+        return "-"
+    s = max(0, int((time.time() if now is None else now) - epoch))
+    if s < 60:
+        return "just now"
+    if s < 3600:
+        return "%d min ago" % (s // 60)
+    if s < 2 * 86400:
+        return "%d h ago" % (s // 3600)
+    return "%d days ago" % (s // 86400)
 
 
 def _badge(state):
@@ -326,50 +362,107 @@ def _findings_card(findings):
     return "\n".join(out)
 
 
-# (name, label, choices). Every parameter of a single run, in form order;
-# test_webapp checks it against config.SINGLE_DEFAULTS.
-_SINGLE_FIELDS = (
-    ("target_end", "Window end (AUTO or YYYY-MM-DD HH:MM)", None),
-    ("win_hours", "Window width, hours", None),
-    ("weeks_back", "Prior windows", None),
-    ("step", "Step between windows", None),
-    ("step_unit", "Step unit", (("h", "hours"), ("d", "days"), ("w", "weeks"))),
-    ("top_n", "Top N rows", None),
-    ("inst_num", "RAC instance (0 = all)", None),
-    ("dbids", "AWR DBIDs (empty = automatic)", None),
-    ("template", "Template", None),
-    ("profile_days", "Day profile, prior days (0 = off)", None),
-    ("sqlmon", "SQL Monitor section", (("Y", "on"), ("N", "off"))),
-    ("markers", "Markers (YYYY-MM-DD HH:MM|label;;...)", None),
-    ("marker_file", "Marker file (inside the project)", None),
-    ("design", "Design", tuple((d, d) for d in config_mod.DESIGNS)),
-    ("echarts", "ECharts (.js file or URL, empty = CDN)", None),
+# (group, ((name, label, choices), ...)). Every parameter of a single run, in
+# form order; test_single checks it against config.SINGLE_DEFAULTS.
+_SINGLE_GROUPS = (
+    (
+        "Window",
+        (
+            ("target_end", "Window end (AUTO or YYYY-MM-DD HH:MM)", None),
+            ("win_hours", "Window width, hours", None),
+        ),
+    ),
+    (
+        "Cadence",
+        (
+            ("weeks_back", "Number of prior windows", None),
+            ("step", "Step between windows", None),
+            ("step_unit", "Step unit", (("h", "hours"), ("d", "days"), ("w", "weeks"))),
+        ),
+    ),
+    (
+        "Content",
+        (
+            ("template", "Template", None),
+            ("top_n", "Top N rows", None),
+            ("sqlmon", "SQL Monitor section", (("Y", "on"), ("N", "off"))),
+            ("profile_days", "Day profile, prior days (0 = off)", None),
+            ("marker_file", "Marker file in the project (wins over markers)", None),
+            ("markers", "Markers (YYYY-MM-DD HH:MM|label;;YYYY-MM-DD HH:MM|label)", None),
+        ),
+    ),
+    (
+        "Look",
+        (
+            ("design", "Design", tuple((d, d) for d in config_mod.DESIGNS)),
+            ("echarts", "ECharts (.js file or URL, empty = CDN)", None),
+        ),
+    ),
+    (
+        "Advanced",
+        (
+            ("inst_num", "RAC instance (0 = all)", None),
+            ("dbids", "AWR DBIDs, comma list (empty = automatic)", None),
+        ),
+    ),
 )
+_WIDE_FIELDS = frozenset(["markers"])
 
 
-def _single_form(alias, params):
-    """The full run form, filled with `params`."""
-    out = [
-        '<form method="post" action="/api/single/run"><input type="hidden" name="alias" value="%s">'
-        '<div class="params">' % html.escape(alias, quote=True)
-    ]
-    for name, label, choices in _SINGLE_FIELDS:
-        value = str(params.get(name, config_mod.SINGLE_DEFAULTS[name]))
-        if name == "template":
-            choices = tuple((t, t) for t in config_mod.list_templates())
-        if choices:
-            control = '<select name="%s">%s</select>' % (
-                name,
-                "".join(
-                    '<option value="%s"%s>%s</option>'
-                    % (html.escape(v, quote=True), " selected" if v == value else "", html.escape(text))
-                    for v, text in choices
-                ),
+def db_url(alias):
+    return "/db/" + urllib.parse.quote(alias, safe="")
+
+
+def _single_field(name, label, choices, value, error):
+    """One labelled control. `value` is shown as it was entered, also when it
+    is wrong; `error` goes under it."""
+    esc = html.escape(value, quote=True)
+    attrs = 'name="%s"' % name
+    if error:
+        attrs += ' aria-invalid="true" aria-describedby="err-%s"' % name
+    if choices:
+        if value not in [v for v, _ in choices]:
+            choices = ((value, value),) + tuple(choices)
+        control = "<select %s>%s</select>" % (
+            attrs,
+            "".join(
+                '<option value="%s"%s>%s</option>'
+                % (html.escape(v, quote=True), " selected" if v == value else "", html.escape(text))
+                for v, text in choices
+            ),
+        )
+    else:
+        control = '<input type="text" %s value="%s" autocomplete="off" spellcheck="false">' % (attrs, esc)
+    note = ""
+    if error:
+        # The label already names the field.
+        if error.startswith(name + " "):
+            error = error[len(name) + 1 :]
+        note = '<p class="field-error" id="err-%s">%s</p>' % (name, html.escape(error))
+    return '<div class="field%s"><label>%s%s</label>%s</div>' % (
+        " wide" if name in _WIDE_FIELDS else "",
+        html.escape(label),
+        control,
+        note,
+    )
+
+
+def _single_form(alias, params, submit, errors=None):
+    """The full run form, filled with `params`. It posts to the page of the
+    database, which shows it again when a value is refused."""
+    errors = errors or {}
+    templates = tuple((t, t) for t in config_mod.list_templates())
+    out = ['<form method="post" action="%s">' % html.escape(db_url(alias), quote=True)]
+    for group, fields in _SINGLE_GROUPS:
+        out.append('<fieldset class="group"><legend>%s</legend><div class="params">' % group)
+        for name, label, choices in fields:
+            value = params.get(name)
+            value = config_mod.SINGLE_DEFAULTS[name] if value is None else str(value)
+            out.append(
+                _single_field(name, label, templates if name == "template" else choices, value, errors.get(name))
             )
-        else:
-            control = '<input type="text" name="%s" value="%s">' % (name, html.escape(value, quote=True))
-        out.append("<label>%s%s</label>" % (html.escape(label), control))
-    out.append('</div><div class="run-actions"><button type="submit">Run again</button></div></form>')
+        out.append("</div></fieldset>")
+    out.append('<div class="run-actions"><button type="submit">%s</button></div></form>' % html.escape(submit))
     return "\n".join(out)
 
 
@@ -441,6 +534,188 @@ def _latest_fleet_report(ctx):
     return best
 
 
+def single_reports(ctx, recs):
+    """The records of `recs` whose single-run report still exists."""
+    out = []
+    for rec in recs:
+        path = rec.get("report_path") or ""
+        if (
+            rec.get("kind") == records.KIND_SINGLE
+            and rec.get("state") == records.STATE_SUCCESS
+            and path.startswith("reports/")
+        ):
+            full = paths.safe_report_path(path[len("reports/") :], reports_dir=ctx.reports_dir)
+            if full is not None and full.is_file():
+                out.append(rec)
+    return out
+
+
+def _window_text(rec):
+    """'2026-12-24 19:00 to 20:00'. AUTO shows the time the report resolved
+    it to; without a findings block only the parameters are known."""
+    params, findings = rec.get("params") or {}, rec.get("findings") or {}
+    raw = findings.get("target_end") or params.get("target_end") or "-"
+    hours = params.get("win_hours") or "-"
+    try:
+        end = datetime.datetime.strptime(raw[:16], "%Y-%m-%d %H:%M")
+        start = end - datetime.timedelta(hours=float(hours))
+    except (ValueError, OverflowError):
+        return "%s, %s h" % (raw, hours)
+    end_fmt = "%H:%M" if start.date() == end.date() else "%Y-%m-%d %H:%M"
+    return "%s to %s" % (start.strftime("%Y-%m-%d %H:%M"), end.strftime(end_fmt))
+
+
+def _cadence_text(params):
+    """'4 prior weeks', or '4 prior windows, every 2 days'."""
+    n, step = str(params.get("weeks_back") or "-"), str(params.get("step") or "-")
+    unit = {"h": "hour", "d": "day", "w": "week"}.get(params.get("step_unit"), "?")
+    if step == "1":
+        return "%s prior %s%s" % (n, unit, "" if n == "1" else "s")
+    return "%s prior window%s, every %s %ss" % (n, "" if n == "1" else "s", step, unit)
+
+
+_SHOWN_ELSEWHERE = frozenset(["target_end", "win_hours", "weeks_back", "step", "step_unit"])
+
+
+def _other_params(params):
+    """The remaining parameters that differ from the built-in defaults: two
+    reports of the same window are told apart by them."""
+    out = []
+    for name, default in config_mod.SINGLE_DEFAULTS.items():
+        value = params.get(name, default)
+        if name == "sqlmon" and value == "N":
+            out.append("no SQL Monitor")
+        elif name not in _SHOWN_ELSEWHERE and value != default:
+            out.append("%s %s" % (name, value if value != "" else "empty"))
+    return ", ".join(out)
+
+
+def _cards_cell(findings):
+    """'2 large 1 moderate', then the first (heaviest) card."""
+    if not findings:
+        return '<span class="muted">no summary in the report</span>'
+    if not findings["cards"]:
+        return '<span class="muted">no findings</span>'
+    n = findings["counts"]
+    pills = _count_pills(
+        {"crit": n["large"], "warn": n["moderate"]}, order=(("crit", "large"), ("warn", "moderate"))
+    )
+    return '%s <span class="top-card">%s</span>' % (pills, html.escape(findings["cards"][0]["label"]))
+
+
+def _run_again_form(rec):
+    return (
+        '<form class="inline" method="post" action="%s"><input type="hidden" name="from" value="%s">'
+        '<button type="submit" class="link" title="Same parameters">run again</button></form>'
+    ) % (html.escape(db_url(rec["alias"]), quote=True), html.escape(rec["run_id"], quote=True))
+
+
+def _single_report_row(rec):
+    params = rec.get("params") or {}
+    other = _other_params(params)
+    ended = rec.get("ended_at") or 0
+    return (
+        '<tr><td class="tnum"><a href="/runs/%s" title="Run details">%s</a></td><td class="cmp" title="%s">%s%s</td><td>%s</td>'
+        '<td data-sort="%d" title="%s">%s</td>'
+        '<td class="act"><a href="/reports/%s">open</a> &nbsp; %s</td></tr>'
+    ) % (
+        html.escape(rec["run_id"], quote=True),
+        html.escape(_window_text(rec)),
+        html.escape(other, quote=True),
+        html.escape(_cadence_text(params)),
+        ' <span class="notes">%s</span>' % html.escape(other) if other else "",
+        _cards_cell(rec.get("findings")),
+        ended,
+        _fmt_ts(ended),
+        _fmt_age(ended),
+        html.escape(rec["report_path"][len("reports/") :], quote=True),
+        _run_again_form(rec),
+    )
+
+
+def _presets_table(alias, active):
+    url = html.escape(db_url(alias), quote=True)
+    out = ['<div class="presets">']
+    for key, (label, _values) in config_mod.SINGLE_PRESETS.items():
+        out.append(
+            '<div class="preset%s"><span class="name">%s</span>'
+            '<a href="%s?preset=%s">Fill the form</a>'
+            '<form class="inline" method="post" action="%s"><input type="hidden" name="preset" value="%s">'
+            '<button type="submit" class="secondary">Run now</button></form></div>'
+            % (" on" if key == active else "", html.escape(label), url, key, url, key)
+        )
+    out.append("</div>")
+    return "\n".join(out)
+
+
+def render_db(ctx, alias, params=None, errors=None, message=None, preset=None):
+    """The page of one database. `params` fills the form (the [single]
+    defaults when None), `errors` maps a parameter to its message."""
+    values = dict(ctx.config.single.params)
+    if preset:
+        values.update(config_mod.SINGLE_PRESETS[preset][1])
+    values.update({k: v for k, v in (params or {}).items() if k in values and v is not None})
+    recs = [
+        r
+        for r in records.list_records(ctx.data_dir)
+        if r.get("kind") == records.KIND_SINGLE and r.get("alias") == alias
+    ]
+
+    parts = ['<h2 class="pagehead">%s</h2>' % html.escape(alias)]
+    if message:
+        parts.append('<div class="error-banner" role="alert">%s</div>' % html.escape(message))
+
+    pending = [r for r in recs if r.get("state") in (records.STATE_QUEUED, records.STATE_RUNNING)]
+    if pending:
+        parts.append('<div class="card"><h2>In progress</h2><table>')
+        for r in reversed(pending):
+            parts.append(
+                '<tr><td>%s</td><td class="tnum">%s</td><td>%s</td><td class="act"><a href="/runs/%s">log</a></td></tr>'
+                % (
+                    _badge(r["state"]),
+                    html.escape(_window_text(r)),
+                    html.escape(_cadence_text(r.get("params") or {})),
+                    html.escape(r["run_id"], quote=True),
+                )
+            )
+        parts.append("</table></div>")
+
+    parts.append(
+        '<div class="card"><h2>Presets</h2>%s'
+        '<p class="notes">A preset sets only what its name says; the rest comes from [single] in server.conf.</p></div>'
+        % _presets_table(alias, preset)
+    )
+    parts.append('<div class="card" id="run"><h2>New report</h2>%s</div>' % _single_form(alias, values, "Run report", errors))
+
+    reports = single_reports(ctx, recs)
+    parts.append('<div class="card" id="reports"><h2>Reports (%d)</h2>' % len(reports))
+    if reports:
+        parts.append(
+            '<table class="reports"><tr><th>Window</th><th>Compared with</th><th>Findings</th><th>Age</th><th></th></tr>'
+        )
+        parts.extend(_single_report_row(r) for r in reports)
+        parts.append("</table>")
+    else:
+        parts.append('<p class="muted">No report yet.</p>')
+    parts.append("</div>")
+    return _page("%s - AWR Fleet Server" % alias, "\n".join(parts))
+
+
+def render_error(message):
+    return _page("Error - AWR Fleet Server", '<div class="error-banner" role="alert">%s</div>' % html.escape(message))
+
+
+def _latest_single_cell(rec):
+    if rec is None:
+        return "-"
+    return '<a href="/reports/%s">%s</a> <span class="notes">%s</span><br>%s' % (
+        html.escape(rec["report_path"][len("reports/") :], quote=True),
+        html.escape(_window_text(rec)),
+        _fmt_age(rec.get("ended_at")),
+        _cards_cell(rec.get("findings")),
+    )
+
+
 def render_home(ctx, error=None):
     parts = []
     if error:
@@ -501,8 +776,11 @@ def render_home(ctx, error=None):
         parts.append('<div class="error-banner">Could not read fleet.conf: %s</div>' % html.escape(str(exc)))
         entries = {}
     if entries:
+        latest_single = {}
+        for rec in single_reports(ctx, records.list_records(ctx.data_dir)):  # newest first
+            latest_single.setdefault(rec.get("alias"), rec)
         parts.append(
-            "<table><tr><th>Alias</th><th>Latest</th><th>Detail</th>"
+            "<table><tr><th>Alias</th><th>Fleet</th><th>Latest report</th><th>Detail</th>"
             "<th>Latest detail report</th><th></th></tr>"
         )
         _sev_word = {"crit": "crit", "warn": "warn", "ok": "ok", "dead": "down"}
@@ -514,16 +792,18 @@ def render_home(ctx, error=None):
             else:
                 status_cell = '<span class="muted">&ndash;</span>'
             parts.append(
-                '<tr><td class="alias">%s</td><td>%s</td><td>%s</td><td>%s</td>'
-                '<td><form class="inline" method="post" action="/api/single/run">'
+                '<tr><td class="alias"><a href="%s">%s</a></td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>'
+                '<td class="act"><form class="inline" method="post" action="/api/single/run">'
                 '<input type="hidden" name="alias" value="%s">'
                 '<button type="submit" title="Single-database report with the [single] defaults">Run report</button>'
                 '</form> <form class="inline" method="post" action="/api/detail/run">'
                 '<input type="hidden" name="alias" value="%s">'
                 '<button type="submit" class="secondary">Regen detail</button></form></td></tr>'
                 % (
+                    html.escape(db_url(alias), quote=True),
                     html.escape(alias),
                     status_cell,
+                    _latest_single_cell(latest_single.get(alias)),
                     "yes" if entry.detail else "no",
                     _report_link("reports/" + latest_detail) if latest_detail else "-",
                     html.escape(alias, quote=True),
@@ -610,6 +890,16 @@ def _db_rows(databases):
     return "\n".join(out)
 
 
+def _alias_note(rec):
+    alias = rec.get("alias")
+    if not alias:
+        return ""
+    text = html.escape(alias)
+    if rec.get("kind") == records.KIND_SINGLE:
+        text = '<a href="%s">%s</a>' % (html.escape(db_url(alias), quote=True), text)
+    return " (alias %s)" % text
+
+
 def render_run_detail(ctx, rec):
     run_id = rec["run_id"]
     live = rec.get("state") in (records.STATE_QUEUED, records.STATE_RUNNING)
@@ -619,7 +909,7 @@ def render_run_detail(ctx, rec):
     parts.append('<div class="k">State</div><div id="state">%s</div>' % _badge(rec.get("state")))
     parts.append("<div class=\"k\">Kind</div><div>%s%s</div>" % (
         html.escape(rec.get("kind") or "-"),
-        (" (alias %s)" % html.escape(rec["alias"])) if rec.get("alias") else "",
+        _alias_note(rec),
     ))
     parts.append('<div class="k">Trigger</div><div>%s</div>' % html.escape(rec.get("trigger") or "-"))
     parts.append('<div class="k">Queued</div><div>%s</div>' % _fmt_ts(rec.get("queued_at")))
@@ -648,7 +938,7 @@ def render_run_detail(ctx, rec):
             parts.append(_findings_card(rec["findings"]))
         parts.append(
             '<div class="card"><h2>Parameters</h2>%s</div>'
-            % _single_form(rec.get("alias") or "", rec.get("params") or {})
+            % _single_form(rec.get("alias") or "", rec.get("params") or {}, "Run again")
         )
     else:
         parts.append(

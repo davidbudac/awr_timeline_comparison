@@ -17,6 +17,9 @@ from . import config as config_mod
 from . import fleetconf, paths, records, runner
 
 
+_RUN_ID_RE = re.compile(r"[A-Za-z0-9-]+")
+
+
 class Response:
     def __init__(self, status, body=b"", content_type="text/plain; charset=utf-8", headers=None):
         self.status = status
@@ -90,6 +93,79 @@ def h_home(ctx, m, query, content_type, body):
 
     error = query.get("error", [None])[0]
     return html_response(views.render_home(ctx, error=error))
+
+
+def _db_page_alias(ctx, m):
+    """(alias, None), or (None, the error response). fleet.conf is the list."""
+    from . import views
+
+    alias = m.group("alias")
+    try:
+        entries = fleetconf.parse_fleet_conf(ctx.config.fleet.conf_path)
+    except fleetconf.FleetConfError as exc:
+        return None, html_response(views.render_error("Could not read fleet.conf: %s" % exc), status=500)
+    if alias not in entries:
+        return None, html_response(views.render_error("Unknown database: %s" % alias), status=404)
+    return alias, None
+
+
+def h_db(ctx, m, query, content_type, body):
+    from . import views
+
+    alias, refused = _db_page_alias(ctx, m)
+    if refused:
+        return refused
+    preset = query.get("preset", [None])[0]
+    if preset is not None and preset not in config_mod.SINGLE_PRESETS:
+        return html_response(views.render_db(ctx, alias, message="Unknown preset: %s" % preset), status=400)
+    return html_response(views.render_db(ctx, alias, preset=preset))
+
+
+def h_db_run(ctx, m, query, content_type, body):
+    """The forms of /db/<alias>. The body is the whole run form, or
+    `preset` (a preset on top of the defaults), or `from` (the parameters of
+    an earlier single run of this database). A refused request answers with
+    the page, the entered values and the errors."""
+    from . import views
+
+    alias, refused = _db_page_alias(ctx, m)
+    if refused:
+        return refused
+    data = _parse_body(content_type, body)
+    if "preset" in data:
+        if data["preset"] not in config_mod.SINGLE_PRESETS:
+            return html_response(
+                views.render_db(ctx, alias, message="Unknown preset: %s" % data["preset"]), status=400
+            )
+        given = dict(config_mod.SINGLE_PRESETS[data["preset"]][1])
+    elif "from" in data:
+        rec = None
+        if _RUN_ID_RE.fullmatch(str(data["from"])):
+            rec = records.load_record(ctx.data_dir, data["from"])
+        if rec is None or rec.get("kind") != records.KIND_SINGLE or rec.get("alias") != alias:
+            return html_response(views.render_db(ctx, alias, message="That run no longer exists."), status=404)
+        given = dict(rec.get("params") or {})
+    else:
+        given = data
+    try:
+        rec = ctx.run_manager.enqueue_single(alias, given, "manual")
+    except config_mod.ParamError as exc:
+        fields = [k for k in exc.errors if k is not None]
+        message = "Not started. "
+        if fields:
+            message += "%d value%s to correct below." % (len(fields), "" if len(fields) == 1 else "s")
+        if None in exc.errors:
+            message += " " + exc.errors[None]
+        return html_response(
+            views.render_db(ctx, alias, params=given, errors=exc.errors, message=message), status=400
+        )
+    except runner.NotFoundError as exc:
+        return html_response(views.render_error(str(exc)), status=404)
+    except runner.ConflictError as exc:
+        return html_response(
+            views.render_db(ctx, alias, params=given, message="Not started: %s." % exc), status=409
+        )
+    return redirect("/runs/%s" % urllib.parse.quote(rec["run_id"]))
 
 
 def h_runs(ctx, m, query, content_type, body):
@@ -234,6 +310,8 @@ def h_api_run_log(ctx, m, query, content_type, body):
 ROUTES = [
     ("GET", re.compile(r"^/healthz$"), h_healthz),
     ("GET", re.compile(r"^/$"), h_home),
+    ("GET", re.compile(r"^/db/(?P<alias>[^/]+)$"), h_db),
+    ("POST", re.compile(r"^/db/(?P<alias>[^/]+)$"), h_db_run),
     ("GET", re.compile(r"^/runs$"), h_runs),
     ("GET", re.compile(r"^/runs/(?P<run_id>[^/]+)$"), h_run_detail),
     # One optional run-folder segment ahead of the filename (the current

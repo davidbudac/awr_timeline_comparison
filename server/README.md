@@ -24,8 +24,8 @@ Then open `http://127.0.0.1:8765/` (or whatever `[server] port` you set).
 - **On demand**: the "Run fleet now" button (or `POST /api/fleet/run`)
   enqueues a fleet run; a "Regenerate detail" button per database enqueues
   a single-DB detailed report for that alias.
-- **One database, on demand**: "Run report" (or `POST /api/single/run`)
-  runs `run_awr_trend.sh` for one alias; see "Single-database runs" below.
+- **One database, on demand**: the page of a database (`/db/<alias>`) or
+  `POST /api/single/run` runs `run_awr_trend.sh` for one alias; see "Single-database runs" below.
 - **On a schedule**: `[schedule]` in `server.conf` can fire a fleet run
   daily at fixed times, or every N hours.
 - **History**: every run (fleet, per-DB detail or single) gets a record with
@@ -44,10 +44,24 @@ Then open `http://127.0.0.1:8765/` (or whatever `[server] port` you set).
 
 ## Single-database runs
 
-"Run report" next to a database on the home page starts a report with the
-`[single]` defaults of `server.conf`. The run page then shows the live log,
-the link to the report, its findings and a form with every parameter, filled
-with the values of that run: change one and press "Run again".
+Click a database on the home page to open `/db/<alias>`:
+
+- **New report**: a form with every parameter, filled with the `[single]`
+  defaults of `server.conf`. A wrong value is explained under its field and
+  nothing starts; an empty field takes the default where empty has no meaning
+  of its own.
+- **Presets**: "Last hour vs 4 prior weeks", "Last hour vs the 24 hours
+  before", "Same hour, 7 prior days", "Fast (no SQL Monitor)". "Fill the form"
+  puts the preset and the defaults in the form, "Run now" starts it at once.
+- **Reports**: one line per report of that database that still exists: window,
+  what it was compared with, findings (large, moderate, top card), age, "open"
+  and "run again". "Run again" repeats the parameters, so `AUTO` then means the
+  current last hour. The window links to the run page.
+
+The home page shows each database's latest report next to its fleet result;
+"Run report" there starts one with the defaults. The run page shows the live
+log, the link to the report, its findings and the same form, filled with the
+values of that run: change one and press "Run again".
 
 The same from a script; leave out what should take the default:
 
@@ -127,7 +141,7 @@ only the canonical `detail_<alias>.html`, alongside it in the same
   do not bind a non-loopback address without one. See the warning at the
   top of `server.conf.example`.
 - **Cross-site requests are refused.** The state-changing routes
-  (`POST /api/fleet/run`, `/api/detail/run`, `/api/single/run`) reject a request whose
+  (`POST /api/fleet/run`, `/api/detail/run`, `/api/single/run`, `/db/<alias>`) reject a request whose
   `Origin` / `Referer` names a different host than the one it was sent to
   (HTTP 403), so a web page open in your browser cannot start runs. This is
   not authentication: scripts that send neither header are accepted, and

@@ -99,7 +99,16 @@ DESIGNS = ("classic", "quiet", "dashboard")
 
 
 class ParamError(ValueError):
-    """A run parameter is invalid. The message names it."""
+    """A run parameter is invalid. The message names it.
+
+    `errors` maps each bad parameter to its own message, so a form can show
+    it next to the field. An error that belongs to no field (an unknown
+    name) is under None.
+    """
+
+    def __init__(self, message, errors=None):
+        super().__init__(message)
+        self.errors = errors if errors is not None else {None: message}
 
 
 def v_nonneg(value):
@@ -247,55 +256,100 @@ def norm_single_params(given, defaults=None, root=None):
     `given` holds any subset of SINGLE_DEFAULTS' keys (strings, or JSON
     numbers / booleans); the rest comes from `defaults`. Returns a complete
     dict of canonical strings, so two equal requests compare equal. Raises
-    ParamError on an unknown name or a bad value.
+    one ParamError that names every unknown name and every bad value.
     """
+    errors = OrderedDict()
     unknown = sorted(str(k) for k in given if k not in SINGLE_DEFAULTS)
     if unknown:
-        raise ParamError(
-            "unknown parameter %s (allowed: %s)" % (", ".join(unknown), ", ".join(SINGLE_DEFAULTS))
-        )
+        errors[None] = "unknown parameter %s (allowed: %s)" % (", ".join(unknown), ", ".join(SINGLE_DEFAULTS))
     p = dict(SINGLE_DEFAULTS)
     p.update(defaults or {})
-    for key, value in given.items():
-        if value is None:
-            continue
-        if not isinstance(value, (str, int, float)):
-            raise ParamError("%s must be a single value" % (key,))
-        value = str(value).strip(" ")
-        try:
-            value.encode("utf-8")
-        except UnicodeEncodeError:
-            raise ParamError("%s is not valid text" % (key,))
-        if value == "" and key not in _EMPTY_IS_A_VALUE:
-            continue
-        p[key] = value
 
-    def need(ok, key, what):
-        if not ok(p[key]):
-            raise ParamError("%s must be %s, got %r" % (key, what, p[key]))
+    def one_of(choices):
+        return lambda v: v in choices
 
-    need(v_target_end, "target_end", "AUTO or a real 'YYYY-MM-DD HH:MM'")
-    need(v_posdec, "win_hours", "a positive number")
-    need(v_posint, "weeks_back", "a positive whole number")
-    need(v_posdec, "step", "a positive number")
-    need(v_step_unit, "step_unit", "one of h, d, w")
-    need(v_posint, "top_n", "a positive whole number")
-    need(v_nonneg, "inst_num", "0 or a positive whole number")
-    need(v_nonneg, "profile_days", "0 or a positive whole number")
     templates = list_templates(root)
-    need(lambda v: v in templates, "template", "one of %s" % ", ".join(templates))
-    if p["target_end"].upper() == "AUTO":
-        p["target_end"] = "AUTO"
-    p["sqlmon"] = norm_sqlmon(p["sqlmon"])
-    p["design"] = norm_design(p["design"])
-    p["dbids"] = norm_dbids(p["dbids"])
-    p["markers"] = norm_markers(p["markers"])
-    p["marker_file"] = norm_marker_file(p["marker_file"], root)
-    p["echarts"] = norm_echarts(p["echarts"], root)
-    for key in SINGLE_DEFAULTS:
-        if len(p[key].encode("utf-8")) > DEFINE_MAX_BYTES:
+    rules = {
+        "target_end": (v_target_end, "AUTO or a real 'YYYY-MM-DD HH:MM'"),
+        "win_hours": (v_posdec, "a positive number"),
+        "weeks_back": (v_posint, "a positive whole number"),
+        "step": (v_posdec, "a positive number"),
+        "step_unit": (v_step_unit, "one of h, d, w"),
+        "top_n": (v_posint, "a positive whole number"),
+        "inst_num": (v_nonneg, "0 or a positive whole number"),
+        "profile_days": (v_nonneg, "0 or a positive whole number"),
+        "template": (one_of(templates), "one of %s" % ", ".join(templates)),
+    }
+    normalizers = {
+        "target_end": lambda v: "AUTO" if v.upper() == "AUTO" else v,
+        "sqlmon": norm_sqlmon,
+        "design": norm_design,
+        "dbids": norm_dbids,
+        "markers": norm_markers,
+        "marker_file": lambda v: norm_marker_file(v, root),
+        "echarts": lambda v: norm_echarts(v, root),
+    }
+
+    def check(key):
+        value = given.get(key)
+        if value is not None:
+            if not isinstance(value, (str, int, float)):
+                raise ParamError("%s must be a single value" % (key,))
+            value = str(value).strip(" ")
+            try:
+                value.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ParamError("%s is not valid text" % (key,))
+        if value is None or (value == "" and key not in _EMPTY_IS_A_VALUE):
+            value = p[key]
+        if key in rules:
+            ok, what = rules[key]
+            if not ok(value):
+                raise ParamError("%s must be %s, got %r" % (key, what, value))
+        if key in normalizers:
+            value = normalizers[key](value)
+        if len(value.encode("utf-8")) > DEFINE_MAX_BYTES:
             raise ParamError("%s is longer than %d bytes, the SQL*Plus limit" % (key, DEFINE_MAX_BYTES))
+        return value
+
+    for key in SINGLE_DEFAULTS:
+        try:
+            p[key] = check(key)
+        except ParamError as exc:
+            errors[key] = str(exc)
+    if errors:
+        raise ParamError("; ".join(errors.values()), errors)
     return p
+
+
+# Ready-made windows of the /db/<alias> page: key -> (label, the values it
+# sets). Everything it does not name comes from [single].
+SINGLE_PRESETS = OrderedDict(
+    [
+        (
+            "weeks",
+            (
+                "Last hour vs 4 prior weeks",
+                {"target_end": "AUTO", "win_hours": "1", "weeks_back": "4", "step": "1", "step_unit": "w"},
+            ),
+        ),
+        (
+            "hours",
+            (
+                "Last hour vs the 24 hours before",
+                {"target_end": "AUTO", "win_hours": "1", "weeks_back": "24", "step": "1", "step_unit": "h"},
+            ),
+        ),
+        (
+            "days",
+            (
+                "Same hour, 7 prior days",
+                {"target_end": "AUTO", "win_hours": "1", "weeks_back": "7", "step": "1", "step_unit": "d"},
+            ),
+        ),
+        ("fast", ("Fast (no SQL Monitor)", {"sqlmon": "N"})),
+    ]
+)
 
 
 # Env vars the [env] section may whitelist through to the subprocess --

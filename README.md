@@ -762,8 +762,8 @@ command on the row.
 
 `server/` is an optional, separate add-on: a small pure-stdlib Python web
 app that runs `run_awr_fleet.sh` on a schedule and on demand, runs a
-single-database report (`run_awr_trend.sh`, any parameter) from a browser or
-`curl`, serves the generated reports, and keeps a run history with live log
+single-database report (`run_awr_trend.sh`, any parameter) from a form per
+database (with presets and the list of earlier reports) or `curl`, serves the generated reports, and keeps a run history with live log
 tails. It is **orchestration only** — it shells out to the exact same wrappers
 described above and never reimplements or edits any generator file.
 

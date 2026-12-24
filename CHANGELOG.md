@@ -10,6 +10,12 @@ entry here. Dates are release dates.
 Changes on `main` since 1.6.1 (the footer still says v1.6.1 until the next
 release bumps `awr_version`).
 
+- **Server: a page per database.** `/db/<alias>` has a form with every
+  parameter of `run_awr_trend.sh`, four presets (fill the form, or run at
+  once) and the list of that database's reports with their findings, "open"
+  and "run again". A wrong value is explained next to its field; the API's
+  400 answer now names every bad parameter, not only the first. The home page
+  shows the latest report of each database.
 - **Server: single-database reports on demand.** `server/` can now run
   `run_awr_trend.sh` for one `fleet.conf` alias: "Run report" on the home
   page, "Run again" with every parameter on the run page, or

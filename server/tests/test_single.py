@@ -149,6 +149,20 @@ class ParamValidationTest(unittest.TestCase):
             with self.subTest(given=given), self.assertRaises(config_mod.ParamError):
                 config_mod.norm_single_params(given, root=self.root)
 
+    def test_every_error_is_reported_with_its_parameter(self):
+        with self.assertRaises(config_mod.ParamError) as cm:
+            self.norm(top_n="x", dbids="1,", debug="N", win_hours="2")
+        self.assertEqual(sorted(cm.exception.errors, key=str), [None, "dbids", "top_n"])
+        for text in ("top_n must be", "dbids must be", "unknown parameter debug"):
+            self.assertIn(text, str(cm.exception))
+
+    def test_presets_are_valid(self):
+        for key, (label, values) in config_mod.SINGLE_PRESETS.items():
+            with self.subTest(key=key):
+                got = self.norm(**values)
+                self.assertEqual({k: got[k] for k in values}, values)
+                self.assertTrue(label)
+
     def test_blank_takes_the_default_only_where_blank_means_nothing(self):
         defaults = config_mod.norm_single_params({"top_n": "25", "dbids": "7"}, root=self.root)
         got = config_mod.norm_single_params({"top_n": "", "dbids": ""}, defaults=defaults, root=self.root)
@@ -379,7 +393,7 @@ class SingleRunTest(unittest.TestCase):
             self.assertEqual(runner.RunManager(self.cfg, data_dir=self.data_dir).trend_wrapper_path, "/x/y.sh")
 
 
-class SingleRouteTest(unittest.TestCase):
+class RouteTestBase(unittest.TestCase):
     def setUp(self):
         self.root = make_root()
         self.data_dir = Path(tempfile.mkdtemp())
@@ -389,13 +403,15 @@ class SingleRouteTest(unittest.TestCase):
         self.rm = runner.RunManager(cfg, data_dir=self.data_dir, cwd=self.root, trend_wrapper_path=FAKE_TREND)
         self.ctx = webapp.AppContext(cfg, self.rm, data_dir=self.data_dir, reports_dir=self.root / "reports")
 
+    def get(self, path):
+        return webapp.dispatch(self.ctx, "GET", path, {}, b"")
+
+
+class SingleRouteTest(RouteTestBase):
     def post(self, body, ctype="application/json", **headers):
         raw = json.dumps(body) if ctype == "application/json" else urllib.parse.urlencode(body)
         headers["Content-Type"] = ctype
         return webapp.dispatch(self.ctx, "POST", "/api/single/run", headers, raw.encode("utf-8"))
-
-    def get(self, path):
-        return webapp.dispatch(self.ctx, "GET", path, {}, b"")
 
     def test_json(self):
         r = self.post({"alias": "db1", "win_hours": 1, "step_unit": "h"})
@@ -470,6 +486,209 @@ class SingleRouteTest(unittest.TestCase):
 
     def test_home_has_a_run_button_per_database(self):
         self.assertEqual(self.get("/").body.count(b'action="/api/single/run"'), 2)
+
+
+class DbPageTest(RouteTestBase):
+    """/db/<alias>: form, presets, report list; and the home page's column."""
+
+    def post(self, body, alias="db1", **headers):
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+        return webapp.dispatch(
+            self.ctx, "POST", "/db/" + alias, headers, urllib.parse.urlencode(body).encode("utf-8")
+        )
+
+    def page(self, path="/db/db1"):
+        r = self.get(path)
+        self.assertEqual(r.status, 200)
+        return r.body.decode("utf-8")
+
+    def recs(self):
+        return records.list_records(self.data_dir)
+
+    def add(self, run_id, alias="db1", report=True, age=0, findings="default", state="success", **params):
+        rec = records.new_record(
+            run_id, records.KIND_SINGLE, "manual", alias=alias, params=config_mod.norm_single_params(params, root=self.root)
+        )
+        name = "awr_trend_X_1_2_run%s.html" % run_id
+        if report:
+            (self.root / "reports" / name).write_text("x", encoding="utf-8")
+        if findings == "default":
+            findings = {
+                "db_name": "X",
+                "dbid": 1,
+                "target_end": "2026-01-02 10:00:00",
+                "counts": {"cards": 3, "large": 2, "moderate": 1},
+                "cards": [
+                    {"label": "Physical I/O", "severity": "large", "impact_aas": 1.0},
+                    {"label": "Second", "severity": "large", "impact_aas": 0.5},
+                    {"label": "Third", "severity": "moderate", "impact_aas": None},
+                ],
+            }
+        rec.update(state=state, findings=findings, ended_at=time.time() - age, queued_at=time.time() - age)
+        if state == "success":
+            rec["report_path"] = "reports/" + name
+        records.save_record(self.data_dir, rec)
+        return rec
+
+    def test_form_has_every_parameter_once(self):
+        page = self.page()
+        for name in config_mod.SINGLE_DEFAULTS:
+            self.assertEqual(page.count(' name="%s"' % name), 1, name)
+        groups = [page.index("<legend>%s<" % g) for g in ("Window", "Cadence", "Content", "Look", "Advanced")]
+        self.assertEqual(groups, sorted(groups))
+        self.assertNotIn("s3cret", page)
+        self.assertIn("No report yet", page)
+
+    def test_form_shows_the_configured_defaults(self):
+        self.ctx.config.single.params = config_mod.norm_single_params({"top_n": "33", "sqlmon": "N"}, root=self.root)
+        page = self.page()
+        self.assertIn('name="top_n" value="33"', page)
+        self.assertIn('<option value="N" selected>', page)
+
+    def test_unknown_alias(self):
+        for path in ("/db/zzz", "/db/db1%0A", "/db/%3Cb%3E", "/db/db1/x"):
+            r = self.get(path)
+            self.assertEqual(r.status, 404, path)
+            self.assertNotIn(b"<b>", r.body)
+        self.assertEqual(self.post({}, alias="zzz").status, 404)
+        self.assertEqual(self.recs(), [])
+
+    def test_unreadable_fleet_conf(self):
+        (self.root / "fleet.conf").write_text("db1 %s\n" % SECRET, encoding="utf-8")
+        r = self.get("/db/db1")
+        self.assertEqual(r.status, 500)
+        self.assertNotIn(b"s3cret", r.body)
+
+    def test_hand_filled_run_takes_every_value(self):
+        given = {
+            "target_end": "2026-04-15 09:00", "win_hours": "2", "weeks_back": "5", "step": "3", "step_unit": "d",
+            "top_n": "11", "inst_num": "1", "dbids": "1,2", "template": "dev", "profile_days": "7", "sqlmon": "N",
+            "markers": "2026-04-15 08:00|Patch", "marker_file": "markers.sql", "design": "quiet", "echarts": "",
+        }
+        self.assertEqual(set(given), set(config_mod.SINGLE_DEFAULTS))
+        r = self.post(given)
+        self.assertEqual(r.status, 303)
+        (rec,) = self.recs()
+        self.assertEqual(r.headers["Location"], "/runs/" + rec["run_id"])
+        self.assertEqual((rec["alias"], rec["params"]), ("db1", given))
+
+    def test_errors_are_next_to_the_field_and_values_are_kept(self):
+        r = self.post(
+            {"target_end": "2026-02-30 09:00", "top_n": '"><b>x', "design": "<b>neon", "weeks_back": "9"}
+        )
+        self.assertEqual(r.status, 400)
+        page = r.body.decode("utf-8")
+        self.assertIn("3 values to correct", page)
+        self.assertEqual(page.count('aria-invalid="true"'), 3)
+        self.assertIn('id="err-target_end">must be AUTO or a real', page)
+        self.assertIn('value="2026-02-30 09:00"', page)
+        self.assertIn('name="weeks_back" value="9"', page)
+        self.assertIn('value="&quot;&gt;&lt;b&gt;x"', page)
+        self.assertIn('<option value="&lt;b&gt;neon" selected>', page)
+        self.assertNotIn("<b>", page)
+        self.assertEqual(self.recs(), [])
+
+    def test_unknown_parameter(self):
+        r = self.post({"debug": "N"})
+        self.assertEqual(r.status, 400)
+        self.assertIn(b"unknown parameter debug", r.body)
+
+    def test_same_run_twice(self):
+        self.assertEqual(self.post({"top_n": "7"}).status, 303)
+        r = self.post({"top_n": "7"})
+        self.assertEqual(r.status, 409)
+        self.assertIn(b"already queued or running", r.body)
+        self.assertIn(b'name="top_n" value="7"', r.body)
+        self.assertIn(b"In progress", r.body)
+        self.assertEqual(len(self.recs()), 1)
+
+    def test_cross_origin_refused(self):
+        self.assertEqual(self.post({}, Host="h:1", Origin="https://evil.example").status, 403)
+        self.assertEqual(self.recs(), [])
+
+    def test_preset_fills_the_form(self):
+        self.ctx.config.single.params = config_mod.norm_single_params({"top_n": "33"}, root=self.root)
+        page = self.page("/db/db1?preset=hours")
+        self.assertIn('name="weeks_back" value="24"', page)
+        self.assertIn('<option value="h" selected>', page)
+        self.assertIn('name="top_n" value="33"', page)
+        self.assertEqual(self.recs(), [])
+        self.assertEqual(self.get("/db/db1?preset=%3Cb%3E").status, 400)
+
+    def test_preset_runs_now(self):
+        self.ctx.config.single.params = config_mod.norm_single_params(
+            {"top_n": "33", "target_end": "2026-04-15 09:00"}, root=self.root
+        )
+        for key, (label, values) in config_mod.SINGLE_PRESETS.items():
+            with self.subTest(key=key):
+                self.assertIn(label, self.page())
+                run_id = self.post({"preset": key}).headers["Location"].split("/")[-1]
+                got = records.load_record(self.data_dir, run_id)["params"]
+                self.assertEqual(got, dict(self.ctx.config.single.params, **values))
+        self.assertEqual(self.post({"preset": "nope"}).status, 400)
+
+    def test_run_again_uses_the_parameters_of_that_run(self):
+        old = self.add("1-a", top_n="17", design="quiet")
+        self.add("2-b", alias="db2")
+        self.assertIn('name="from" value="1-a"', self.page())
+        run_id = self.post({"from": "1-a"}).headers["Location"].split("/")[-1]
+        self.assertEqual(records.load_record(self.data_dir, run_id)["params"], old["params"])
+        n = len(self.recs())
+        for bad in ("2-b", "9-z", "../runs/1-a", ""):
+            self.assertEqual(self.post({"from": bad}).status, 404, bad)
+        self.assertEqual(len(self.recs()), n)
+
+    def test_report_list(self):
+        self.add("1-a", step_unit="h", weeks_back="24", age=7200)
+        self.add("2-b", target_end="2026-01-05 01:00", win_hours="2", step="2", sqlmon="N", findings=None, age=300)
+        self.add("3-c", findings={"db_name": "X", "dbid": 1, "target_end": "2026-01-02 10:00:00",
+                                  "counts": {"cards": 0, "large": 0, "moderate": 0}, "cards": []})
+        self.add("4-d", report=False)
+        self.add("5-e", state="failed")
+        self.add("6-f", alias="db2")
+        page = self.page()
+        self.assertIn("Reports (3)", page)
+        rows = [r for r in page.split('id="reports"')[1].split("<tr>") if "/reports/" in r]
+        self.assertEqual(len(rows), 3)
+        self.assertIn("no findings", rows[0])
+        self.assertIn("just now", rows[0])
+        self.assertIn("2026-01-04 23:00 to 2026-01-05 01:00", rows[1])
+        self.assertIn("4 prior windows, every 2 weeks", rows[1])
+        self.assertIn("no SQL Monitor", rows[1])
+        self.assertIn("no summary", rows[1])
+        self.assertIn("5 min ago", rows[1])
+        for text in (
+            "2026-01-02 09:00 to 10:00", "24 prior hours", "2 large", "1 moderate", "Physical I/O", "2 h ago",
+            'href="/reports/awr_trend_X_1_2_run1-a.html">open<', ">run again<",
+        ):
+            self.assertIn(text, rows[2])
+        self.assertNotIn("Second", rows[2])
+
+    def test_report_text_is_escaped(self):
+        self.add("1-a", findings={"db_name": "X", "dbid": 1, "target_end": "<b>t",
+                                  "counts": {"cards": 1, "large": 1, "moderate": 0},
+                                  "cards": [{"label": "<b>card", "severity": "large", "impact_aas": 1.0}]})
+        for path in ("/db/db1", "/"):
+            page = self.page(path)
+            self.assertIn("&lt;b&gt;card", page)
+            self.assertNotIn("<b>", page)
+
+    def test_home_shows_the_latest_report_per_alias(self):
+        self.add("1-old", age=9000)
+        self.add("2-new", age=60)
+        page = self.page("/").split("<h2>Databases</h2>")[1].split("<h2>Recent runs</h2>")[0]
+        self.assertIn('<a href="/db/db1">db1</a>', page)
+        self.assertIn('<a href="/db/db2">db2</a>', page)
+        self.assertIn("run2-new.html", page)
+        self.assertNotIn("run1-old.html", page)
+        self.assertIn("2026-01-02 09:00 to 10:00", page)
+        self.assertIn("Physical I/O", page)
+
+    def test_run_page_form_goes_to_the_database_page(self):
+        self.add("1-a", top_n="17")
+        page = self.page("/runs/1-a")
+        self.assertIn('action="/db/db1"', page)
+        self.assertIn('name="top_n" value="17"', page)
 
 
 if __name__ == "__main__":
