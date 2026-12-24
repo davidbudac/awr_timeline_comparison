@@ -1,5 +1,9 @@
 -- B-0 spike, step 3.  Run as AWRREPO_SPK in PDB1.
 --   @repo/spike/03_pull.sql <source EZConnect> <password of C##AWRSPK_SRC>
+-- WARNING, do not reuse as is: the pull has no upper snapshot bound.  It stores
+-- part of the ASH rows of the snapshot that is still open.  05_top_up.sql
+-- repairs that; a real backfill must stop at a closed snapshot (RESULT.md,
+-- change 2).
 -- Database link, one table per view (columns taken from the source view),
 -- full pull of the source's history for ONE DBID, indexes, statistics, and
 -- the log table AWR_SPK_LOG (rows / seconds / segment size per table).

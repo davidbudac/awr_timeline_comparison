@@ -6,10 +6,15 @@ Run on dbmint, 2026-12-24, Oracle 19.27, source = `cdb1` root (DBID
 ## Verdict: yes, with changes
 
 The same-name design holds. The unchanged report, run as a user that owns
-only same-named views, gives the same report as on the source: static SQL,
-dynamic SQL, SQL Monitor, day profile and fleet, without `DBIDS`.
+only same-named views, works in every part: static SQL, dynamic SQL, SQL
+Monitor, day profile and fleet, without `DBIDS`.
 
-Four things in the plan must change, because each one loses or falsifies
+It equals the run on the source only while both hold the same history. The
+source purged for the first time after the first comparison. Since then
+sections 06, 14 and 16 can differ, and that is the repository's normal state.
+"After the source has purged" explains each of them.
+
+Five things in the plan must change, because each one loses or falsifies
 data without an error:
 
 1. The source user needs `CONTAINER_DATA`. The README grant list alone
@@ -20,6 +25,9 @@ data without an error:
    user names and showed one wrong name.
 4. A source that is a PDB needs its `DBA_HIST_REPORTS` rows shown under the
    registered DBID (read from the code, not run).
+5. The segment views need a key that is unique per container, and the pull must
+   keep segment names the source has lost. Without this, sections 14 and 17 add
+   up two segments under one name picked at random.
 
 ## What the report reads
 
@@ -39,7 +47,7 @@ The 24 AWR views are the plan's list. The pull has one line for each in
 drivers, accepted), the resolver's "own history" (harmless for a root source)
 and section 29's user names (change 3).
 
-## Comparison
+## Comparison before the source's purge
 
 `run_pair.sh` ran each window on the source and as the reader; `compare.py`
 compared the 25 `AWR-SECTION` sections plus everything outside them, 26 parts.
@@ -67,12 +75,12 @@ h1 and d1 used the plain views of plan B1 (`04_reader.sql`); all others the
 views with the `CON_ID` change (`04b_reader_con_id.sql`). In h1 and d1 section
 29 matches either way, because only SYS was active.
 
-### Every difference seen, and its cause
+### Every difference seen before the purge, and its cause
 
 | Where | Cause | Evidence |
 |---|---|---|
 | Top bar, `awr-findings` JSON, log line: `CDB1 / PDB1` instead of `CDB1` | The driver appends the session's container name | Raw diff of d1: only this, run id, time and caller differ |
-| 06, counts and "last seen" | It reads the whole retention, not only the windows, so one snapshot more on the source changes it | h2 and d1 differed while the repository was one snapshot behind and matched after a top-up |
+| 06, counts, "first seen" and "last seen" | It reads the whole retention, not only the windows, so one snapshot more on either side changes it | h2 and d1 differed while the repository was one snapshot behind and matched after a top-up |
 | 06, order of rows in a plan table | `ORDER BY MIN(begin_interval_time)` has no tiebreaker | The source differs from itself: h2b against h2m, same data |
 | 18, order of points | `ORDER BY exec_start` (one-second grain) has no tiebreaker | The source differs from itself: d1n run 1 against run 2 |
 | 29, user names (plain views only) | See change 3 | h2, h3 differed; h2b equal and h3b ties after the view change |
@@ -80,6 +88,36 @@ views with the `CON_ID` change (`04b_reader_con_id.sql`). In h1 and d1 section
 | Everything, `AUTO` between a snapshot and the next pull (a1) | The reader's window ends at the last pulled snapshot | Source ended 21:00, reader 20:45, and the report says "snapped to last snapshot 2026-12-24 20:45" |
 
 Section 11 never differed.
+
+### After the source has purged
+
+AWR retention is 35 days. The purge removed snapshots 4325 to 4388 from the
+source, so it now starts at 2026-11-19 22:53 and the repository at 2026-11-18
+22:05. From then on the same windows gave:
+
+| Where | Cause | Which side is right |
+|---|---|---|
+| 14, numbers of single segments and of the types, Current included; possible in 17 too (same lookup, not seen) | Two containers share a key, see change 5a | The reader with `04c`. The run on the source is wrong, with or without a repository |
+| 14, `** MISSING: 88695/88695` / UNDEFINED on the source, `WRH$_CON_SYSTEM_EVENT_PK` / INDEX PARTITION in the reader; type totals move with it | The source has lost the name, see change 5b | The reader |
+| 06, "first seen", counts, plan rows, in every run | The repository keeps the older snapshots. Starts with the first purge, not after months | Both, for their own history |
+| 16, only when the profile days reach back before the source's oldest snapshot (h3: 7 days before 11-21) | The reader has more baseline days | The reader |
+
+Proof: `07_reader_as_purged.sql` makes a trial reader that is cut to the
+source's oldest snapshot and shows the 2 lost names as `** MISSING`. The source
+and the trial reader both ran the report with `con_dbid_report.patch` (change
+5a). All 26 parts compared, no new snapshot in between:
+
+| Window | Same | Ties | Different |
+|---|---|---|---|
+| h1 | 26 | - | - |
+| h2 | 25 | 06 | - |
+| h2 with `SQLMON=Y` | 26 | - | - |
+| h3 | 25 | 29 | - |
+| d1 | 26 | - | - |
+
+So shared keys, lost names and the older snapshots explain every difference in
+these windows. The fleet run and the `dev` template were not repeated with the
+trial reader.
 
 ### The specific checks
 
@@ -138,6 +176,40 @@ adds that DBID only when the chosen history is the session's own `CON_DBID`,
 which is never true in the repository. SQL Monitor would be empty. The reader's
 `DBA_HIST_REPORTS` view should return the registered DBID.
 
+**5a. Segment names, shared keys.** Sections 14 (two places) and 17 look a name
+up by `(dbid, ts#, obj#, dataobj#)` and take any row (`ORDER BY NULL`). They
+also add up `DBA_HIST_SEG_STAT` by that key, without `CON_DBID`.
+
+- 97 such keys exist in two containers in the repository, 37 with different
+  object types. For 79 of the 97, more than one container has I/O rows, so the
+  I/O of several segments is shown as one. After the purge the source had 79
+  shared keys.
+- Which name wins changes with the rows present. Example: obj# 11241 is
+  `WRH$_PROCESS_MEMORY_SUMMARY` (TABLE) in the root and `WRH$_PGASTAT_PK`
+  (INDEX) in `PDB1`. The repository has both names, the source only the first.
+- Fix in the repository, no report change: `04c_reader_seg_names.sql` lets both
+  segment views return `ts# + con_dbid * 100000` as `TS#`. The report never
+  prints `TS#` and uses it only to join these two views.
+- The same error is in the report itself, on any CDB root.
+  `con_dbid_report.patch` adds `CON_DBID` in the three places. In h1, h2, h3 and
+  d1, section 14 through the `04c` views is identical with and without the
+  patch, and the patched run on the source equals the reader except for lost
+  names. The patch is not applied: the plan excludes a change of the report's
+  output, so the owner decides.
+
+**5b. Segment names, `** MISSING`.** The source can replace a stored name by
+`** MISSING: <obj#>/<dataobj#>` (2 names since the first pull). "Only missing
+rows" is safe in that direction, but would keep a row that was first pulled as
+`** MISSING` even if the source later has its name. `05_top_up.sql` now merges
+by `(dbid, ts#, obj#, dataobj#, con_dbid)`: new rows are added, a real name from
+the source updates the stored row, a `** MISSING` never overwrites a name. A
+missing name that comes back did not occur by itself; it was tested by setting
+the stored row of obj# 11241 to `** MISSING`. The next top-up repaired it, and
+the 2 lost names stayed.
+
+`06_seg_names.sql` checks both. It failed on the views of `04` (97 keys) and on
+the planted row, and passes with `04c` after a top-up.
+
 ## Measurements
 
 First pull, 2,831 snapshots (15 minutes, about 36 days), one DBID:
@@ -171,7 +243,7 @@ First pull, 2,831 snapshots (15 minutes, about 36 days), one DBID:
 | **Total** | **15,438,406** | **278** | **207** | **1,536** | **264** | **888** |
 
 - **Pull of one new snapshot:** 1.05 s, about 6,500 rows. Checking the row
-  counts of all tables against the source: 7 to 11 s.
+  counts of all tables against the source: 5 to 13 s.
 - **CLOBs over the link** work, also in one `INSERT ... SELECT` that compares
   the remote rows with a local table. The first pull is slow, 15 ms per text.
   Texts average 21,000 characters, the longest has 580,347.
@@ -200,14 +272,26 @@ First pull, 2,831 snapshots (15 minutes, about 36 days), one DBID:
 - B1: generate the ASH and PDB_INSTANCE views with the `CON_ID` swap; store the
   source's own `CON_ID` in the registry. For a PDB source, map the DBID in the
   `DBA_HIST_REPORTS` view and test it with a real PDB source.
+- B1: generate the `DBA_HIST_SEG_STAT` and `DBA_HIST_SEG_STAT_OBJ` views with
+  the container in `TS#` (`04c`), and add a check that the reader's view has one
+  name per `(dbid, ts#, obj#, dataobj#)`. If the owner takes
+  `con_dbid_report.patch`, the plain views are enough.
+- The acceptance test "same as on the source" needs a source that has not
+  purged since the first pull, or a trial reader as in `07`.
 - Unique keys need `CON_DBID`: 349 `sql_id`s exist in two containers, and
   "missing by `sql_id`" skipped two texts.
 - A link gets the `db_domain` as suffix, and with `global_names = TRUE` its
   name must equal the source's global name. This database has FALSE.
 
 **B-2**
-- One `:hi` for all tables, `last_snap_id` from the registry, and a row count
-  check against the source in `status`.
+- One `:hi` for all tables, `last_snap_id` from the registry.
+- Check against the source in `status`: row counts only between the source's
+  oldest snapshot and `:hi`. With an upper bound alone, 21 of 24 tables reported
+  a false difference after the purge. For the lookup tables and
+  `DBA_HIST_REPORTS`, counts say nothing: look for source keys the repository
+  lacks. `05_top_up.sql` does both.
+- `DBA_HIST_SEG_STAT_OBJ` is merged, not "only rows missing" (change 5b): a
+  real name replaces `** MISSING`, never the reverse.
 - Run the job a few minutes after the hour, or `AUTO` ends one snapshot early
   until the next pull.
 - Pull more often than the source's retention purge, or section 06 history has
@@ -221,9 +305,9 @@ First pull, 2,831 snapshots (15 minutes, about 36 days), one DBID:
   with hourly snapshots, 32 GB with 15-minute ones.
 - So partition these two as well, by snapshot range, and compress old
   partitions. A batched delete of them is the expensive purge.
-- Section 06 reads the whole history of each statement. With 13 months its
-  "first seen", plans and counts will rightly differ from the source, and its
-  run time grows. Measure it.
+- Section 06 reads the whole history of each statement. Its "first seen", plans
+  and counts rightly differ from the source from the first purge on. With 13
+  months its run time grows. Measure it.
 
 **B-4**
 - The fleet works as is. The server should show pull lag, since the reader's
@@ -245,14 +329,19 @@ HTML text was compared).
 |---|---|
 | `01_source_user.sql`, `01b_container_data.sql` | source user |
 | `02_repo_schema.sql` | repository schema |
+| `04c_reader_seg_names.sql` | segment views with one key per container |
+| `06_seg_names.sql` | check of the segment names, fails when they are unsafe |
+| `07_reader_as_purged.sql` | trial reader, cut to what the source still has |
+| `con_dbid_report.patch` | proposed fix of sections 14 and 17, not applied |
 | `03_pull.sql` | link, tables, first pull. Has no upper bound: see change 2 |
 | `04_reader.sql`, `04b_reader_con_id.sql` | reader as planned, then the `CON_ID` change |
-| `05_top_up.sql` | incremental pull and row count check |
+| `05_top_up.sql` | incremental pull and check against the source |
 | `run_pair.sh`, `compare.py` | the comparison |
 | `cleanup.sql` | not run |
 
 Passwords are arguments. The ones used are in `~/.awrspk.env` (0600) on the VM;
-the reports and logs are in `~/awrspk_out`.
+the reports and logs are in `~/awrspk_out`. `~/awr_isrv_b0_con` is a copy of the
+tree with `con_dbid_report.patch` applied.
 
 ## Database objects left in place
 
@@ -268,3 +357,5 @@ the reports and logs are in `~/awrspk_out`.
   test tables `AWR_SPK_CMP_SYSSTAT`, `_EVHIST`, `_PARAM`, `_SQLSTAT`, `_ASH`.
 - `PDB1`, `AWR_SPK_CDB1`: 24 `DBA_HIST_*` views, `V$DATABASE`, `V$INSTANCE`,
   `ALL_USERS`.
+- `PDB1`, `AWR_SPK_CDB1T` (trial reader): the same 27 views, table
+  `AWR_SPK_LOST`.

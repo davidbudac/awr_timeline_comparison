@@ -15,6 +15,7 @@ order of rows with equal sort keys:
 Exit code 1 when a section is DIFF.
 """
 import argparse
+import collections
 import difflib
 import re
 import sys
@@ -26,7 +27,7 @@ MASK = [
     (re.compile(r'\b\d{17}\b'), 'RUNID'),
     (re.compile(r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d\d:?\d\d'), 'GENERATED'),
     (re.compile(r"'[^' ]+@//localhost:1521/[a-z0-9.]+'"), 'CONNECT'),
-    (re.compile(r'C##AWRSPK_SRC|AWR_SPK_CDB1'), 'CALLER'),
+    (re.compile(r'C##AWRSPK_SRC|AWR_SPK_CDB1T?'), 'CALLER'),
     (re.compile(r'CDB1 / PDB1'), 'CDB1'),
 ]
 MARK = re.compile(r'<!-- AWR-SECTION: (\S+) (BEGIN|END) -->')
@@ -86,8 +87,14 @@ def main():
             continue
         ties = ties_only(s, la, lb)
         bad = bad if ties else 1
-        sm = difflib.SequenceMatcher(None, la, lb, autojunk=False) if len(la) < 20000 else difflib.SequenceMatcher(None, la, lb)
-        ops = [x for x in sm.get_opcodes() if x[0] != 'equal']
+        if max(len(la), len(lb)) > 5000:
+            # aligning 100,000 lines takes minutes: count and show unpaired lines
+            ca, cb = collections.Counter(la), collections.Counter(lb)
+            xa, xb = list((ca - cb).elements()), list((cb - ca).elements())
+            ops = [('replace', 0, len(xa), 0, len(xb))]
+        else:
+            xa, xb = la, lb
+            ops = [x for x in difflib.SequenceMatcher(None, la, lb, autojunk=False).get_opcodes() if x[0] != 'equal']
         n = sum(max(i2 - i1, j2 - j1) for _, i1, i2, j1, j2 in ops)
         print(f'{s:28} {"TIES" if ties else "DIFF"}   {n:6} of {max(len(la), len(lb))} lines')
         shown = 0
@@ -95,8 +102,8 @@ def main():
             for k in range(max(i2 - i1, j2 - j1)):
                 if shown >= o.show:
                     break
-                x = la[i1 + k] if i1 + k < i2 else ''
-                y = lb[j1 + k] if j1 + k < j2 else ''
+                x = xa[i1 + k] if i1 + k < i2 else ''
+                y = xb[j1 + k] if j1 + k < j2 else ''
                 p = 0
                 while p < min(len(x), len(y)) and x[p] == y[p]:
                     p += 1
