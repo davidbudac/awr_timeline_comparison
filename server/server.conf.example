@@ -65,6 +65,42 @@ max_run_minutes = 60
 # FLEET_DETAIL_ECHARTS   =
 # FLEET_PROFILE_DAYS     = 0     # N > 0 adds the per-DB "Day profile" band
 
+[single]
+# On-demand report of one database (run_awr_trend.sh): POST /api/single/run,
+# or "Run report" on the home page. The values below are the defaults of a
+# request; a request may override any of them except max_run_minutes. A key
+# that is not listed here is a startup error.
+target_end = AUTO
+win_hours = 1
+weeks_back = 4
+step = 1
+step_unit = w
+top_n = 10
+# RAC instance number, 0 = all instances together.
+inst_num = 0
+# AWR DBID or comma list; empty = chosen from the data.
+dbids =
+# A directory under sql/lib/templates/: comprehensive, simple or dev.
+template = comprehensive
+# Day profile: score each of the last 24 hours against N prior days, 0 = off.
+profile_days = 0
+# N skips the SQL Monitor section, which can take minutes on a busy database.
+sqlmon = Y
+# Timeline markers, "YYYY-MM-DD HH:MM|label;;YYYY-MM-DD HH:MM|label". A label
+# must not contain any of < > & " ' ~ \ . At most 240 bytes in all (a SQL*Plus
+# limit); use marker_file for more. marker_file wins over markers.
+markers =
+# A file inside the project directory that holds only comments and
+# @@sql/lib/marker lines (see markers.example.sql).
+marker_file =
+# classic, quiet or dashboard.
+design = classic
+# The chart library: a .js file inside the project directory is copied into
+# the report, which then works offline. Empty = public CDN, or give a URL.
+echarts = vendor/echarts.min.js
+# Wall-clock ceiling per run, in minutes.
+max_run_minutes = 60
+
 [schedule]
 # enabled=false ships the server as on-demand-only; flip to true and pick a
 # mode to also run automatically.

@@ -13,6 +13,7 @@ import re
 import time
 import urllib.parse
 
+from . import config as config_mod
 from . import fleetconf, paths, records, runner
 
 
@@ -156,6 +157,34 @@ def h_api_detail_run(ctx, m, query, content_type, body):
     return redirect("/runs/%s" % urllib.parse.quote(rec["run_id"]))
 
 
+def h_api_single_run(ctx, m, query, content_type, body):
+    """Body: alias, plus any of config.SINGLE_DEFAULTS. A name that is left
+    out (and a blank one, where blank has no meaning) takes the [single]
+    default; an unknown name is an error, not a silent default."""
+    is_json = _content_type_base(content_type) == "application/json"
+
+    def refuse(status, msg):
+        if is_json:
+            return json_response({"error": msg}, status=status)
+        return redirect("/?error=" + urllib.parse.quote(msg))
+
+    data = _parse_body(content_type, body)
+    alias = str(data.pop("alias", None) or "").strip()
+    if not alias or not fleetconf.ALIAS_RE.match(alias):
+        return refuse(400, "missing or invalid 'alias'")
+    try:
+        rec = ctx.run_manager.enqueue_single(alias, data, "manual")
+    except config_mod.ParamError as exc:
+        return refuse(400, str(exc))
+    except runner.NotFoundError as exc:
+        return refuse(404, str(exc))
+    except runner.ConflictError as exc:
+        return refuse(409, str(exc))
+    if is_json:
+        return json_response({"run_id": rec["run_id"], "state": rec["state"]}, status=202)
+    return redirect("/runs/%s" % urllib.parse.quote(rec["run_id"]))
+
+
 def h_api_status(ctx, m, query, content_type, body):
     st = ctx.run_manager.status()
     sched = ctx.scheduler.status() if ctx.scheduler else {"enabled": False}
@@ -215,6 +244,7 @@ ROUTES = [
     ("GET", re.compile(r"^/reports/(?P<filename>[^/]+(?:/[^/]+)?)$"), h_report_file),
     ("POST", re.compile(r"^/api/fleet/run$"), h_api_fleet_run),
     ("POST", re.compile(r"^/api/detail/run$"), h_api_detail_run),
+    ("POST", re.compile(r"^/api/single/run$"), h_api_single_run),
     ("GET", re.compile(r"^/api/status$"), h_api_status),
     ("GET", re.compile(r"^/api/runs$"), h_api_runs),
     ("GET", re.compile(r"^/api/runs/(?P<run_id>[^/]+)/log$"), h_api_run_log),

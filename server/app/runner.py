@@ -1,11 +1,11 @@
 """Job queue + worker thread: the one place that shells out to
-run_awr_fleet.sh.
+run_awr_fleet.sh (fleet and detail jobs) and run_awr_trend.sh (single jobs).
 
 Serialization model: a single
 queue.Queue consumed by exactly one worker thread, so at most one wrapper
 subprocess ever runs at a time. A manual duplicate enqueue (fleet, or a
-detail regen for an alias already queued/running) is refused with a
-Conflict; a *scheduled* duplicate is recorded as a visible 'skipped' run
+detail regen for an alias already queued/running, or a single run with the
+same alias and parameters) is refused with a Conflict; a *scheduled* duplicate is recorded as a visible 'skipped' run
 instead of raising, so schedule-triggered callers never need to handle an
 exception.
 """
@@ -18,10 +18,13 @@ import threading
 import time
 from pathlib import Path
 
+from . import config as config_mod
 from . import fleetconf, paths, records, retention
 
 WRAPPER_ENV_VAR = "AWRSERVE_WRAPPER"
 DEFAULT_WRAPPER = "run_awr_fleet.sh"
+TREND_WRAPPER_ENV_VAR = "AWRSERVE_TREND_WRAPPER"
+DEFAULT_TREND_WRAPPER = "run_awr_trend.sh"
 
 
 class ConflictError(Exception):
@@ -33,11 +36,12 @@ class NotFoundError(Exception):
     """Requested alias/run does not exist."""
 
 
-def _tail_error(exit_code, log_text, n=20):
+def _tail_error(exit_code, log_text, n=20, what="Report:"):
     lines = [l for l in log_text.splitlines() if l.strip()]
     tail = lines[-n:]
-    prefix = "wrapper exited %s without a usable 'Report:' line" % (
-        exit_code if exit_code is not None else "?"
+    prefix = "wrapper exited %s without a usable '%s' line" % (
+        exit_code if exit_code is not None else "?",
+        what,
     )
     if tail:
         return prefix + "\n" + "\n".join(tail)
@@ -45,12 +49,23 @@ def _tail_error(exit_code, log_text, n=20):
 
 
 class RunManager:
-    def __init__(self, config, data_dir=None, cwd=None, wrapper_path=None, popen=subprocess.Popen):
+    def __init__(
+        self,
+        config,
+        data_dir=None,
+        cwd=None,
+        wrapper_path=None,
+        popen=subprocess.Popen,
+        trend_wrapper_path=None,
+    ):
         self.config = config
         self.data_dir = Path(data_dir) if data_dir else paths.DATA_DIR
         self.cwd = str(Path(cwd)) if cwd else str(paths.REPO_ROOT)
         self.reports_dir = Path(self.cwd) / "reports"
         self.wrapper_path = wrapper_path or os.environ.get(WRAPPER_ENV_VAR, DEFAULT_WRAPPER)
+        self.trend_wrapper_path = trend_wrapper_path or os.environ.get(
+            TREND_WRAPPER_ENV_VAR, DEFAULT_TREND_WRAPPER
+        )
         self._popen = popen
         self._queue = queue.Queue()
         self._lock = threading.RLock()
@@ -225,6 +240,53 @@ class RunManager:
                 "trigger": trigger,
                 "run_id": run_id,
                 "alias": alias,
+            }
+            self._queued_jobs.append(job)
+            self._queue.put(job)
+            return rec
+
+    def _has_pending_single_locked(self, alias, params):
+        jobs = list(self._queued_jobs)
+        if self._current_job:
+            jobs.append(self._current_job)
+        return any(
+            j["kind"] == records.KIND_SINGLE and j.get("alias") == alias and j.get("params") == params
+            for j in jobs
+        )
+
+    def enqueue_single(self, alias, params, trigger):
+        """Queue one run of run_awr_trend.sh for `alias`. `params` holds any
+        subset of config.SINGLE_DEFAULTS; the rest comes from [single].
+        Raises config.ParamError on a bad value, before anything is queued."""
+        try:
+            entries = fleetconf.parse_fleet_conf(self.config.fleet.conf_path)
+        except fleetconf.FleetConfError as exc:
+            raise NotFoundError("cannot read fleet.conf: %s" % exc)
+        if alias not in entries:
+            raise NotFoundError("unknown alias: %s" % alias)
+        params = config_mod.norm_single_params(params, defaults=self.config.single.params, root=self.cwd)
+
+        with self._lock:
+            pending = self._has_pending_single_locked(alias, params)
+            if pending and trigger == "manual":
+                raise ConflictError(
+                    "a run for '%s' with the same parameters is already queued or running" % alias
+                )
+            run_id = records.new_run_id()
+            rec = records.new_record(run_id, records.KIND_SINGLE, trigger, alias=alias, params=params)
+            if pending:
+                rec["state"] = records.STATE_SKIPPED
+                rec["error"] = "skipped: the same run for '%s' was already queued or running" % alias
+                rec["ended_at"] = rec["queued_at"]
+                records.save_record(self.data_dir, rec)
+                return rec
+            records.save_record(self.data_dir, rec)
+            job = {
+                "kind": records.KIND_SINGLE,
+                "trigger": trigger,
+                "run_id": run_id,
+                "alias": alias,
+                "params": params,
             }
             self._queued_jobs.append(job)
             self._queue.put(job)
@@ -445,7 +507,114 @@ class RunManager:
         if not ok:
             rec["error"] = _tail_error(exit_code, log_text)
 
+    def _single_argv(self, conn, params):
+        """run_awr_trend.sh's 12 positionals. debug is always Y: the progress
+        lines are what the live log shows."""
+        p = params
+        return [
+            "bash",
+            self.trend_wrapper_path,
+            conn,
+            p["target_end"],
+            p["win_hours"],
+            p["weeks_back"],
+            p["top_n"],
+            p["inst_num"],
+            p["step"],
+            p["step_unit"],
+            p["template"],
+            "Y",
+            p["marker_file"],
+            p["profile_days"],
+        ]
+
+    @staticmethod
+    def _single_env(params):
+        """Every env knob of the wrapper is set, empty ones too, so nothing
+        leaks in from the server's own environment. [env] is not applied: it
+        belongs to run_awr_fleet.sh. ARCHIVE stays off: the server tracks and
+        prunes the report, not an archive next to it."""
+        env = dict(os.environ)
+        env.update(
+            {
+                "MARKERS": params["markers"],
+                "ECHARTS": params["echarts"],
+                "SQLMON": params["sqlmon"],
+                "DESIGN": params["design"],
+                "DBIDS": params["dbids"],
+                "ARCHIVE": "",
+            }
+        )
+        return env
+
+    def _finalize_single(self, rec, exit_code, timed_out, log_text):
+        rec["exit_code"] = exit_code
+        if timed_out:
+            rec["warnings"].append(
+                "run exceeded max_run_minutes=%d and was terminated" % self.config.single.max_run_minutes
+            )
+        path = records.parse_trend_report_path(log_text)
+        full = None
+        if path:
+            full = paths.safe_report_path(path[len("reports/") :], reports_dir=self.reports_dir)
+        if full is not None and full.is_file():
+            rec["report_path"] = path
+        if exit_code == 0 and rec["report_path"]:
+            rec["state"] = records.STATE_SUCCESS
+            rec["findings"] = records.read_findings(full)
+        else:
+            rec["state"] = records.STATE_FAILED
+            rec["error"] = _tail_error(exit_code, log_text, what="Report written to:")
+
+    def _run_single(self, job):
+        run_id, alias = job["run_id"], job["alias"]
+        rec = records.load_record(self.data_dir, run_id)
+        if rec is None:
+            rec = records.new_record(
+                run_id, records.KIND_SINGLE, job["trigger"], alias=alias, params=job["params"]
+            )
+        rec["state"] = records.STATE_RUNNING
+        rec["started_at"] = time.time()
+        records.save_record(self.data_dir, rec)
+        try:
+            # Both again at run time: fleet.conf and the marker file may have
+            # changed while the job was queued.
+            entries = fleetconf.parse_fleet_conf(self.config.fleet.conf_path)
+            if alias not in entries:
+                raise NotFoundError("alias '%s' is no longer in fleet.conf" % alias)
+            params = config_mod.norm_single_params(job["params"], root=self.cwd)
+
+            log_path_ = records.log_path(self.data_dir, run_id)
+            exit_code, timed_out = self._run_subprocess(
+                self._single_argv(entries[alias].conn, params),
+                self._single_env(params),
+                str(log_path_),
+                self.config.single.max_run_minutes,
+            )
+            if self._stop.is_set():
+                rec["warnings"].append("run terminated: the server was shutting down")
+            try:
+                log_text = log_path_.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                log_text = ""
+            self._finalize_single(rec, exit_code, timed_out, log_text)
+        except (fleetconf.FleetConfError, NotFoundError, config_mod.ParamError) as exc:
+            rec["state"] = records.STATE_FAILED
+            rec["error"] = "not started: %s" % exc
+        except Exception as exc:
+            # The type only: an exception text could quote the argv, which
+            # holds the connect string.
+            rec["state"] = records.STATE_FAILED
+            rec["error"] = "internal server error running job: %s" % type(exc).__name__
+        finally:
+            rec["ended_at"] = time.time()
+            rec["duration_s"] = rec["ended_at"] - rec["started_at"]
+            records.save_record(self.data_dir, rec)
+
     def _run_job(self, job):
+        if job["kind"] == records.KIND_SINGLE:
+            self._run_single(job)
+            return
         run_id = job["run_id"]
         kind = job["kind"]
         alias = job.get("alias")

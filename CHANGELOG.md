@@ -10,6 +10,14 @@ entry here. Dates are release dates.
 Changes on `main` since 1.6.1 (the footer still says v1.6.1 until the next
 release bumps `awr_version`).
 
+- **Server: single-database reports on demand.** `server/` can now run
+  `run_awr_trend.sh` for one `fleet.conf` alias: "Run report" on the home
+  page, "Run again" with every parameter on the run page, or
+  `POST /api/single/run`. Every value is checked before anything starts, the
+  same request twice at once is refused (409), and the run record keeps the
+  report's findings (database, DBID, window end, counts, each card's label,
+  severity and impact). Defaults live in the new `[single]` section of
+  `server.conf`. The report itself is unchanged.
 - **A shorter report.** Removed: Instance map, Blocking, Volume vs unit cost,
   Plan shape, Database time (the full-span chart),
   Utilization, the "Reading the charts" guide, and section 09's visible part

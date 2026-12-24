@@ -761,10 +761,11 @@ command on the row.
 ## AWR Fleet Server (hosted scheduler + web UI)
 
 `server/` is an optional, separate add-on: a small pure-stdlib Python web
-app that runs `run_awr_fleet.sh` on a schedule and on demand, serves the
-generated reports, and keeps a run history with live log tails. It is
-**orchestration only** — it shells out to the exact same wrapper described
-above and never reimplements or edits any generator file.
+app that runs `run_awr_fleet.sh` on a schedule and on demand, runs a
+single-database report (`run_awr_trend.sh`, any parameter) from a browser or
+`curl`, serves the generated reports, and keeps a run history with live log
+tails. It is **orchestration only** — it shells out to the exact same wrappers
+described above and never reimplements or edits any generator file.
 
 ```bash
 cp server/server.conf.example server/server.conf   # edit conf_path + window params

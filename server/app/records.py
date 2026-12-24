@@ -1,5 +1,6 @@
-"""Run records: JSON-on-disk state for every fleet/detail job, plus the
-tolerant parser for run_awr_fleet.sh's stdout summary.
+"""Run records: JSON-on-disk state for every fleet/detail/single job, plus the
+tolerant parsers for run_awr_fleet.sh's stdout summary and for what a
+single-DB run leaves behind (report line, findings block).
 
 Every record transition is a full-file atomic write (tempfile + os.replace)
 so a crash mid-write can never leave a half-written / corrupt record --
@@ -28,6 +29,7 @@ TERMINAL_STATES = frozenset([STATE_SUCCESS, STATE_PARTIAL, STATE_FAILED, STATE_S
 
 KIND_FLEET = "fleet"
 KIND_DETAIL = "detail"
+KIND_SINGLE = "single"
 
 _counter = 0
 
@@ -53,9 +55,9 @@ def new_record(run_id, kind, trigger, alias=None, params=None):
     now = time.time()
     return {
         "run_id": run_id,
-        "kind": kind,  # 'fleet' | 'detail'
+        "kind": kind,  # 'fleet' | 'detail' | 'single'
         "trigger": trigger,  # 'schedule' | 'manual'
-        "alias": alias,  # only for kind='detail'
+        "alias": alias,  # only for kind='detail' / 'single'
         "state": STATE_QUEUED,
         "queued_at": now,
         "started_at": None,
@@ -67,6 +69,7 @@ def new_record(run_id, kind, trigger, alias=None, params=None):
         "wrapper_run_id": None,
         "workdir": None,
         "databases": [],
+        "findings": None,  # only for kind='single', see read_findings()
         "error": None,
         "warnings": [],
     }
@@ -259,3 +262,80 @@ def detail_report_filename(alias, wrapper_run_id, report_path=None):
 def fleet_workdir_name(wrapper_run_id):
     """reports/fleet_work_<wrapper_run_id>/ -- port of run_awr_fleet.sh:1131."""
     return "fleet_work_%s" % (wrapper_run_id,)
+
+
+# ---------------------------------------------------------------------------
+# Single-DB runs (run_awr_trend.sh)
+# ---------------------------------------------------------------------------
+
+# awr_trend.sql, after SPOOL OFF: "PROMPT  Report written to: ~report_path".
+_TREND_REPORT_RE = re.compile(r"\s*Report written to:\s+(reports/awr_trend_[A-Za-z0-9._-]+\.html)\s*")
+
+# sql/07_summary.sql prints the block at the start of a line.
+_FINDINGS_RE = re.compile(
+    r'^<script type="application/json" id="awr-findings">(.*?)</script>', re.DOTALL | re.MULTILINE
+)
+
+
+def parse_trend_report_path(text):
+    """The report path run_awr_trend.sh announced, or None."""
+    path = None
+    for line in text.splitlines():
+        m = _TREND_REPORT_RE.fullmatch(line)
+        if m:
+            path = m.group(1)
+    return path
+
+
+def _reject_constant(name):
+    raise ValueError("%s is not valid JSON" % name)
+
+
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def parse_findings(html_text):
+    """What the run record keeps of a report's awr-findings block (schema 1).
+
+    Returns None unless there is exactly one block, it is schema 1 and every
+    field used here has the documented type: a half-read block is not shown.
+    """
+    blocks = _FINDINGS_RE.findall(html_text)
+    if len(blocks) != 1:
+        return None
+    try:
+        data = json.loads(blocks[0], parse_constant=_reject_constant)
+        if not _is_int(data["schema"]) or data["schema"] != 1:
+            return None
+        report, counts = data["report"], data["counts"]
+        out = {
+            "db_name": report["db_name"],
+            "dbid": report["dbid"],
+            "target_end": report["target_end"],
+            "counts": {k: counts[k] for k in ("cards", "large", "moderate")},
+            "cards": [
+                {"label": c["label"], "severity": c["severity"], "impact_aas": c["impact_aas"]}
+                for c in data["cards"]
+            ],
+        }
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return None
+    strings = [out["db_name"], out["target_end"]]
+    ints = [out["dbid"]] + list(out["counts"].values())
+    for c in out["cards"]:
+        strings += [c["label"], c["severity"]]
+        impact = c["impact_aas"]
+        if impact is not None and not _is_int(impact) and not isinstance(impact, float):
+            return None
+    if not all(isinstance(s, str) for s in strings) or not all(_is_int(i) for i in ints):
+        return None
+    return out
+
+
+def read_findings(report_file):
+    try:
+        text = Path(report_file).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return parse_findings(text)

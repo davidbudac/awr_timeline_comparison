@@ -1,8 +1,9 @@
 # AWR Fleet Server
 
-A small hosted wrapper around `run_awr_fleet.sh`: it runs the fleet report
-on a schedule and on demand, serves the generated HTML, and keeps a run
-history with live log tails. Pure Python 3.9+ stdlib -- nothing to `pip
+A small hosted wrapper around `run_awr_fleet.sh` and `run_awr_trend.sh`: it
+runs the fleet report on a schedule and on demand, runs single-database
+reports on demand, serves the generated HTML, and keeps a run history with
+live log tails. Pure Python 3.9+ stdlib -- nothing to `pip
 install`, no build step. It is **orchestration only**: it never edits or
 reimplements any of the SQL/bash generator code at the repo root (see
 CONTRIBUTING.md, "Ground rules").
@@ -23,9 +24,11 @@ Then open `http://127.0.0.1:8765/` (or whatever `[server] port` you set).
 - **On demand**: the "Run fleet now" button (or `POST /api/fleet/run`)
   enqueues a fleet run; a "Regenerate detail" button per database enqueues
   a single-DB detailed report for that alias.
+- **One database, on demand**: "Run report" (or `POST /api/single/run`)
+  runs `run_awr_trend.sh` for one alias; see "Single-database runs" below.
 - **On a schedule**: `[schedule]` in `server.conf` can fire a fleet run
   daily at fixed times, or every N hours.
-- **History**: every run (fleet or per-DB detail) gets a record with
+- **History**: every run (fleet, per-DB detail or single) gets a record with
   state, timing, per-database rows parsed from the wrapper's own summary
   output, and a captured log. `/runs` lists them; `/runs/<id>` shows one,
   with a live tail while it's running.
@@ -38,6 +41,56 @@ Then open `http://127.0.0.1:8765/` (or whatever `[server] port` you set).
   ahead of it -- e.g. `/reports/awr_fleet_202607231200_run123/index.html`.
   An older flat report file directly under `reports/` still serves exactly
   as before.
+
+## Single-database runs
+
+"Run report" next to a database on the home page starts a report with the
+`[single]` defaults of `server.conf`. The run page then shows the live log,
+the link to the report, its findings and a form with every parameter, filled
+with the values of that run: change one and press "Run again".
+
+The same from a script; leave out what should take the default:
+
+```bash
+curl -s -H 'Content-Type: application/json' \
+  -d '{"alias":"prod1","target_end":"2026-04-15 09:00","step":1,"step_unit":"h","sqlmon":"N"}' \
+  http://127.0.0.1:8765/api/single/run
+# {"run_id": "1766600000000-0a1b2c3d", "state": "queued"}
+curl -s http://127.0.0.1:8765/api/runs/1766600000000-0a1b2c3d
+```
+
+| Parameter | Value |
+|---|---|
+| `alias` | required; an alias of `fleet.conf` |
+| `target_end` | `AUTO` or `YYYY-MM-DD HH:MM` |
+| `win_hours`, `step` | positive number |
+| `weeks_back`, `top_n` | positive whole number |
+| `step_unit` | `h`, `d`, `w` |
+| `inst_num`, `profile_days` | 0 or a positive whole number |
+| `template` | a directory under `sql/lib/templates/`, except `fleet` |
+| `dbids` | empty, or a comma list of DBIDs |
+| `sqlmon` | `Y` / `N` |
+| `design` | `classic`, `quiet`, `dashboard` |
+| `markers` | `YYYY-MM-DD HH:MM\|label;;...`; no `< > & " ' ~ \` in a label |
+| `marker_file` | a file inside the project directory with only comments and `@@sql/lib/marker` lines |
+| `echarts` | a `.js` file inside the project directory, an http(s) URL, or empty (CDN) |
+
+- Answers: 202 with the run id; 400 for a bad or unknown parameter (the
+  message names it); 404 for an unknown alias; 409 when the same alias with
+  the same parameters is already queued or running. A form post gets a
+  redirect instead.
+- SQL*Plus takes at most 240 bytes per value and silently uses the default
+  for a longer one, so the server refuses it. Put many markers in a
+  `marker_file`.
+- `debug` is always `Y`: its progress lines are the live log. `ARCHIVE` is
+  always off. `[env]` applies to `run_awr_fleet.sh` only.
+- After a successful run the record (`/api/runs/<id>`) holds `findings`, read
+  from the report's `awr-findings` block (schema 1): database name, DBID,
+  resolved `target_end`, card counts, and each card's label, severity and
+  impact. It is `null` when the block is missing or not schema 1.
+- The wrapper passes the connect string to `sqlplus` as an argument, so a
+  password is visible in `ps` on the server's host while a run is active, as
+  it is for a run from the shell. A wallet alias (`/@svc`) avoids that.
 
 ## How it runs the wrapper
 
@@ -73,8 +126,8 @@ only the canonical `detail_<alias>.html`, alongside it in the same
   access, put a reverse proxy with auth (or an SSH tunnel) in front --
   do not bind a non-loopback address without one. See the warning at the
   top of `server.conf.example`.
-- **Cross-site requests are refused.** The two state-changing routes
-  (`POST /api/fleet/run`, `POST /api/detail/run`) reject a request whose
+- **Cross-site requests are refused.** The state-changing routes
+  (`POST /api/fleet/run`, `/api/detail/run`, `/api/single/run`) reject a request whose
   `Origin` / `Referer` names a different host than the one it was sent to
   (HTTP 403), so a web page open in your browser cannot start runs. This is
   not authentication: scripts that send neither header are accepted, and
@@ -92,7 +145,8 @@ only the canonical `detail_<alias>.html`, alongside it in the same
 generated and recorded -- it never glob-deletes `reports/awr_*`, so ad-hoc
 CLI-run reports are untouched. Retention runs at startup and after each
 run; the newest fleet run and each database's newest successful detail
-report are always kept. See the comments in `server.conf.example` for the
+report are always kept. A single-database report is kept until its run record
+falls out of `keep_run_records`. See the comments in `server.conf.example` for the
 three knobs.
 
 ## Docker (easiest)
@@ -145,5 +199,6 @@ python3 -m unittest discover server/tests
 ```
 
 Stdlib `unittest` only, no network required -- `tests/fake_bin/run_awr_fleet.sh`
-stands in for the real wrapper so the run lifecycle, summary parsing, and
+and `run_awr_trend.sh` stand in for the real wrappers (`AWRSERVE_WRAPPER` and
+`AWRSERVE_TREND_WRAPPER` point a real server at another script), so the run lifecycle, summary parsing, and
 route matrix are all exercised without touching a database.
