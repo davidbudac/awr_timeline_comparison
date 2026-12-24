@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reference: AWR Timeline Comparison</title>
+<meta name="description" content="Options, templates, scoring, fleet console and example reports of the AWR Timeline Comparison toolkit.">
+<meta property="og:title" content="Reference: AWR Timeline Comparison">
+<meta property="og:description" content="Options, templates, scoring, fleet console and example reports of the AWR Timeline Comparison toolkit.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://davidbudac.github.io/awr_timeline_comparison/assets/shot_page.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0E1621" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&amp;display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<script>try{var t=localStorage.getItem('awr-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="index.html" aria-label="AWR Timeline Comparison, home">
+      <svg width="26" height="20" viewBox="0 0 26 20" aria-hidden="true">
+        <rect x="0" y="10" width="3.5" height="10" rx="1" fill="currentColor" opacity=".55"/>
+        <rect x="5.5" y="7" width="3.5" height="13" rx="1" fill="currentColor" opacity=".55"/>
+        <rect x="11" y="11" width="3.5" height="9" rx="1" fill="currentColor" opacity=".55"/>
+        <rect x="16.5" y="8" width="3.5" height="12" rx="1" fill="currentColor" opacity=".55"/>
+        <rect x="22" y="0" width="4" height="20" rx="1" fill="var(--accent)"/>
+      </svg>
+      <span>AWR Timeline Comparison</span><span class="rev">v1.6.1</span>
+    </a>
+    <nav class="nav" aria-label="Site">
+      <a href="start.html">First report</a>
+      <a href="examples/demo_busy_db_explorer.html">Demo</a>
+      <a href="reference.html" aria-current="page">Reference</a>
+      <a href="cheatsheet.html">Cheat sheet</a>
+      <a href="configurator.html">Configurator</a>
+      <a href="https://github.com/davidbudac/awr_timeline_comparison">GitHub</a>
+    </nav>
+    <details class="menu">
+      <summary class="iconbtn" aria-label="Menu"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14"/></svg></summary>
+      <div class="sheet">
+        <a href="start.html">First report</a>
+        <a href="examples/demo_busy_db_explorer.html">Demo</a>
+        <a href="reference.html" aria-current="page">Reference</a>
+        <a href="cheatsheet.html">Cheat sheet</a>
+        <a href="configurator.html">Configurator</a>
+        <a href="https://github.com/davidbudac/awr_timeline_comparison">GitHub</a>
+      </div>
+    </details>
+    <button class="iconbtn" type="button" data-theme-toggle aria-label="Switch light or dark theme">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 3a7 7 0 0 0 0 14z" fill="currentColor"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="main">
+<section class="page-head">
+  <div class="wrap">
+    <h1>Reference</h1>
+    <p class="lede">Facts, options and rules on one page. New here? Start with <a href="start.html">your first report</a>. Grants, every view and the file layout are in the <a href="https://github.com/davidbudac/awr_timeline_comparison/blob/main/REFERENCE.md">full reference</a> on GitHub.</p>
+  </div>
+</section>
+<section class="page-body" id="docs">
+  <div class="wrap">
+    <div class="ref">
+      <nav class="toc" aria-label="Documentation contents">
+        <ol>
+                    <li><a href="#s-spec">At a glance</a></li>
+          <li><a href="#s-method">How it works</a></li>
+          <li><a href="#s-fleet">Fleet console</a></li>
+          <li><a href="#s-single">Single database</a></li>
+          <li><a href="#s-templates">Templates</a></li>
+          <li><a href="#s-examples">Example reports</a></li>
+          <li><a href="#s-refs">Links</a></li>
+        </ol>
+      </nav>
+
+      <div class="refs">
+        <section class="doc" id="s-spec" aria-labelledby="h-spec">
+          <span id="s-overview"></span>
+          <div class="doc-head"><h2 id="h-spec">At a glance</h2></div>
+          <div class="doc-body">
+            <div class="tw"><table class="dt stack spec">
+              <thead><tr><th>Item</th><th>Value</th><th>Notes</th></tr></thead>
+              <tbody>
+                <tr><td class="k" data-l="Item">Database writes</td><td class="m" data-l="Value">0</td><td class="n" data-l="Notes">SELECT only. No DDL, DML or scratch schema. Runs on a physical standby.</td></tr>
+                <tr><td class="k" data-l="Item">Platform</td><td class="m" data-l="Value">Oracle 19c</td><td class="n" data-l="Notes">Diagnostic + Tuning Pack licence required.</td></tr>
+                <tr><td class="k" data-l="Item">Runtime</td><td class="m" data-l="Value">SQL*Plus</td><td class="n" data-l="Notes">Optional bash wrapper; plain SQL*Plus works too (Windows). No Python, no agent.</td></tr>
+                <tr><td class="k" data-l="Item">Grants</td><td class="m" data-l="Value">18 views</td><td class="n" data-l="Notes">Any DBA account, or a dedicated user. 9 more are optional. <code>--check</code> prints what is missing; <a href="https://github.com/davidbudac/awr_timeline_comparison/blob/main/REFERENCE.md#grants">full list</a>.</td></tr>
+                <tr><td class="k" data-l="Item">Output</td><td class="m" data-l="Value">1 HTML file</td><td class="n" data-l="Notes">Self-contained. Charts from a CDN, a mirror, or inlined from <code>vendor/</code> for offline use. Tables never need the charts.</td></tr>
+                <tr><td class="k" data-l="Item">Cadence</td><td class="m" data-l="Value">h, d, w &times; step</td><td class="n" data-l="Notes">Weekly by default; daily, hourly or any multiple.</td></tr>
+                <tr><td class="k" data-l="Item">Window</td><td class="m" data-l="Value">0.25 h to 24 h+</td><td class="n" data-l="Notes">A window more than 15 min off the snapshot grid is skipped, not guessed.</td></tr>
+                <tr><td class="k" data-l="Item">Prior windows</td><td class="m" data-l="Value">1 or more</td><td class="n" data-l="Notes">Scores need at least 3 valid ones.</td></tr>
+                <tr><td class="k" data-l="Item">Report sections</td><td class="m" data-l="Value">about 25</td><td class="n" data-l="Notes">Verdict, finding cards, Timeline, activity, load, time model, metrics, waits, Top SQL, SQL Monitor, I/O, host and memory, parameters and more.</td></tr>
+                <tr><td class="k" data-l="Item">In the browser</td><td class="m" data-l="Value">Summary, Timeline, All</td><td class="n" data-l="Notes">Three views, links from every finding to its evidence, dark mode, row filter, sortable columns, CSV/Markdown export.</td></tr>
+                <tr><td class="k" data-l="Item">RAC, multitenant</td><td class="m" data-l="Value">supported</td><td class="n" data-l="Notes">Per-instance window checks; PDB and migrated-PDB handling.</td></tr>
+                <tr><td class="k" data-l="Item">Markers</td><td class="m" data-l="Value">inline or file</td><td class="n" data-l="Notes">Releases, patches and incidents drawn on the timeline, the window bars and every dated chart.</td></tr>
+                <tr><td class="k" data-l="Item">Licence</td><td class="m" data-l="Value">MIT</td><td class="n" data-l="Notes">Bundled ECharts is Apache-2.0, the Geist fonts SIL OFL 1.1.</td></tr>
+              </tbody>
+            </table></div>
+          </div>
+        </section>
+
+        <section class="doc" id="s-method" aria-labelledby="h-me">
+          <div class="doc-head"><h2 id="h-me">How it works</h2></div>
+          <div class="doc-body">
+            <div class="two">
+              <div class="stackp">
+                <h3>Windows</h3>
+                <p>From the end time and cadence the tool builds <code>weeks_back + 1</code> windows, each <code>win_hours</code> wide. A window is skipped if its snapshots are missing, cross a restart or DBID change, or sit more than 15 minutes off.</p>
+                <h3>Scoring</h3>
+                <p>Counters are differenced per window and divided by its length. The current value is compared with the mean and standard deviation of the valid prior windows: z = (current &minus; mean) &divide; sd.</p>
+                <h3>Views</h3>
+                <p><b>Summary</b> answers first: verdict and likely source, finding cards, what changed around it, and every other section as a one-line evidence library. <b>Timeline</b> lines up every window side by side. <b>All sections</b> shows every table and chart in full. Every named segment, event, SQL or parameter links to its row.</p>
+                <h3>Charts</h3>
+                <p>Each chart is drawn from the same query as its table, so the plotted numbers are the printed numbers. Every scored row shows its normal range (mean &plusmn; 2&sigma;), a dot on a &sigma; axis, z and the change vs the mean. The method notes close the report.</p>
+              </div>
+              <div style="display:grid;gap:12px;align-content:start;margin-top:6px">
+                <div class="tw"><table class="dt">
+                  <thead><tr><th>Condition</th><th>Grade</th></tr></thead>
+                  <tbody>
+                    <tr class="crit"><td class="m">|z| &gt; 3</td><td><span class="badge b-crit">large</span></td></tr>
+                    <tr class="warn"><td class="m">2 &lt; |z| &le; 3</td><td><span class="badge b-warn">moderate</span></td></tr>
+                    <tr><td class="m">|z| &le; 2</td><td><span class="badge b-ok">typical</span></td></tr>
+                    <tr><td class="m">n &lt; 3</td><td><span class="badge b-skip">insufficient history</span></td></tr>
+                    <tr><td class="m">sd = 0</td><td><span class="badge b-skip">flat baseline</span></td></tr>
+                  </tbody>
+                </table></div>
+                <p class="note">A move must also be big enough to matter, and a move in the good direction is graded <span class="badge b-imp">improved</span>. Rules per metric: <a href="metric_policy.html">scoring policy</a>.</p>
+              </div>
+            </div>
+            <figure>
+              <a class="screen" href="examples/demo_busy_db.html#f-dbtime"><img class="on-light" src="assets/shot_dbtime.jpg" width="1590" height="1001" alt="The DB time finding card: 20.35 average active sessions against a normal 8.378 to 14.27, one stacked bar per week, and evidence rows for CPU, wait ratio, response time, the module behind the load, the busiest minute and CPU capacity." loading="lazy"><img class="on-dark" src="assets/shot_dbtime_dark.jpg" width="1590" height="1001" alt="The DB time finding card: 20.35 average active sessions against a normal 8.378 to 14.27, one stacked bar per week, and evidence rows for CPU, wait ratio, response time, the module behind the load, the busiest minute and CPU capacity." loading="lazy"></a>
+              <figcaption>A finding card: the value and its normal range, one bar per window, and the evidence.</figcaption>
+            </figure>
+            <figure>
+              <a class="screen" href="examples/demo_busy_db.html#activity"><img class="on-light" src="assets/shot_activity.jpg" width="1590" height="567" alt="Activity chart: hourly active sessions over twelve weeks stacked by wait class, release flags on top, the compared windows striped, a dashed line at cpu_count 16." loading="lazy"><img class="on-dark" src="assets/shot_activity_dark.jpg" width="1590" height="567" alt="Activity chart: hourly active sessions over twelve weeks stacked by wait class, release flags on top, the compared windows striped, a dashed line at cpu_count 16." loading="lazy"></a>
+              <figcaption>Activity across the whole span. Drag to zoom; at 6 hours or less the compared windows show minute by minute.</figcaption>
+            </figure>
+          </div>
+        </section>
+
+        <section class="doc" id="s-fleet" aria-labelledby="h-fl">
+          <span id="fleet"></span>
+          <div class="doc-head"><h2 id="h-fl">Fleet console</h2><span class="sub">run_awr_fleet.sh, v0.7.0</span></div>
+          <div class="doc-body">
+            <p>Runs the same comparison on many databases in parallel and builds one page, worst first. Each row expands into a detail panel.</p>
+            <ol class="ol">
+              <li><p>List your databases in <code>fleet.conf</code>, one <code>alias | connect</code> per line. Passwords are masked everywhere.</p>
+                <div class="lcode"><pre id="f1"><span class="c"># alias | connect</span>
+prod-emea | /@PRODEMEA
+prod-amer | /@PRODAMER
+reporting | reporting_ro/@RPT</pre><button class="copy" type="button" data-copy="f1"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div></li>
+              <li><p>Run it. <code>MARKERS</code> adds an event line to every chart.</p>
+                <div class="lcode"><pre id="f2"><span class="p">$ </span>./run_awr_fleet.sh fleet.conf
+<span class="p">$ </span>MARKERS='2026-04-20 14:00|Applied patch 19.22' ./run_awr_fleet.sh fleet.conf</pre><button class="copy" type="button" data-copy="f2"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div></li>
+              <li><p>Open <code>reports/awr_fleet_&lt;ts&gt;_run&lt;id&gt;/index.html</code>.</p></li>
+            </ol>
+            <div class="tw"><table class="dt stack">
+              <thead><tr><th>Case</th><th>What happens</th></tr></thead>
+              <tbody>
+                <tr class="crit"><td class="k" data-l="Case">Database unreachable, timed out or cut short</td><td class="n" data-l="What">Red error row at the top with the log tail. Silence is never shown as healthy.</td></tr>
+                <tr><td class="k" data-l="Case">Drill-down</td><td class="n" data-l="What">Each row prints its single-database command. <code>FLEET_DETAIL=all</code> builds the full reports in the same run.</td></tr>
+                <tr><td class="k" data-l="Case">Markers</td><td class="n" data-l="What"><code>MARKERS</code> or <code>MARKER_FILE</code>, drawn on every database's timeline.</td></tr>
+                <tr><td class="k" data-l="Case">Day profile</td><td class="n" data-l="What"><code>FLEET_PROFILE_DAYS=7</code> adds an hour-of-day heatmap per database.</td></tr>
+                <tr><td class="k" data-l="Case">Output</td><td class="n" data-l="What">One movable folder per run, no CDN. Optional zip/tar.</td></tr>
+                <tr><td class="k" data-l="Case">Exit code</td><td class="n" data-l="What"><code>0</code> at least one OK, <code>3</code> all failed, <code>2</code> bad config, <code>4</code> archive failed.</td></tr>
+              </tbody>
+            </table></div>
+          </div>
+        </section>
+
+        <section class="doc" id="s-single" aria-labelledby="h-si">
+          <span id="single"></span>
+          <div class="doc-head"><h2 id="h-si">Single database</h2><span class="sub">run_awr_trend.sh, awr_trend.sql</span></div>
+          <div class="doc-body">
+            <h3>Ways to start</h3>
+            <div class="tw"><table class="dt stack">
+              <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+              <tbody>
+                <tr><td class="m" data-l="Command">./run_awr_trend.sh</td><td class="n" data-l="Does">Guided start: pick a question, get the command.</td></tr>
+                <tr><td class="m" data-l="Command">--check connect [target_end]</td><td class="n" data-l="Does">Tests connection, grants and AWR history, and names the comparison to start with. Exit code 0 when ready, 1 when something needs fixing.</td></tr>
+                <tr><td class="m" data-l="Command">--configure</td><td class="n" data-l="Does">Asks for every option and prints the wrapper and SQL*Plus commands.</td></tr>
+              </tbody>
+            </table></div>
+            <h3>Arguments, in order</h3>
+            <div class="tw"><table class="dt stack args">
+              <thead><tr><th>#</th><th>Name</th><th>Default</th><th>Meaning</th></tr></thead>
+              <tbody>
+                <tr><td class="m idx" data-l="#">1</td><td class="m" data-l="Name">connect</td><td class="m" data-l="Default">&mdash;</td><td class="n" data-l="Meaning"><code>user/pw@svc</code>, <code>/</code>, or any SQL*Plus connect string</td></tr>
+                <tr><td class="m idx" data-l="#">2</td><td class="m" data-l="Name">target_end</td><td class="m" data-l="Default">AUTO</td><td class="n" data-l="Meaning">Last full hour, or <code>'YYYY-MM-DD HH24:MI'</code></td></tr>
+                <tr><td class="m idx" data-l="#">3</td><td class="m" data-l="Name">win_hours</td><td class="m" data-l="Default">1</td><td class="n" data-l="Meaning">Width of each window</td></tr>
+                <tr><td class="m idx" data-l="#">4</td><td class="m" data-l="Name">weeks_back</td><td class="m" data-l="Default">4</td><td class="n" data-l="Meaning">How many prior windows</td></tr>
+                <tr><td class="m idx" data-l="#">5</td><td class="m" data-l="Name">top_n</td><td class="m" data-l="Default">10</td><td class="n" data-l="Meaning">Rows per ranking (SQL, waits, segments, files)</td></tr>
+                <tr><td class="m idx" data-l="#">6</td><td class="m" data-l="Name">inst_num</td><td class="m" data-l="Default">0</td><td class="n" data-l="Meaning">RAC: 0 = all instances, &gt;0 = one</td></tr>
+                <tr><td class="m idx" data-l="#">7&ndash;8</td><td class="m" data-l="Name">step step_unit</td><td class="m" data-l="Default">1 w</td><td class="n" data-l="Meaning">Gap between windows: h, d or w &times; step</td></tr>
+                <tr><td class="m idx" data-l="#">9</td><td class="m" data-l="Name">template</td><td class="m" data-l="Default">comprehensive</td><td class="n" data-l="Meaning">See <a href="#s-templates">Templates</a></td></tr>
+                <tr><td class="m idx" data-l="#">10</td><td class="m" data-l="Name">debug</td><td class="m" data-l="Default">Y</td><td class="n" data-l="Meaning">Progress lines on stdout; report unchanged</td></tr>
+                <tr><td class="m idx" data-l="#">11</td><td class="m" data-l="Name">marker_file</td><td class="m" data-l="Default">''</td><td class="n" data-l="Meaning">Marker file (or the <code>MARKERS</code> variable)</td></tr>
+                <tr><td class="m idx" data-l="#">12</td><td class="m" data-l="Name">profile_days</td><td class="m" data-l="Default">0</td><td class="n" data-l="Meaning">Day profile: each hour of the last 24 h vs N prior days</td></tr>
+              </tbody>
+            </table></div>
+            <p class="note">Environment variables: <code>MARKERS</code> (inline events), <code>ECHARTS</code> (CDN, mirror or local file), <code>ARCHIVE</code> (zip, tgz, tar), <code>SQLMON</code> (<code>N</code> skips SQL Monitor), <code>DESIGN</code> (classic, quiet, dashboard), <code>DBIDS</code> (which AWR history), <code>REPORT</code> (<code>explorer</code>, the default, compares in the page; <code>classic</code> writes one fixed comparison), <code>HISTORY_DAYS</code> (days of AWR the default loads, 58). More in the <a href="cheatsheet.html">cheat sheet</a>.</p>
+
+            <h3>Common runs</h3>
+            <div class="recipes">
+              <div class="recipe"><p>A specific Monday 09:00 against the four prior Mondays.</p>
+                <div class="lcode"><pre id="r1"><span class="p">$ </span>./run_awr_trend.sh user/pw@svc '2026-04-13 09:00'</pre><button class="copy" type="button" data-copy="r1"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div></div>
+              <div class="recipe"><p>Hour by hour for the last four hours; then a short triage report.</p>
+                <div class="lcode"><pre id="r2"><span class="p">$ </span>./run_awr_trend.sh user/pw@svc AUTO 1 4 10 0 1 h
+<span class="p">$ </span>./run_awr_trend.sh user/pw@svc AUTO 1 4 10 0 1 w simple</pre><button class="copy" type="button" data-copy="r2"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div></div>
+              <div class="recipe"><p>Event markers on every chart; a day profile against the seven prior days.</p>
+                <div class="lcode"><pre id="r3"><span class="p">$ </span>MARKERS='2026-04-20 14:00|Applied patch 19.22' ./run_awr_trend.sh user/pw@svc
+<span class="p">$ </span>./run_awr_trend.sh user/pw@svc AUTO 1 4 10 0 1 w comprehensive Y '' 7</pre><button class="copy" type="button" data-copy="r3"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div></div>
+              <div class="recipe"><p>Fully offline file, charts included.</p>
+                <div class="lcode"><pre id="r4"><span class="p">$ </span>ECHARTS=vendor/echarts.min.js ./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="r4"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div></div>
+              <div class="recipe"><p>Plain SQL*Plus, no shell. Load the defaults and the driver as two separate commands.</p>
+                <div class="lcode"><pre id="r5"><span class="p">SQL&gt; </span>@sql/defaults.sql
+<span class="p">SQL&gt; </span>DEFINE target_end = '2026-04-15 09:00'
+<span class="p">SQL&gt; </span>DEFINE weeks_back = 6
+<span class="p">SQL&gt; </span>@awr_trend.sql</pre><button class="copy" type="button" data-copy="r5"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div></div>
+            </div>
+
+            <h3>Report sections</h3>
+            <div class="tw"><table class="dt stack">
+              <thead><tr><th>Group</th><th>Sections</th><th>Source views</th></tr></thead>
+              <tbody>
+                <tr><td class="k" data-l="Group">Summary, Timeline</td><td class="n" data-l="Sections">Verdict, DB time per window, finding cards, plan and parameter changes, window grid, Activity charts (ASH by wait class and event), compared windows</td><td class="m vw" data-l="Views">SYS_TIME_MODEL, SYSSTAT, ACTIVE_SESS_HISTORY, SNAPSHOT</td></tr>
+                <tr><td class="k" data-l="Group">Workload</td><td class="n" data-l="Sections">Day profile, load profile, time model, system metrics, waits and their latency, host and memory</td><td class="m vw" data-l="Views">SYSSTAT, SYS_TIME_MODEL, SYSMETRIC_SUMMARY, SYSTEM_EVENT, BG_EVENT_SUMMARY, EVENT_HISTOGRAM, OSSTAT, PGASTAT</td></tr>
+                <tr><td class="k" data-l="Group">SQL</td><td class="n" data-l="Sections">Top SQL by biggest change and six other rankings, per-SQL ASH, SQL Monitor</td><td class="m vw" data-l="Views">SQLSTAT, SQLTEXT, ACTIVE_SESS_HISTORY, REPORTS</td></tr>
+                <tr><td class="k" data-l="Group">Storage, config</td><td class="n" data-l="Sections">Top segments and files by I/O, I/O by file type, changed parameters</td><td class="m vw" data-l="Views">SEG_STAT, FILESTATXS, IOSTAT_FILETYPE, PARAMETER</td></tr>
+              </tbody>
+            </table></div>
+          </div>
+        </section>
+
+        <section class="doc" id="s-templates" aria-labelledby="h-tp">
+          <div class="doc-head"><h2 id="h-tp">Templates</h2><span class="sub">argument 9</span></div>
+          <div class="doc-body">
+            <p>A template picks which metrics and waits the report shows. The scoring is the same.</p>
+            <div class="tw"><table class="dt stack">
+              <thead><tr><th>Template</th><th>For</th><th>Shows</th></tr></thead>
+              <tbody>
+                <tr><td class="m" data-l="Template">comprehensive</td><td data-l="For">DBAs <span class="badge b-imp">default</span></td><td class="n" data-l="Shows">Everything; every wait event ranked by time.</td></tr>
+                <tr><td class="m" data-l="Template">simple</td><td data-l="For">Triage</td><td class="n" data-l="Shows">A short subset for a thirty-second skim.</td></tr>
+                <tr><td class="m" data-l="Template">dev</td><td data-l="For">App teams</td><td class="n" data-l="Shows">Throughput, query work, parsing, network chattiness, app contention. No OS or storage internals.</td></tr>
+              </tbody>
+            </table></div>
+            <p class="note">Your own template: a folder <code>sql/lib/templates/&lt;name&gt;/</code> with three list files, plus one line in the driver's whitelist.</p>
+          </div>
+        </section>
+
+        <section class="doc" id="s-examples" aria-labelledby="h-ex">
+          <span id="examples"></span>
+          <div class="doc-head"><h2 id="h-ex">Example reports</h2></div>
+          <div class="doc-body">
+            <p>Real output files. The first uses generated data so every section has something to show; the others are runs on a small, mostly idle lab database made before the report was last shortened (four prior hours, hourly cadence).</p>
+            <div class="exgrid">
+              <a class="ex feat" href="examples/demo_busy_db.html">
+                <b>Demo: busy database, twelve weeks, four releases</b>
+                <span>The latest release changed an execution plan: physical reads &times;5, User I/O &times;4, graded large.</span>
+                <em>demo_busy_db.html</em>
+              </a>
+              <a class="ex" href="examples/demo_busy_db_quiet.html"><b>Demo, quiet design</b><span>Same layout, neutral skin: <code>DESIGN=quiet</code></span><em>demo_busy_db_quiet.html</em></a>
+              <a class="ex" href="examples/demo_busy_db_dashboard.html"><b>Demo, dashboard design</b><span>KPI cards, findings table, Ctrl+K: <code>DESIGN=dashboard</code></span><em>demo_busy_db_dashboard.html</em></a>
+              <a class="ex" href="examples/demo_busy_db_explorer.html"><b>Demo, default run</b><span>Eight weeks in one file, pick the comparison in the page</span><em>demo_busy_db_explorer.html</em></a>
+              <a class="ex" href="examples/hourly_comprehensive.html"><b>Lab database</b><span>Default template, hourly cadence.</span><em>hourly_comprehensive.html</em></a>
+              <a class="ex" href="examples/hourly_simple_template.html"><b>Short template</b><span><code>template=simple</code></span><em>hourly_simple_template.html</em></a>
+              <a class="ex" href="examples/hourly_with_markers.html"><b>With markers</b><span>Events drawn on every chart.</span><em>hourly_with_markers.html</em></a>
+            </div>
+          </div>
+        </section>
+
+        <section class="doc" id="s-refs" aria-labelledby="h-rf">
+          <div class="doc-head"><h2 id="h-rf">Links</h2></div>
+          <div class="doc-body">
+            <dl class="kv">
+              <dt>Source</dt><dd><a href="https://github.com/davidbudac/awr_timeline_comparison">github.com/davidbudac/awr_timeline_comparison</a>: <a href="https://github.com/davidbudac/awr_timeline_comparison/blob/main/REFERENCE.md">full reference</a>, <a href="https://github.com/davidbudac/awr_timeline_comparison/blob/main/CHANGELOG.md">changelog</a>.</dd>
+              <dt>Cheat sheet</dt><dd><a href="cheatsheet.html">Ready-to-paste recipes</a> for cadences, RAC, templates, markers, offline, fleet.</dd>
+              <dt>Configurator</dt><dd><a href="configurator.html">Builds the command in your browser</a>. Nothing leaves the page.</dd>
+              <dt>Scoring policy</dt><dd><a href="metric_policy.html">Each metric's direction and thresholds</a>.</dd>
+              <dt>Version</dt><dd><code>awr_trend.sql</code> v1.6.1, fleet 0.7.0.</dd>
+            </dl>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <span>AWR Timeline Comparison v1.6.1, fleet 0.7.0. MIT licence.</span>
+    <nav aria-label="Footer">
+      <a href="start.html">First report</a>
+      <a href="examples/demo_busy_db_explorer.html">Demo report</a>
+      <a href="reference.html">Reference</a>
+      <a href="cheatsheet.html">Cheat sheet</a>
+      <a href="configurator.html">Configurator</a>
+      <a href="metric_policy.html">Scoring policy</a>
+      <a href="https://github.com/davidbudac/awr_timeline_comparison">GitHub</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

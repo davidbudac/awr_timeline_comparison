@@ -37,9 +37,9 @@
       <span>AWR Timeline Comparison</span><span class="rev">v1.6.1</span>
     </a>
     <nav class="nav" aria-label="Site">
-      <a href="index.html#s-install">Quick start</a>
-      <a href="examples/demo_busy_db.html">Demo</a>
-      <a href="index.html#docs">Docs</a>
+      <a href="start.html">First report</a>
+      <a href="examples/demo_busy_db_explorer.html">Demo</a>
+      <a href="reference.html">Reference</a>
       <a href="cheatsheet.html" aria-current="page">Cheat sheet</a>
       <a href="configurator.html">Configurator</a>
       <a href="https://github.com/davidbudac/awr_timeline_comparison">GitHub</a>
@@ -47,9 +47,9 @@
     <details class="menu">
       <summary class="iconbtn" aria-label="Menu"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14"/></svg></summary>
       <div class="sheet">
-        <a href="index.html#s-install">Quick start</a>
-        <a href="examples/demo_busy_db.html">Demo report</a>
-        <a href="index.html#docs">Docs</a>
+        <a href="start.html">First report</a>
+        <a href="examples/demo_busy_db_explorer.html">Demo</a>
+        <a href="reference.html">Reference</a>
         <a href="cheatsheet.html" aria-current="page">Cheat sheet</a>
         <a href="configurator.html">Configurator</a>
         <a href="https://github.com/davidbudac/awr_timeline_comparison">GitHub</a>
@@ -133,9 +133,13 @@
     <code>weeks_back × step + win_hours</code> of <code>step_unit</code>.
   </p>
 
+  <h3 id="check">First time on this database? Check it</h3>
+<div class="lcode"><pre id="cs-check">./run_awr_trend.sh --check user/pw@svc                      <span class="c"># last full hour</span>
+./run_awr_trend.sh --check user/pw@svc '2026-04-15 06:00'   <span class="c"># a specific window end</span></pre></div>
+  <p>It tests the connection, the grants and the AWR history, then prints the command whose windows this database can fill. Read-only, a few seconds. <a href="start.html">First report</a> shows its output. With no arguments at a terminal, <code>./run_awr_trend.sh</code> opens a short menu of questions and builds the command from your answers.</p>
   <h3 id="configurator">Don't want to deal with the positional order? Use the configurator</h3>
 <div class="lcode"><pre id="cs-args-2">./run_awr_trend.sh --configure      <span class="c"># or -c / -i / --interactive</span>
-./run_awr_trend.sh                  <span class="c"># no args at a terminal → offers it too</span></pre><button class="copy" type="button" data-copy="cs-args-2"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+./run_awr_trend.sh                  <span class="c"># no args at a terminal → a short menu; choice 6 opens this</span></pre><button class="copy" type="button" data-copy="cs-args-2"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
   <p>
     The configurator is an interactive question-and-answer mode. It asks for
     each option in turn — connection, window end/width, a friendly cadence
@@ -597,7 +601,7 @@ DEFINE echarts = <span class="s">''</span></pre><button class="copy" type="butto
     into a single worst-first ops-console page. No <code>inst_num</code> argument — a fleet pass is
     always <code>inst_num=0</code>. <code>FLEET_PROFILE_DAYS=N</code> adds the Day-profile heatmap band
     to every database's detail panel (and <code>profile_days=N</code> to its detailed report). See the
-    <a href="https://github.com/davidbudac/awr_timeline_comparison#fleet-report-many-databases">README fleet section</a> for the full reference.
+    <a href="https://github.com/davidbudac/awr_timeline_comparison/blob/main/REFERENCE.md#fleet-report-many-databases">fleet reference</a> for the full reference.
   </p>
 
   <h3>Default sweep — every DB, prior full hour vs 4 back</h3>
@@ -620,10 +624,11 @@ DEFINE echarts = <span class="s">''</span></pre><button class="copy" type="butto
 
 <footer class="site">
   <div class="wrap">
-    <span>AWR Timeline Comparison v1.6.1, fleet 0.7.0</span>
+    <span>AWR Timeline Comparison v1.6.1, fleet 0.7.0. MIT licence.</span>
     <nav aria-label="Footer">
-      <a href="index.html#s-install">Quick start</a>
-      <a href="examples/demo_busy_db.html">Demo report</a>
+      <a href="start.html">First report</a>
+      <a href="examples/demo_busy_db_explorer.html">Demo report</a>
+      <a href="reference.html">Reference</a>
       <a href="cheatsheet.html">Cheat sheet</a>
       <a href="configurator.html">Configurator</a>
       <a href="metric_policy.html">Scoring policy</a>

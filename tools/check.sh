@@ -4,9 +4,10 @@
 #   2. bash -n                        syntax of every tracked *.sh
 #   3. strict Python parse            any SyntaxWarning in a tracked *.py is an error
 #   4. server unit tests              python3 -m unittest (stdlib only)
-#   5. generated docs                 demo pages + policy page match their generators;
-#                                     baseline_conf.plsql matches the t distribution (plan 039);
-#                                     sql/explorer/app.plsql matches its sources
+#   5. generated docs                 demo pages, policy page + home page data match their
+#                                     generators; baseline_conf.plsql matches the t
+#                                     distribution (plan 039); sql/explorer/app.plsql matches
+#                                     its sources
 #   6. client JS unit tests           tools/js_unit_tests.js, tools/js_explorer_tests.js
 #                                     (the explorer's sections against their Python twins,
 #                                     about 30 s); skipped without node
@@ -56,11 +57,12 @@ else
     echo "node not found: skipped"
 fi
 
-step "generated files are fresh (demo pages, policy page, explorer script)"
+step "generated files are fresh (demo pages, policy page, home page data, explorer script)"
 python3 tools/explorer_build.py --check || fail=1
 python3 demo/gen_demo_report.py --check || fail=1
 python3 demo/gen_demo_explorer.py --check || fail=1
 python3 docs/gen_policy_doc.py --check || fail=1
+python3 docs/gen_site_data.py --check || fail=1
 python3 tools/gen_baseline_conf.py --check || fail=1
 
 echo

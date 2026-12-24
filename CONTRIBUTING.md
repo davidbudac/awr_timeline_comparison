@@ -18,7 +18,13 @@ synthetic demo and commit it with the change (CI fails on a stale page):
 python3 demo/gen_demo_report.py           # writes docs/examples/demo_busy_db*.html
 python3 demo/gen_demo_explorer.py         # writes docs/examples/demo_busy_db_explorer.html
 python3 docs/gen_policy_doc.py            # only when sql/lib/metric_policy.plsql changed
+python3 docs/gen_site_data.py             # home page data, from the demo
+NODE_PATH=<node_modules with playwright> node docs/gen_shots.js [name ...]
+                                          # README and site screenshots, from the demo
 ```
+
+CI checks the first three. Screenshots are not checked: retake them when the
+Summary or the Timeline looks different.
 
 Every SQL change should also be run against a real Oracle 19c database
 (Diagnostic + Tuning Pack). `demo/verify_report.js` is a headless browser
@@ -31,7 +37,10 @@ any explorer page (see `demo/README.md`).
   no DDL, DML, `COMMIT` or scratch schema. Shared SQL lives in `@@`-included
   files under `sql/lib/`, or in a `BULK COLLECT`-ed collection inside one
   section.
-- **No new required grants.** A view not in the README's grant list
+- **The preflight check knows the grants.** `sql/check/main.sql` tests the
+  views that REFERENCE.md lists under "Grants"; change both together (lint
+  check 36).
+- **No new required grants.** A view not in the grant list of REFERENCE.md
   (`DBA_HIST_EVENT_HISTOGRAM`, `DBA_HIST_SQL_PLAN`, ...) is read only
   through dynamic SQL inside a handler for ORA-00942 / ORA-01031 that shows a
   "needs SELECT on" note (lint check 35).

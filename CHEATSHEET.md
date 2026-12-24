@@ -34,11 +34,30 @@ The total compared span is `weeks_back × step + win_hours` of `step_unit`.
 
 ---
 
+## First time on this database? Check it
+
+```bash
+./run_awr_trend.sh --check user/pw@svc                      # last full hour
+./run_awr_trend.sh --check user/pw@svc '2026-04-15 06:00'   # a specific window end
+```
+
+It tests the connection, the grants and the AWR history, then prints the
+command whose windows this database can fill. Read-only, a few seconds.
+
+## Not sure which comparison you need? Start with no arguments
+
+```bash
+./run_awr_trend.sh
+```
+
+At a terminal this opens a short menu ("Is the last hour normal?", "What did
+the release change?", ...) and builds the command from your answers.
+
 ## Don't want to memorize the positional order? Use the configurator
 
 ```bash
 ./run_awr_trend.sh --configure      # or -c / -i / --interactive
-./run_awr_trend.sh                  # no args at a terminal → offers it too
+./run_awr_trend.sh                  # no args at a terminal → a short menu; choice 6 opens this
 ```
 
 The configurator is an interactive question-and-answer mode. It asks for
