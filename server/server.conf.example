@@ -101,6 +101,15 @@ echarts = vendor/echarts.min.js
 # Wall-clock ceiling per run, in minutes.
 max_run_minutes = 60
 
+[calendar]
+# The snapshot calendar on the page of a database: which hours have AWR
+# snapshots. It is read only when you press "Read calendar" or "Refresh".
+# How many days back to look (1-3999). Lower it when the read takes too long on
+# a database with a long AWR history.
+days = 400
+# Wall-clock ceiling per read, in minutes.
+max_run_minutes = 5
+
 [schedule]
 # enabled=false ships the server as on-demand-only; flip to true and pick a
 # mode to also run automatically.

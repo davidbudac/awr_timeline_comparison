@@ -4,9 +4,9 @@ A small hosted wrapper around `run_awr_fleet.sh` and `run_awr_trend.sh`: it
 runs the fleet report on a schedule and on demand, runs single-database
 reports on demand, serves the generated HTML, and keeps a run history with
 live log tails. Pure Python 3.9+ stdlib -- nothing to `pip
-install`, no build step. It is **orchestration only**: it never edits or
-reimplements any of the SQL/bash generator code at the repo root (see
-CONTRIBUTING.md, "Ground rules").
+install`, no build step. It **edits no generator file**: reports come only
+from the wrappers at the repo root. It owns one SQL file, `sql/probe.sql`, a
+read-only query for the snapshot calendar (see CONTRIBUTING.md, "Ground rules").
 
 ## Quick start
 
@@ -26,6 +26,8 @@ Then open `http://127.0.0.1:8765/` (or whatever `[server] port` you set).
   a single-DB detailed report for that alias.
 - **One database, on demand**: the page of a database (`/db/<alias>`) or
   `POST /api/single/run` runs `run_awr_trend.sh` for one alias; see "Single-database runs" below.
+- **Snapshot calendar**: the page of a database shows which hours have AWR
+  snapshots; see "Snapshot calendar" below.
 - **On a schedule**: `[schedule]` in `server.conf` can fire a fleet run
   daily at fixed times, or every N hours.
 - **History**: every run (fleet, per-DB detail or single) gets a record with
@@ -106,6 +108,40 @@ curl -s http://127.0.0.1:8765/api/runs/1766600000000-0a1b2c3d
   password is visible in `ps` on the server's host while a run is active, as
   it is for a run from the shell. A wallet alias (`/@svc`) avoids that.
 
+## Snapshot calendar
+
+The form of `/db/<alias>` starts with a grid, one row per day and one cell per
+hour, newest day first. Click a cell and `target_end` becomes the end of that
+hour.
+
+- **Blank**: no snapshot, cannot be picked. A snapshot counts for the hour it
+  closes: the one taken at 10:00:18 belongs to 09:00 to 10:00.
+- **Shade**: number of ASH samples. **Red bar**: the first snapshot after a
+  restart; a window over it is skipped. **Dashed**: no snapshot at the start or
+  the end of the hour, so a 1-hour window may be skipped. Hover a cell for the
+  numbers.
+- Press "Read calendar" / "Refresh" to read it; nothing reads it by itself. The
+  page always says how old it is, and warns after a day. Without a calendar, or
+  with an old one, type the time as before.
+- The line below the grid names the AWR DBID it shows. It is chosen by
+  `sql/lib/dbid_resolve.sql`, the file the report uses, with the `[single]`
+  defaults. A run with another `dbids`, `inst_num`, cadence or a much older
+  `target_end` can read another history when a PDB sees two.
+- Times are database time.
+
+`server/sql/probe.sql` is the only SQL the server owns. It only selects, from
+`DBA_HIST_SNAPSHOT` and `DBA_HIST_ACTIVE_SESS_HISTORY` (and `V$DATABASE`), so it
+needs no grant the report does not need. The server runs it with `sqlplus`
+from its `PATH` and hands over the connect string on standard input, so it does
+not show in `ps`. The result is cached in `server/data/calendar/<alias>.json`.
+
+A read is a job of kind `probe` in the same queue (`POST /api/probe/run` with
+`alias`; 202, 404 or 409), limited by `[calendar] max_run_minutes`. A report
+never waits for it: waiting reports go first, and one that arrives during a
+read stops the read, which starts again afterwards. Of the finished reads only
+the newest record per database is kept; they do not count towards
+`keep_run_records`.
+
 ## How it runs the wrapper
 
 Exactly one job runs at a time (a single worker thread pulling off a
@@ -135,13 +171,14 @@ only the canonical `detail_<alias>.html`, alongside it in the same
   `server.lock` single-instance guard, and scheduler state. Nothing here is
   a database credential -- connect strings are never stored, logged, or
   displayed by the server itself (only aliases; the wrapper's own
-  `mask_conn` masking is defense-in-depth on top of that).
+  `mask_conn` masking is defense-in-depth on top of that). `calendar/` holds the
+  snapshot calendars.
 - **No authentication.** Default bind is `127.0.0.1`. If you need remote
   access, put a reverse proxy with auth (or an SSH tunnel) in front --
   do not bind a non-loopback address without one. See the warning at the
   top of `server.conf.example`.
 - **Cross-site requests are refused.** The state-changing routes
-  (`POST /api/fleet/run`, `/api/detail/run`, `/api/single/run`, `/db/<alias>`) reject a request whose
+  (`POST /api/fleet/run`, `/api/detail/run`, `/api/single/run`, `/api/probe/run`, `/db/<alias>`) reject a request whose
   `Origin` / `Referer` names a different host than the one it was sent to
   (HTTP 403), so a web page open in your browser cannot start runs. This is
   not authentication: scripts that send neither header are accepted, and
@@ -213,6 +250,7 @@ python3 -m unittest discover server/tests
 ```
 
 Stdlib `unittest` only, no network required -- `tests/fake_bin/run_awr_fleet.sh`
-and `run_awr_trend.sh` stand in for the real wrappers (`AWRSERVE_WRAPPER` and
-`AWRSERVE_TREND_WRAPPER` point a real server at another script), so the run lifecycle, summary parsing, and
+and `run_awr_trend.sh` stand in for the real wrappers and `tests/fake_bin/sqlplus`
+for the calendar's `sqlplus` (`AWRSERVE_WRAPPER`, `AWRSERVE_TREND_WRAPPER` and
+`AWRSERVE_SQLPLUS` point a real server at another program), so the run lifecycle, summary parsing, and
 route matrix are all exercised without touching a database.

@@ -12,12 +12,13 @@ byte-for-byte copy.
 import datetime
 import html
 import json
+import math
 import time
 import urllib.parse
 from string import Template
 
 from . import config as config_mod
-from . import fleetconf, paths, records
+from . import fleetconf, paths, records, snapcal
 
 _STYLE = r"""
 :root {
@@ -164,6 +165,26 @@ td.act { text-align:right; white-space:nowrap; }
 .pagehead { font-size:20px; font-weight:650; margin:0 0 14px; }
 button.link { background:none; color:var(--accent); padding:0; }
 button.link:hover { text-decoration:underline; filter:none; }
+/* snapshot calendar: one row per day, one cell per hour */
+#calendar { border-bottom:1px solid var(--line-soft); margin-bottom:14px; padding-bottom:12px; }
+.cal-head { display:flex; align-items:baseline; gap:12px; margin-bottom:8px; font-size:13px; }
+.cal-head form { margin-left:auto; }
+.cal-old { color:var(--warn); }
+.cal { max-height:330px; overflow-y:auto; font-size:11px; font-variant-numeric:tabular-nums; }
+.cal .d { display:grid; grid-template-columns:104px repeat(24,1fr); gap:2px; margin-bottom:2px; align-items:center; }
+.cal .h { position:sticky; top:0; z-index:1; background:var(--panel); color:var(--muted); text-align:center; padding-bottom:2px; }
+.cal .c, .cal-key i { display:block; height:18px; padding:0; border-radius:3px; border:1px solid transparent; }
+.cal button.c, .cal-key i { border-color:var(--rule); background:color-mix(in srgb, var(--accent) var(--s,0%), var(--panel)); }
+.cal .l1, .cal-key .l1 { --s:14%; } .cal .l2, .cal-key .l2 { --s:30%; } .cal .l3, .cal-key .l3 { --s:48%; }
+.cal .l4, .cal-key .l4 { --s:68%; } .cal .l5, .cal-key .l5 { --s:90%; }
+.cal button.g, .cal-key .g { border-style:dashed; border-color:var(--muted); }
+.cal .r, .cal-key .r { box-shadow:inset 0 -5px 0 var(--crit); }
+.cal button.c:hover { filter:none; border:1px solid var(--ink); }
+.cal .c[aria-pressed=true] { outline:2px solid var(--ink); outline-offset:0; }
+.cal-key { display:flex; flex-wrap:wrap; align-items:center; gap:4px 16px; margin-top:8px; font-size:12px; color:var(--muted); }
+.cal-key span { display:flex; align-items:center; gap:4px; }
+.cal-key i { width:18px; height:14px; }
+.cal-key i.none { border-color:transparent; background:none; }
 """
 
 _PAGE = Template(
@@ -648,6 +669,171 @@ def _presets_table(alias, active):
     return "\n".join(out)
 
 
+def _cal_level(ash, top):
+    """0-5. Square root, so one very busy hour does not blank the others."""
+    if not ash or not top:
+        return 0
+    return max(1, min(5, math.ceil(5 * math.sqrt(ash / top))))
+
+
+def _plural(n, what):
+    return "{:,} {}{}".format(n, what, "" if n == 1 else "s")
+
+
+def _cal_grid(hours):
+    """Newest day first. Only an hour with a snapshot is a button."""
+    by_hour = {h[0]: h for h in hours}
+    top = max(h[4] for h in hours)
+    one = datetime.timedelta(hours=1)
+    first, last = (datetime.datetime.strptime(hours[i][0][:10], "%Y-%m-%d") for i in (0, -1))
+    out = ['<div class="cal"><div class="d h"><span></span>%s</div>' % "".join("<span>%02d</span>" % h for h in range(24))]
+    day = last
+    while day >= first:
+        out.append('<div class="d"><span>%s</span>' % day.strftime("%a %Y-%m-%d"))
+        for n in range(24):
+            start = day + n * one
+            end = start + one
+            when = "%s %s to %s" % (day.strftime("%a %Y-%m-%d"), start.strftime("%H:%M"), end.strftime("%H:%M"))
+            key = start.strftime("%Y-%m-%d %H")
+            _h, snaps, restart, closed, ash = by_hour.get(key, (key, 0, 0, 0, 0))
+            if not snaps:
+                out.append('<span class="c" title="%s: no snapshot"></span>' % when)
+                continue
+            notes = [_plural(snaps, "snapshot"), _plural(ash, "ASH sample")]
+            cls = "c l%d" % _cal_level(ash, top)
+            if restart:
+                cls += " r"
+                notes.append("restart: a window over it is skipped")
+            before = by_hour.get((start - one).strftime("%Y-%m-%d %H"))
+            missing = [w for w, ok in (("start", before and before[3]), ("end", closed)) if not ok]
+            if missing:
+                cls += " g"
+                notes.append("no snapshot at its %s: a 1-hour window may be skipped" % " and ".join(missing))
+            # Not a tab stop: typing the time is the keyboard way.
+            out.append(
+                '<button type="button" tabindex="-1" class="%s" data-end="%s" title="%s: %s"></button>'
+                % (cls, end.strftime("%Y-%m-%d %H:%M"), when, ", ".join(notes))
+            )
+        out.append("</div>")
+        day -= datetime.timedelta(days=1)
+    out.append("</div>")
+    return "".join(out)
+
+
+_CAL_KEY = (
+    '<div class="cal-key"><span><i class="l1"></i><i class="l3"></i><i class="l5"></i> more ASH samples</span>'
+    '<span><i class="r"></i> restart, a window over it is skipped</span>'
+    '<span><i class="g"></i> no snapshot at its start or end</span>'
+    '<span><i class="none"></i> blank: no snapshot, cannot be picked</span></div>'
+)
+
+
+def render_calendar(ctx, alias, recs=None):
+    """The inside of #calendar. Everything it needs is in the cache: no
+    calendar, or an old one, never keeps the form from working."""
+    cal = snapcal.load(ctx.data_dir, alias)
+    pending = ctx.run_manager.probe_pending(alias)
+    if recs is None:
+        recs = records.list_records(ctx.data_dir)
+    probe = next(
+        (
+            r
+            for r in recs
+            if r.get("kind") == records.KIND_PROBE
+            and r.get("alias") == alias
+            and r.get("state") in records.TERMINAL_STATES
+        ),
+        None,
+    )
+
+    out = ['<div class="cal-head"%s>' % (" data-pending" if pending else "")]
+    if cal is None:
+        out.append("<span>No snapshot calendar yet. Type the window end below, or read the calendar.</span>")
+    else:
+        old = ""
+        if snapcal.is_stale(cal):
+            old = "Newer hours are missing until you refresh it; you can still type a time."
+        if cal["params"] != snapcal.resolver_params(ctx.config.single.params):
+            old = "The [single] defaults have changed since; refresh it."
+        out.append(
+            '<span>Hours with AWR snapshots, <span title="database time %s">read %s</span>. Click one to end the window there.%s</span>'
+            % (
+                html.escape(cal["db_now"], quote=True),
+                _fmt_age(cal["taken_at"]),
+                ' <span class="cal-old">%s</span>' % old if old else "",
+            )
+        )
+    if pending:
+        out.append('<span class="muted" role="status">Reading the calendar&hellip;</span>')
+    out.append(
+        '<form method="post" action="/api/probe/run"><input type="hidden" name="alias" value="%s">'
+        '<button type="submit" class="secondary"%s>%s</button></form></div>'
+        % (
+            html.escape(alias, quote=True),
+            " disabled" if pending else "",
+            "Read calendar" if cal is None else "Refresh",
+        )
+    )
+    if probe and probe["state"] == records.STATE_FAILED and (probe.get("ended_at") or 0) > (cal or {}).get("taken_at", 0):
+        text = probe.get("error") or ""
+        line = next((l for l in text.splitlines() if l.startswith(("ORA-", "SP2-", "TNS-"))), text.split("\n")[0])
+        out.append(
+            '<p class="field-error">The last read failed: %s <a href="/runs/%s">Log</a></p>'
+            % (html.escape(line), html.escape(probe["run_id"], quote=True))
+        )
+    if cal is not None:
+        if any(h[1] for h in cal["hours"]):
+            out.append(_cal_grid(cal["hours"]))
+            out.append(_CAL_KEY)
+        else:
+            out.append('<p class="muted">The database has no AWR snapshot in this period.</p>')
+        skipped = "; not used: %s" % cal["dbid_skipped"].replace(",", ", ") if cal["dbid_skipped"] else ""
+        out.append(
+            '<p class="notes">AWR DBID %s%s. Database time. Chosen as for a report with the default parameters.</p>'
+            % (html.escape(cal["dbid_list"].replace(",", ", ")), html.escape(skipped))
+        )
+    return "".join(out)
+
+
+_CAL_JS = """
+<script>
+(function(){
+  var box = document.getElementById('calendar'), url = box.getAttribute('data-url');
+  var field = document.querySelector('#run input[name=target_end]');
+  function mark(){
+    [].forEach.call(box.querySelectorAll('[aria-pressed]'), function(c){ c.removeAttribute('aria-pressed'); });
+    var c = box.querySelector('[data-end="' + CSS.escape(field.value.trim()) + '"]');
+    if (c) c.setAttribute('aria-pressed', 'true');
+  }
+  function load(){
+    fetch(url).then(function(r){ if (!r.ok) throw 0; return r.text(); }).then(function(t){
+      var grid = box.querySelector('.cal'), top = grid ? grid.scrollTop : 0;
+      box.innerHTML = t;
+      grid = box.querySelector('.cal');
+      if (grid) grid.scrollTop = top;
+      mark();
+      poll();
+    }).catch(function(){ setTimeout(load, 3000); });
+  }
+  function poll(){ if (box.querySelector('[data-pending]')) setTimeout(load, 1500); }
+  box.addEventListener('click', function(ev){
+    var c = ev.target.closest('[data-end]');
+    if (c) { field.value = c.getAttribute('data-end'); mark(); }
+  });
+  /* a refresh in place keeps what is typed into the form */
+  box.addEventListener('submit', function(ev){
+    ev.preventDefault();
+    fetch('/api/probe/run', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({alias:ev.target.elements.alias.value})}).then(load, load);
+  });
+  field.addEventListener('input', mark);
+  mark();
+  poll();
+})();
+</script>
+"""
+
+
 def render_db(ctx, alias, params=None, errors=None, message=None, preset=None):
     """The page of one database. `params` fills the form (the [single]
     defaults when None), `errors` maps a parameter to its message."""
@@ -655,11 +841,8 @@ def render_db(ctx, alias, params=None, errors=None, message=None, preset=None):
     if preset:
         values.update(config_mod.SINGLE_PRESETS[preset][1])
     values.update({k: v for k, v in (params or {}).items() if k in values and v is not None})
-    recs = [
-        r
-        for r in records.list_records(ctx.data_dir)
-        if r.get("kind") == records.KIND_SINGLE and r.get("alias") == alias
-    ]
+    all_recs = records.list_records(ctx.data_dir)
+    recs = [r for r in all_recs if r.get("kind") == records.KIND_SINGLE and r.get("alias") == alias]
 
     parts = ['<h2 class="pagehead">%s</h2>' % html.escape(alias)]
     if message:
@@ -685,7 +868,15 @@ def render_db(ctx, alias, params=None, errors=None, message=None, preset=None):
         '<p class="notes">A preset sets only what its name says; the rest comes from [single] in server.conf.</p></div>'
         % _presets_table(alias, preset)
     )
-    parts.append('<div class="card" id="run"><h2>New report</h2>%s</div>' % _single_form(alias, values, "Run report", errors))
+    parts.append(
+        '<div class="card" id="run"><h2>New report</h2><div id="calendar" data-url="%s/calendar">%s</div>%s</div>%s'
+        % (
+            html.escape(db_url(alias), quote=True),
+            render_calendar(ctx, alias, all_recs),
+            _single_form(alias, values, "Run report", errors),
+            _CAL_JS,
+        )
+    )
 
     reports = single_reports(ctx, recs)
     parts.append('<div class="card" id="reports"><h2>Reports (%d)</h2>' % len(reports))
@@ -895,7 +1086,7 @@ def _alias_note(rec):
     if not alias:
         return ""
     text = html.escape(alias)
-    if rec.get("kind") == records.KIND_SINGLE:
+    if rec.get("kind") in (records.KIND_SINGLE, records.KIND_PROBE):
         text = '<a href="%s">%s</a>' % (html.escape(db_url(alias), quote=True), text)
     return " (alias %s)" % text
 
@@ -917,8 +1108,9 @@ def render_run_detail(ctx, rec):
     parts.append('<div class="k">Ended</div><div id="ended">%s</div>' % _fmt_ts(rec.get("ended_at")))
     parts.append('<div class="k">Duration</div><div id="duration">%s</div>' % _fmt_dur(rec.get("duration_s")))
     parts.append('<div class="k">Exit code</div><div class="tnum">%s</div>' % html.escape(str(rec.get("exit_code"))))
-    parts.append('<div class="k">Window</div><div class="tnum">%s</div>' % html.escape(_fmt_params(rec.get("params"))))
-    parts.append('<div class="k">Report</div><div id="report">%s</div>' % _report_link(rec.get("report_path")))
+    if rec.get("kind") != records.KIND_PROBE:
+        parts.append('<div class="k">Window</div><div class="tnum">%s</div>' % html.escape(_fmt_params(rec.get("params"))))
+        parts.append('<div class="k">Report</div><div id="report">%s</div>' % _report_link(rec.get("report_path")))
     if rec.get("workdir"):
         parts.append(
             '<div class="k">Workdir</div><div><code>%s</code> '
@@ -940,7 +1132,7 @@ def render_run_detail(ctx, rec):
             '<div class="card"><h2>Parameters</h2>%s</div>'
             % _single_form(rec.get("alias") or "", rec.get("params") or {}, "Run again")
         )
-    else:
+    elif rec.get("kind") != records.KIND_PROBE:
         parts.append(
             '<div class="card"><h2>Databases</h2><div id="databases">%s</div></div>'
             % _db_rows(rec.get("databases"))

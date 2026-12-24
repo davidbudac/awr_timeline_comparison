@@ -10,6 +10,13 @@ entry here. Dates are release dates.
 Changes on `main` since 1.6.1 (the footer still says v1.6.1 until the next
 release bumps `awr_version`).
 
+- **Server: snapshot calendar.** The form on `/db/<alias>` shows a day by hour
+  grid of the AWR history: hours without a snapshot cannot be picked, restarts
+  are marked, the shade follows the ASH samples, and a click sets the window
+  end. It is read on request ("Read calendar" / "Refresh"), cached with its age,
+  and never holds up a report. New: `server/sql/probe.sql`, the first SQL file
+  the server owns (SELECT only, same grants, same choice of AWR history as the
+  report), and the `[calendar]` section of `server.conf`.
 - **Server: a page per database.** `/db/<alias>` has a form with every
   parameter of `run_awr_trend.sh`, four presets (fill the form, or run at
   once) and the list of that database's reports with their findings, "open"

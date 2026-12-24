@@ -168,6 +168,17 @@ def h_db_run(ctx, m, query, content_type, body):
     return redirect("/runs/%s" % urllib.parse.quote(rec["run_id"]))
 
 
+def h_db_calendar(ctx, m, query, content_type, body):
+    """The calendar alone: the page fetches it again after a refresh, so the
+    values typed into the form stay."""
+    from . import views
+
+    alias, refused = _db_page_alias(ctx, m)
+    if refused:
+        return refused
+    return html_response(views.render_calendar(ctx, alias))
+
+
 def h_runs(ctx, m, query, content_type, body):
     from . import views
 
@@ -261,6 +272,31 @@ def h_api_single_run(ctx, m, query, content_type, body):
     return redirect("/runs/%s" % urllib.parse.quote(rec["run_id"]))
 
 
+def h_api_probe_run(ctx, m, query, content_type, body):
+    """Read the snapshot calendar of `alias` again."""
+    is_json = _content_type_base(content_type) == "application/json"
+    alias = str(_parse_body(content_type, body).get("alias") or "").strip()
+
+    def refuse(status, msg):
+        if is_json:
+            return json_response({"error": msg}, status=status)
+        return redirect("/?error=" + urllib.parse.quote(msg))
+
+    if not alias or not fleetconf.ALIAS_RE.match(alias):
+        return refuse(400, "missing or invalid 'alias'")
+    page = "/db/%s#calendar" % urllib.parse.quote(alias, safe="")
+    try:
+        rec = ctx.run_manager.enqueue_probe(alias, "manual")
+    except runner.NotFoundError as exc:
+        return refuse(404, str(exc))
+    except runner.ConflictError as exc:
+        # The page says that it is being read: nothing to explain there.
+        return json_response({"error": str(exc)}, status=409) if is_json else redirect(page)
+    if is_json:
+        return json_response({"run_id": rec["run_id"], "state": rec["state"]}, status=202)
+    return redirect(page)
+
+
 def h_api_status(ctx, m, query, content_type, body):
     st = ctx.run_manager.status()
     sched = ctx.scheduler.status() if ctx.scheduler else {"enabled": False}
@@ -312,6 +348,7 @@ ROUTES = [
     ("GET", re.compile(r"^/$"), h_home),
     ("GET", re.compile(r"^/db/(?P<alias>[^/]+)$"), h_db),
     ("POST", re.compile(r"^/db/(?P<alias>[^/]+)$"), h_db_run),
+    ("GET", re.compile(r"^/db/(?P<alias>[^/]+)/calendar$"), h_db_calendar),
     ("GET", re.compile(r"^/runs$"), h_runs),
     ("GET", re.compile(r"^/runs/(?P<run_id>[^/]+)$"), h_run_detail),
     # One optional run-folder segment ahead of the filename (the current
@@ -323,6 +360,7 @@ ROUTES = [
     ("POST", re.compile(r"^/api/fleet/run$"), h_api_fleet_run),
     ("POST", re.compile(r"^/api/detail/run$"), h_api_detail_run),
     ("POST", re.compile(r"^/api/single/run$"), h_api_single_run),
+    ("POST", re.compile(r"^/api/probe/run$"), h_api_probe_run),
     ("GET", re.compile(r"^/api/status$"), h_api_status),
     ("GET", re.compile(r"^/api/runs$"), h_api_runs),
     ("GET", re.compile(r"^/api/runs/(?P<run_id>[^/]+)/log$"), h_api_run_log),

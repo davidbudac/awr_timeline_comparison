@@ -30,6 +30,7 @@ TERMINAL_STATES = frozenset([STATE_SUCCESS, STATE_PARTIAL, STATE_FAILED, STATE_S
 KIND_FLEET = "fleet"
 KIND_DETAIL = "detail"
 KIND_SINGLE = "single"
+KIND_PROBE = "probe"  # snapshot calendar, see snapcal.py
 
 _counter = 0
 
@@ -55,9 +56,9 @@ def new_record(run_id, kind, trigger, alias=None, params=None):
     now = time.time()
     return {
         "run_id": run_id,
-        "kind": kind,  # 'fleet' | 'detail' | 'single'
+        "kind": kind,  # 'fleet' | 'detail' | 'single' | 'probe'
         "trigger": trigger,  # 'schedule' | 'manual'
-        "alias": alias,  # only for kind='detail' / 'single'
+        "alias": alias,  # every kind but 'fleet'
         "state": STATE_QUEUED,
         "queued_at": now,
         "started_at": None,

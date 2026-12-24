@@ -764,8 +764,10 @@ command on the row.
 app that runs `run_awr_fleet.sh` on a schedule and on demand, runs a
 single-database report (`run_awr_trend.sh`, any parameter) from a form per
 database (with presets and the list of earlier reports) or `curl`, serves the generated reports, and keeps a run history with live log
-tails. It is **orchestration only** — it shells out to the exact same wrappers
-described above and never reimplements or edits any generator file.
+tails. Reports come only from the exact same wrappers described above; the
+server edits no generator file. It owns one read-only SQL file,
+`server/sql/probe.sql`, for the calendar of hours with AWR snapshots that the
+form offers to pick a window end from.
 
 ```bash
 cp server/server.conf.example server/server.conf   # edit conf_path + window params

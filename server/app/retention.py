@@ -113,6 +113,24 @@ def _latest_detail_ids(all_records):
     return set(r["run_id"] for r in best.values())
 
 
+def _prune_probe_records(data_dir, all_records):
+    """Keep the newest finished probe record per alias (it explains the
+    calendar on the page of the database) and drop the older ones with their
+    logs. The calendar itself is a cache file, not an artifact of a run."""
+    seen = set()
+    probes = [
+        r
+        for r in all_records
+        if r.get("kind") == records.KIND_PROBE and r.get("state") in records.TERMINAL_STATES
+    ]
+    for r in sorted(probes, key=_record_sort_key, reverse=True):
+        if r.get("alias") not in seen:
+            seen.add(r.get("alias"))
+            continue
+        for p in (records.record_path(data_dir, r["run_id"]), records.log_path(data_dir, r["run_id"])):
+            _delete_path(p)
+
+
 def _prune_artifacts(data_dir, rec, reports_dir):
     """Delete rec's recorded artifacts and mark it. Returns how many paths
     were deleted (0 when already pruned)."""
@@ -144,6 +162,10 @@ def prune_runs(data_dir, reports_dir=None, keep_fleet_runs=14, keep_days=30, kee
          records and the newest successful detail per alias are never
          dropped.
 
+    Probe records are thinned on their own (newest per alias) and do not
+    count towards `keep_run_records`: a calendar refresh must never push out
+    a report.
+
     Returns a summary dict for tests/observability.
     """
     now = now if now is not None else time.time()
@@ -151,6 +173,8 @@ def prune_runs(data_dir, reports_dir=None, keep_fleet_runs=14, keep_days=30, kee
     data_dir = Path(data_dir)
 
     all_records = records.list_records(data_dir)  # newest first already
+    _prune_probe_records(data_dir, all_records)
+    all_records = [r for r in all_records if r.get("kind") != records.KIND_PROBE]
     cutoff = now - keep_days * 86400
     latest_detail = _latest_detail_ids(all_records)
 

@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List
 
-from . import paths
+from . import paths, snapcal
 
 # ---------------------------------------------------------------------------
 # Validators -- ports of run_awr_fleet.sh:209-225
@@ -409,6 +409,14 @@ class SingleConfig:
 
 
 @dataclass
+class CalendarConfig:
+    """[calendar]: the snapshot calendar of the /db/<alias> page."""
+
+    days: int = 400
+    max_run_minutes: int = 5
+
+
+@dataclass
 class ScheduleConfig:
     enabled: bool = False
     mode: str = "daily"  # 'daily' | 'every'
@@ -431,6 +439,7 @@ class Config:
     fleet: FleetParams = None
     env: Dict[str, str] = field(default_factory=dict)
     single: SingleConfig = field(default_factory=SingleConfig)
+    calendar: CalendarConfig = field(default_factory=CalendarConfig)
     schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
     retention: RetentionConfig = field(default_factory=RetentionConfig)
 
@@ -548,6 +557,16 @@ def load_config(path):
     if single.max_run_minutes <= 0:
         raise ConfigError("[single] max_run_minutes must be a positive integer")
     cfg.single = single
+
+    # [calendar]
+    cal = CalendarConfig()
+    cal.days = _getint(cp, "calendar", "days", cal.days)
+    if not 1 <= cal.days < snapcal.MAX_DAYS:
+        raise ConfigError("[calendar] days must be 1-%d, got %d" % (snapcal.MAX_DAYS - 1, cal.days))
+    cal.max_run_minutes = _getint(cp, "calendar", "max_run_minutes", cal.max_run_minutes)
+    if cal.max_run_minutes <= 0:
+        raise ConfigError("[calendar] max_run_minutes must be a positive integer")
+    cfg.calendar = cal
 
     # [schedule]
     sched = ScheduleConfig()

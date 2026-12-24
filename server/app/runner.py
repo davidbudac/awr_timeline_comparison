@@ -1,5 +1,6 @@
 """Job queue + worker thread: the one place that shells out to
-run_awr_fleet.sh (fleet and detail jobs) and run_awr_trend.sh (single jobs).
+run_awr_fleet.sh (fleet and detail jobs), run_awr_trend.sh (single jobs) and
+sqlplus with server/sql/probe.sql (probe jobs: the snapshot calendar).
 
 Serialization model: a single
 queue.Queue consumed by exactly one worker thread, so at most one wrapper
@@ -8,6 +9,10 @@ detail regen for an alias already queued/running, or a single run with the
 same alias and parameters) is refused with a Conflict; a *scheduled* duplicate is recorded as a visible 'skipped' run
 instead of raising, so schedule-triggered callers never need to handle an
 exception.
+
+A report never waits for a probe: every other job is taken before a queued
+probe, and one that arrives while a probe runs stops it. The stopped probe
+goes back to the queue.
 """
 
 import os
@@ -19,12 +24,14 @@ import time
 from pathlib import Path
 
 from . import config as config_mod
-from . import fleetconf, paths, records, retention
+from . import fleetconf, paths, records, retention, snapcal
 
 WRAPPER_ENV_VAR = "AWRSERVE_WRAPPER"
 DEFAULT_WRAPPER = "run_awr_fleet.sh"
 TREND_WRAPPER_ENV_VAR = "AWRSERVE_TREND_WRAPPER"
 DEFAULT_TREND_WRAPPER = "run_awr_trend.sh"
+SQLPLUS_ENV_VAR = "AWRSERVE_SQLPLUS"
+DEFAULT_SQLPLUS = "sqlplus"
 
 
 class ConflictError(Exception):
@@ -57,6 +64,7 @@ class RunManager:
         wrapper_path=None,
         popen=subprocess.Popen,
         trend_wrapper_path=None,
+        sqlplus_path=None,
     ):
         self.config = config
         self.data_dir = Path(data_dir) if data_dir else paths.DATA_DIR
@@ -66,6 +74,7 @@ class RunManager:
         self.trend_wrapper_path = trend_wrapper_path or os.environ.get(
             TREND_WRAPPER_ENV_VAR, DEFAULT_TREND_WRAPPER
         )
+        self.sqlplus_path = sqlplus_path or os.environ.get(SQLPLUS_ENV_VAR, DEFAULT_SQLPLUS)
         self._popen = popen
         self._queue = queue.Queue()
         self._lock = threading.RLock()
@@ -199,8 +208,7 @@ class RunManager:
             )
             records.save_record(self.data_dir, rec)
             job = {"kind": records.KIND_FLEET, "trigger": trigger, "run_id": run_id, "alias": None}
-            self._queued_jobs.append(job)
-            self._queue.put(job)
+            self._submit_locked(job)
             return rec
 
     def enqueue_detail(self, alias, trigger):
@@ -241,8 +249,7 @@ class RunManager:
                 "run_id": run_id,
                 "alias": alias,
             }
-            self._queued_jobs.append(job)
-            self._queue.put(job)
+            self._submit_locked(job)
             return rec
 
     def _has_pending_single_locked(self, alias, params):
@@ -288,9 +295,59 @@ class RunManager:
                 "alias": alias,
                 "params": params,
             }
-            self._queued_jobs.append(job)
-            self._queue.put(job)
+            self._submit_locked(job)
             return rec
+
+    def _has_pending_probe_locked(self, alias):
+        jobs = list(self._queued_jobs)
+        if self._current_job:
+            jobs.append(self._current_job)
+        return any(j["kind"] == records.KIND_PROBE and j.get("alias") == alias for j in jobs)
+
+    def probe_pending(self, alias):
+        """A probe of `alias` is queued or running in this process."""
+        with self._lock:
+            return self._has_pending_probe_locked(alias)
+
+    def enqueue_probe(self, alias, trigger):
+        """Queue one read of the snapshot calendar of `alias`. It uses the
+        [single] defaults, so it picks the AWR history a default run picks."""
+        try:
+            entries = fleetconf.parse_fleet_conf(self.config.fleet.conf_path)
+        except fleetconf.FleetConfError as exc:
+            raise NotFoundError("cannot read fleet.conf: %s" % exc)
+        if alias not in entries:
+            raise NotFoundError("unknown alias: %s" % alias)
+        params = snapcal.resolver_params(self.config.single.params)
+
+        with self._lock:
+            if self._has_pending_probe_locked(alias):
+                raise ConflictError("the calendar of '%s' is already being read" % alias)
+            run_id = records.new_run_id()
+            rec = records.new_record(run_id, records.KIND_PROBE, trigger, alias=alias, params=params)
+            records.save_record(self.data_dir, rec)
+            self._submit_locked(
+                {
+                    "kind": records.KIND_PROBE,
+                    "trigger": trigger,
+                    "run_id": run_id,
+                    "alias": alias,
+                    "params": params,
+                }
+            )
+            return rec
+
+    def _submit_locked(self, job):
+        self._queued_jobs.append(job)
+        self._queue.put(job)
+        current = self._current_job
+        if job["kind"] != records.KIND_PROBE and current and current["kind"] == records.KIND_PROBE:
+            # Flag first, then the process: _run_subprocess does it the other
+            # way round, so one of the two always sees the other.
+            current["yield"] = True
+            proc = self._current_proc
+            if proc is not None and proc.poll() is None:
+                self._killpg(proc.pid, "SIGTERM")
 
     # ------------------------------------------------------------------
     # status
@@ -364,7 +421,12 @@ class RunManager:
                 self._queue.task_done()
                 continue
             with self._lock:
-                if job in self._queued_jobs:
+                # One queue entry per queued job, but not in order: a probe
+                # is only taken when nothing else waits.
+                if self._queued_jobs:
+                    job = next(
+                        (j for j in self._queued_jobs if j["kind"] != records.KIND_PROBE), self._queued_jobs[0]
+                    )
                     self._queued_jobs.remove(job)
                 job["started_wall"] = time.time()
                 self._current_job = job
@@ -407,9 +469,10 @@ class RunManager:
             raise
         return tmp_path
 
-    def _run_subprocess(self, argv, env, log_path, max_run_minutes):
+    def _run_subprocess(self, argv, env, log_path, max_run_minutes, stdin_text=None):
         """Run argv, capturing combined stdout+stderr to log_path. Enforces
-        max_run_minutes: SIGTERM the process group, wait 30s, SIGKILL."""
+        max_run_minutes: SIGTERM the process group, wait 30s, SIGKILL.
+        `stdin_text` must be small: it is written in one go."""
         timed_out = False
         with open(log_path, "wb") as logf:
             proc = self._popen(
@@ -418,10 +481,18 @@ class RunManager:
                 env=env,
                 stdout=logf,
                 stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL if stdin_text is None else subprocess.PIPE,
                 start_new_session=True,
             )
             self._current_proc = proc
+            if (self._current_job or {}).get("yield"):
+                self._killpg(proc.pid, "SIGTERM")
+            if stdin_text is not None:
+                try:
+                    with proc.stdin as f:
+                        f.write(stdin_text.encode("utf-8"))
+                except OSError:
+                    pass  # it ended before reading: the exit code tells
             timeout_s = max_run_minutes * 60 if max_run_minutes else None
             try:
                 try:
@@ -611,9 +682,86 @@ class RunManager:
             rec["duration_s"] = rec["ended_at"] - rec["started_at"]
             records.save_record(self.data_dir, rec)
 
+    def _run_probe(self, job):
+        run_id, alias = job["run_id"], job["alias"]
+        rec = records.load_record(self.data_dir, run_id)
+        if rec is None:
+            rec = records.new_record(
+                run_id, records.KIND_PROBE, job["trigger"], alias=alias, params=job["params"]
+            )
+        rec["state"] = records.STATE_RUNNING
+        rec["started_at"] = time.time()
+        records.save_record(self.data_dir, rec)
+        cfg = self.config.calendar
+        requeue = False
+        try:
+            entries = fleetconf.parse_fleet_conf(self.config.fleet.conf_path)
+            if alias not in entries:
+                raise NotFoundError("alias '%s' is no longer in fleet.conf" % alias)
+            log_path_ = records.log_path(self.data_dir, run_id)
+            exit_code, timed_out = self._run_subprocess(
+                [self.sqlplus_path, "-S", "/nolog"],
+                dict(os.environ),
+                str(log_path_),
+                cfg.max_run_minutes,
+                stdin_text=snapcal.sqlplus_input(entries[alias].conn, job["params"], cfg.days),
+            )
+            log_text = log_path_.read_text(encoding="utf-8", errors="replace")
+            rec["exit_code"] = exit_code
+            try:
+                if exit_code != 0:
+                    raise snapcal.CalendarError("sqlplus exited %s" % exit_code)
+                calendar = snapcal.parse_probe_output(log_text)
+            except snapcal.CalendarError as exc:
+                if job.get("yield") and not timed_out and not self._stop.is_set():
+                    requeue = True
+                    return
+                if timed_out:
+                    rec["warnings"].append(
+                        "run exceeded max_run_minutes=%d and was terminated" % cfg.max_run_minutes
+                    )
+                if self._stop.is_set():
+                    rec["warnings"].append("run terminated: the server was shutting down")
+                tail = [l for l in log_text.splitlines() if l.strip()][-20:]
+                rec["state"] = records.STATE_FAILED
+                rec["error"] = "\n".join(["no calendar: %s" % exc] + tail)
+                return
+            snapcal.save(self.data_dir, alias, calendar, job["params"])
+            rec["state"] = records.STATE_SUCCESS
+            # The calendar is in the cache now: the log keeps the rest.
+            _block, rest = snapcal.split_output(log_text)
+            rest = [l for l in rest if l.strip()]
+            rest.append(
+                "%d hours with a snapshot, AWR DBID %s"
+                % (sum(1 for h in calendar["hours"] if h[1]), calendar["dbid_list"])
+            )
+            log_path_.write_text("\n".join(rest) + "\n", encoding="utf-8")
+        except (fleetconf.FleetConfError, NotFoundError) as exc:
+            rec["state"] = records.STATE_FAILED
+            rec["error"] = "not started: %s" % exc
+        except FileNotFoundError:
+            rec["state"] = records.STATE_FAILED
+            rec["error"] = "not started: sqlplus was not found on the server's PATH"
+        except Exception as exc:
+            rec["state"] = records.STATE_FAILED
+            rec["error"] = "internal server error running job: %s" % type(exc).__name__
+        finally:
+            if requeue:
+                rec.update(state=records.STATE_QUEUED, started_at=None, exit_code=None)
+                records.save_record(self.data_dir, rec)
+                with self._lock:
+                    self._submit_locked({k: v for k, v in job.items() if k not in ("yield", "started_wall")})
+            else:
+                rec["ended_at"] = time.time()
+                rec["duration_s"] = rec["ended_at"] - rec["started_at"]
+                records.save_record(self.data_dir, rec)
+
     def _run_job(self, job):
         if job["kind"] == records.KIND_SINGLE:
             self._run_single(job)
+            return
+        if job["kind"] == records.KIND_PROBE:
+            self._run_probe(job)
             return
         run_id = job["run_id"]
         kind = job["kind"]

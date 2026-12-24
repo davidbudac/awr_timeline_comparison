@@ -38,10 +38,14 @@ smoke test that works on any generated report (see `demo/README.md`).
   New visual components are inline SVG / CSS.
 - **The fleet report never edits single-DB files.** Fleet code lives only in
   `run_awr_fleet.sh`, `awr_fleet_extract.sql`, `sql/fleet/` and
-  `sql/lib/templates/fleet/`; `server/` only shells out to the wrappers.
+  `sql/lib/templates/fleet/`.
   Each per-DB fleet fragment ends with an `<!-- AWR-DB: <alias> OK -->`
   sentinel and carries byte-exact `<!-- FLEET-COUNTS ... -->` comments that
   `run_awr_fleet.sh` parses for scoring: change both sides together.
+- **The server edits no generator file.** `server/` makes reports only by
+  running the wrappers. It owns exactly one SQL file, `server/sql/probe.sql`
+  (the snapshot calendar): SELECT only, no grant beyond the report's, and it
+  includes `sql/lib/dbid_resolve.sql` instead of copying its rule.
 - **Portable shell.** The wrappers run on AIX / Solaris DB hosts: no
   GNU-only flags (`grep -o`, `sed -E`, `find -maxdepth`, `tar -z`,
   unguarded `date -d`). `lint.sh` checks for them.
