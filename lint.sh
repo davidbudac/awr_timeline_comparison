@@ -25,9 +25,9 @@ finding() {                     # finding <check-name> <file:line-ish> <message>
     echo x >> "$failflag"
 }
 
-# All SQL*Plus-parsed sources (the driver + every section/lib/template file).
+# All SQL*Plus-parsed sources (the drivers + every section/lib/template file).
 sql_files() {
-    printf '%s\n' awr_trend.sql sql/defaults.sql awr_fleet_extract.sql
+    printf '%s\n' awr_trend.sql awr_explorer.sql sql/defaults.sql awr_fleet_extract.sql
     find sql -type f \( -name '*.sql' -o -name '*.plsql' \) | sort
 }
 
@@ -116,13 +116,13 @@ done < <(sql_files | xargs grep -niE '(\bAS[[:space:]]+_[A-Za-z]|^[[:space:]]*CO
 while IFS= read -r hit; do
     finding literal-7-cadence "${hit%%:*}:$(cut -d: -f2 <<<"$hit")" \
         "literal 7 used as a multiplier; the cadence is ~step_hours/24 (step may be hours/days/weeks)"
-done < <(grep -nE '\*[[:space:]]*7\b|\b7[[:space:]]*\*' sql/[0-9][0-9]_*.sql sql/fleet/[0-9][0-9]_*.sql sql/lib/windows_cte.sql 2>/dev/null | grep -vE '^[^:]+:[0-9]+:[[:space:]]*--')
+done < <(grep -nE '\*[[:space:]]*7\b|\b7[[:space:]]*\*' sql/[0-9][0-9]_*.sql sql/explorer/*.sql sql/fleet/[0-9][0-9]_*.sql sql/lib/windows_cte.sql 2>/dev/null | grep -vE '^[^:]+:[0-9]+:[[:space:]]*--')
 
 # ----------------------------------------------------------------------
 # 7. Every numbered section must pin SET DEFINE '~' (they are @@-included
 #    into a session where '&' may have been restored).
 # ----------------------------------------------------------------------
-for f in sql/[0-9][0-9]_*.sql sql/fleet/[0-9][0-9]_*.sql; do
+for f in sql/[0-9][0-9]_*.sql sql/explorer/[0-9][0-9]_*.sql sql/fleet/[0-9][0-9]_*.sql; do
     grep -qE "^[[:space:]]*SET[[:space:]]+DEFINE[[:space:]]+'~'" "$f" ||
         finding missing-set-define "$f" "section does not SET DEFINE '~'"
 done
@@ -255,6 +255,7 @@ done
 #     SHARE (LOCK TABLE ... IN SHARE MODE) bit the findings record on the test DB.
 # ----------------------------------------------------------------------
 for f in $(sql_files); do
+    [ "$f" = sql/explorer/app.plsql ] && continue             # JavaScript in DBMS_OUTPUT lines
     grep -n -i -E '(^[[:space:]]+share[[:space:]]+(NUMBER|VARCHAR2|PLS_INTEGER)|[[:space:]]AS[[:space:]]+share[[:space:]]*(,|$)|\.share\)|,[[:space:]]*share[[:space:]]*(,|$))' "$f" \
       | grep -v -- '--' | while IFS= read -r line; do
         finding reserved-word "$f:${line%%:*}" "'share' is an Oracle reserved word; use 'shr' (${line#*:})"
@@ -408,7 +409,7 @@ rm -f "${TMPDIR:-/tmp}/lint_js2plsql.$$"
 #     entity (&ndash; &sigma;) in markup and a \uXXXX escape in JS.
 #     Comment lines (--) are exempt; the fleet files are out of scope.
 # ----------------------------------------------------------------------
-for f in awr_trend.sql sql/[0-9]*.sql sql/_style.sql sql/lib/*.plsql sql/lib/*.sql sql/lib/src/*.js sql/lib/src/*.css; do
+for f in awr_trend.sql awr_explorer.sql sql/[0-9]*.sql sql/explorer/*.sql sql/_style.sql sql/lib/*.plsql sql/lib/*.sql sql/lib/src/*.js sql/lib/src/*.css; do
     [ -f "$f" ] || continue
     LC_ALL=C grep -n "$(printf '[\200-\377]')" "$f" | grep -v -E '^[0-9]+:[[:space:]]*(--|//)' \
       | while IFS= read -r line; do
@@ -424,14 +425,16 @@ done
 #     the template's sysstat_load_targets.sql must read it through
 #     @@sql/lib/load_pairs_cte.sql (which routes DB time / DB CPU to
 #     DBA_HIST_SYS_TIME_MODEL), unless it reads no SYSSTAT at all (03 uses
-#     the list as names only); (b) no 'DB CPU' filter within 8 lines after
+#     the list as names only) or is the explorer's counters part, which
+#     loads both views whole; (b) no 'DB CPU' filter within 8 lines after
 #     a dba_hist_sysstat reference (the NOT IN exclusion is allowed).
 #     Fleet files are fleet-owned and out of scope.
 # ----------------------------------------------------------------------
-for f in awr_trend.sql sql/[0-9]*.sql sql/lib/*.sql sql/lib/*.plsql; do
+for f in awr_trend.sql sql/[0-9]*.sql sql/explorer/*.sql sql/lib/*.sql sql/lib/*.plsql; do
     [ -f "$f" ] || continue
     if grep -qE '^[[:space:]]*@@~template_dir/sysstat_load_targets\.sql' "$f" \
        && ! grep -qE '^[[:space:]]*@@sql/lib/load_pairs_cte\.sql' "$f" \
+       && [ "$f" != sql/explorer/10_counters.sql ] \
        && grep -v -E '^[[:space:]]*--' "$f" | grep -i -E 'dba_hist_sysstat' >/dev/null; then
         finding sysstat-db-cpu "$f" "includes sysstat_load_targets.sql without @@sql/lib/load_pairs_cte.sql -- 'DB CPU' is not a SYSSTAT row; read LOAD targets through the include"
     fi
@@ -452,7 +455,7 @@ done
 #     every event while 07's cards used the curated list, so under
 #     template=simple|dev the hero could name a card 07 never drew.
 # ----------------------------------------------------------------------
-for f in sql/[0-9]*.sql; do
+for f in sql/[0-9]*.sql sql/explorer/*.sql; do
     grep -q 'metric_policy\.plsql' "$f" || continue
     # (awk, not grep -v | grep -q: under pipefail the early-exiting grep -q
     #  SIGPIPEs the first grep and the pipeline reads as "no match")
@@ -473,7 +476,7 @@ done
 #     also pins the session (its resolving SELECT stays parallel to the
 #     fleet extract, so it is out of scope here); fleet files likewise.
 # ----------------------------------------------------------------------
-for f in sql/[0-9]*.sql sql/lib/*.plsql sql/lib/*.sql; do
+for f in sql/[0-9]*.sql sql/explorer/*.sql sql/lib/*.plsql sql/lib/*.sql; do
     [ -f "$f" ] || continue
     case "$f" in sql/lib/js_*|sql/lib/css_*) continue;; esac   # generated client JS / CSS / base64 fonts, no TO_CHAR
     grep -nE "'(FM|fm)?[^']*(Dy|DY|Day|DAY|Mon|MON|Month|MONTH)[^']*'|'~period_axis_fmt'" "$f" \
@@ -527,10 +530,13 @@ done
 #     branch.  That dead guard hid 06's plan-change badges, the prior-window
 #     rank chips of 04 / 05 / 06 / 14 / 15 and made every 14 / 15 row "new"
 #     (found on the test DB 2026-09-27).  "IS NOT NULL" is the whole test.
-#     ('''' -- an escaped quote -- is not an empty string and is skipped.)
+#     ('''' -- an escaped quote -- is not an empty string and is skipped,
+#     as is ''Name'' inside a dynamic statement and the page script of the
+#     explorer, which is JavaScript.)
 # ----------------------------------------------------------------------
 for f in $(sql_files); do
-    grep -n -E "(<>|!=)[[:space:]]*''([^']|$)" "$f" | grep -v -E '^[0-9]+:[[:space:]]*--' \
+    [ "$f" = sql/explorer/app.plsql ] && continue
+    grep -n -E "(<>|!=)[[:space:]]*''([^'A-Za-z]|$)" "$f" | grep -v -E '^[0-9]+:[[:space:]]*--' \
       | while IFS= read -r line; do
         finding empty-string "$f:${line%%:*}" "comparison with '' is never TRUE in Oracle ('' IS NULL); use IS NOT NULL"
     done
@@ -602,6 +608,8 @@ fi
 #     a static FROM would abort the whole report (WHENEVER SQLERROR EXIT)
 #     for an analyst user without the grant.  A dynamic
 #     statement sits in a string literal, so its line carries a quote.
+#     The explorer's data parts read every view through ix_cum / ix_tab
+#     (sql/lib/ix_put.plsql): dynamic, with that handler.
 # ----------------------------------------------------------------------
 while IFS= read -r line; do
     finding optional-grant-static "${line%%:*}:$(printf '%s' "$line" | cut -d: -f2)" "static read of an optional-grant view -- use dynamic SQL and catch ORA-00942 / ORA-01031"

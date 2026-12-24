@@ -6,19 +6,20 @@ A busy Monday morning is only a problem if it is busier than the last four
 Monday mornings. This toolkit compares one window of an Oracle 19c database
 with the same window on earlier weeks, days or hours, scores what moved, and
 writes one HTML page: what changed, by how much, since when, and which
-statement, wait or setting is behind it.
+statement, wait or setting is behind it. The page carries eight weeks of history,
+so you can pick another hour in it without going back to the database.
 
 It is a set of `SELECT` statements run by SQL\*Plus. Nothing is installed in
 the database and nothing is written to it.
 
-<a href="https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db.html">
+<a href="https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db_explorer.html">
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="docs/assets/shot_page_dark.jpg">
 <img src="docs/assets/shot_page.jpg" alt="The top of a report. The verdict reads: Physical reads 5.4 times normal, most of it on ORDERS_APP.ORDER_LINES; DB time up 79.7%, mostly wait. Likely source: a statement that ran with a new plan after Release 4.2.">
 </picture>
 </a>
 
-[Open this demo report](https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db.html)
+[Open the demo report](https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db_explorer.html)
 (generated data, every feature on), or visit the
 [project site](https://davidbudac.github.io/awr_timeline_comparison/), where you
 can pick any hour of the demo database and see why the same-hour comparison
@@ -111,6 +112,24 @@ Behind these views, *All sections* holds the full tables: load profile, time
 model, system metrics, foreground and background waits, Top SQL, SQL Monitor,
 segments, files, host and memory, and parameters.
 
+## Pick another comparison in the page
+
+The report you just ran holds the last 8 weeks of AWR, or as much as your
+database keeps. **Change** at the top of the page opens this panel:
+
+<a href="https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db_explorer.html">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/assets/shot_compare_dark.jpg">
+<img src="docs/assets/shot_compare.jpg" alt="The Compare panel: presets such as current hour vs last 4 weeks and entire day vs last 8 weeks, the current window, the baseline, eight weeks of active sessions, and a strip of days to leave out.">
+</picture>
+</a>
+
+Take a whole day against the last 8 weeks, or click any point on the chart.
+Leave out a public holiday, an incident or all Mondays, and the baseline is
+scored without them. The browser recomputes the verdict, the cards and every
+table in a second or two. *Copy link* keeps the comparison, so a colleague
+with the same file sees what you see.
+
 ## Questions it answers
 
 | You ask | The report has |
@@ -144,6 +163,8 @@ would be flagged by chance.
 
 ## Point it at your problem
 
+The arguments choose what the page opens on.
+
 ```bash
 # Is the last full hour normal for this time of the week?
 ./run_awr_trend.sh user/pw@svc
@@ -159,6 +180,9 @@ MARKERS='2026-04-14 22:00|Release 4.2' ./run_awr_trend.sh user/pw@svc AUTO 1 8 1
 
 # Which hour of the day changed? All 24 against the 7 days before
 ./run_awr_trend.sh user/pw@svc AUTO 1 7 10 0 1 d comprehensive Y '' 7
+
+# One fixed comparison, scored in the database: a smaller file, findings as JSON
+REPORT=classic ./run_awr_trend.sh user/pw@svc
 
 # A file that needs no network at all, zipped for the ticket
 ECHARTS=vendor/echarts.min.js ARCHIVE=zip ./run_awr_trend.sh user/pw@svc
@@ -182,7 +206,7 @@ which usually means shared storage, a network or a host. Add
 `FLEET_DETAIL=all` and every row links to its full report.
 
 The optional [web server](server/README.md) runs the fleet on a schedule and
-keeps the history. For other schedulers, each report carries its
+keeps the history. For other schedulers, a `REPORT=classic` report carries its
 [findings as JSON](REFERENCE.md#machine-readable-result).
 
 ## What it does to your database

@@ -16,6 +16,7 @@ synthetic demo and commit it with the change (CI fails on a stale page):
 
 ```sh
 python3 demo/gen_demo_report.py           # writes docs/examples/demo_busy_db*.html
+python3 demo/gen_demo_explorer.py         # writes docs/examples/demo_busy_db_explorer.html
 python3 docs/gen_policy_doc.py            # only when sql/lib/metric_policy.plsql changed
 python3 docs/gen_site_data.py             # home page data, from the demo
 NODE_PATH=<node_modules with playwright> node docs/gen_shots.js [name ...]
@@ -27,7 +28,8 @@ Summary or the Timeline looks different.
 
 Every SQL change should also be run against a real Oracle 19c database
 (Diagnostic + Tuning Pack). `demo/verify_report.js` is a headless browser
-smoke test that works on any generated report (see `demo/README.md`).
+smoke test that works on any generated report, `demo/verify_explorer.js` on
+any explorer page (see `demo/README.md`).
 
 ## Ground rules
 
@@ -105,6 +107,35 @@ smoke test that works on any generated report (see `demo/README.md`).
 `sql/lib/src/*.js` or `*.css`, then run `tools/js2plsql.sh` (lint check 24
 fails on a stale file). CSS alias tokens (`--surface`, `--line`, ...) are
 declared on `body`, not `:root`, or the dark theme never reaches them.
+
+## The explorer report
+
+`awr_explorer.sql` (`REPORT=explorer`) splits the work the other way round:
+SQL extracts, the page compares. The result has to be the classic report, line
+by line, for any window: a change to a section is a change in both places.
+
+- `sql/explorer/NN_*.sql` each print one data part: tab-separated tables,
+  gzipped, as base64 in a `script.awr-part` element, one row per AWR snapshot
+  interval, no windows, no scoring. `sql/lib/ix_put.plsql` describes the format
+  and holds the snapshot list, the deltas and the writer.
+- `sql/explorer/src/20_world.js` reads the tables and resolves the windows
+  (the rules of `windows_cte.sql`). `src/NN_sXX_*.js` print the HTML of
+  `sql/XX_*.sql` from it, one file per section, with the shared rules
+  (`policy_bucket()`, the finding cards, the number formats) in
+  `15_helpers.js` and `3x_*.js`. None of it touches the DOM; it runs in node.
+- `src/90_page.js` puts the page together and writes it, with the classic
+  report's own head, styles and scripts, which `awr_explorer.sql` prints into
+  `<template>` elements. `src/91_compare.js` is the Compare panel, `css_ix.css`
+  its styles.
+- `python3 tools/explorer_build.py` turns `src/` into `sql/explorer/app.plsql`,
+  and refreshes `src/12_literals.js`: the fixed texts and scripts of the
+  classic sections, taken from their `.sql` files. Run it after a change to
+  either side; `tools/check.sh` fails on a stale file.
+- `node tools/js_explorer_tests.js` compares every section with its Python twin
+  (`demo/awrdemo/sections/`) for a weekly and a daily comparison, and tries odd
+  snapshot grids. `demo/verify_report.js` runs on an explorer page as it does on
+  a classic one. On a database, compare a classic report and an explorer page
+  for the same window.
 
 ## Scoring
 

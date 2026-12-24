@@ -5,7 +5,7 @@
  *   NODE_PATH=<any node_modules with playwright> node docs/gen_shots.js [name ...]
  *
  * Writes docs/assets/shot_<name>.jpg and shot_<name>_dark.jpg from
- * docs/examples/demo_busy_db.html.  Run it after regenerating the demo when a
+ * docs/examples/demo_busy_db.html (shot_compare: demo_busy_db_explorer.html).  Run it after regenerating the demo when a
  * cropped part changed.  Docs-only tooling, like demo/ -- the toolkit never
  * needs it.
  */
@@ -13,6 +13,7 @@ var path = require('path');
 var chromium = require('playwright').chromium;
 var OUT = path.join(__dirname, 'assets');
 var URL = 'file://' + path.join(__dirname, 'examples', 'demo_busy_db.html');
+var LIVE = 'file://' + path.join(__dirname, 'examples', 'demo_busy_db_explorer.html');
 
 /* sel: the element; to: cut below this element's bottom (inside sel);
    pad: extra space around it; h: at most this tall. */
@@ -61,6 +62,14 @@ var SHOTS = [
       }, s);
       await page.screenshot({ path: file, type: 'jpeg', quality: 82, clip: clip, fullPage: true });
     }
+    if (only.length && only.indexOf('compare') < 0) return;
+    await page.setViewportSize({ width: 1360, height: 1100 });
+    await page.goto(LIVE);
+    await page.waitForSelector('#ix-toggle');
+    await page.waitForTimeout(1200);
+    await page.click('#ix-toggle');
+    await page.waitForTimeout(700);
+    await page.locator('#ix-compare').screenshot({ path: path.join(OUT, 'shot_compare' + (theme === 'dark' ? '_dark' : '') + '.jpg'), type: 'jpeg', quality: 82 });
   }));
   await browser.close();
 })().catch(function (e) { console.error(e); process.exit(1); });

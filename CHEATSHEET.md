@@ -70,12 +70,48 @@ artifacts:
 
 - **A)** a minimal `./run_awr_trend.sh …` command (only the args that
   differ from defaults), and
-- **B)** the equivalent pure-SQL\*Plus block (`DEFINE …` + `@@awr_trend.sql`)
+- **B)** the equivalent pure-SQL\*Plus block (`DEFINE …` + the driver)
   for hosts where you can't run the shell wrapper.
 
 Then it offers `[r]un it / re-[e]dit / [q]uit`. `run` generates the report
 immediately; `edit` loops back with your current answers as the new
 defaults; `quit` just leaves the two blocks on screen for you to keep.
+
+---
+
+## Load it once, compare in the page
+
+### The last 8 weeks, no arguments
+```bash
+./run_awr_trend.sh user/pw@svc
+```
+Opens on the current hour vs the last 4 weeks. Change the window, the cadence
+and the days to leave out in the page (**Change** in the top bar).
+
+### Open it on a given window
+```bash
+./run_awr_trend.sh user/pw@svc '2026-04-13 13:00' 4 8
+```
+Monday 09:00 to 13:00 vs the 8 Mondays before. Everything else in the loaded
+history is still one click away.
+
+### Less history (faster, smaller file)
+```bash
+HISTORY_DAYS=15 ./run_awr_trend.sh user/pw@svc AUTO 1 14 10 0 1 d
+```
+
+### One fixed comparison instead (scored in the database, smaller file)
+```bash
+REPORT=classic ./run_awr_trend.sh user/pw@svc
+```
+The recipes below work for both. By default they set what the page opens on.
+
+### Pure SQL\*Plus
+```sql
+@sql/defaults.sql
+@awr_explorer.sql
+```
+`@awr_trend.sql` is the classic report.
 
 ---
 

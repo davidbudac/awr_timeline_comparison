@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 #
-# Convenience wrapper around awr_trend.sql.
+# Convenience wrapper around awr_explorer.sql (the default: loads 8 weeks of
+# AWR, the page compares) and awr_trend.sql (REPORT=classic: one comparison,
+# scored in the database).
 #
 # Usage:
 #   ./run_awr_trend.sh <connect_string> [target_end] [win_hours] [weeks_back] \
@@ -69,6 +71,8 @@
 #   SQLMON=N ./run_awr_trend.sh user/pw@svc AUTO
 #   # Another look for the report (classic / quiet / dashboard):
 #   DESIGN=dashboard ./run_awr_trend.sh user/pw@svc AUTO
+#   # One fixed comparison, scored in the database (a smaller file):
+#   REPORT=classic ./run_awr_trend.sh user/pw@svc
 #   # Don't remember the argument order?  Let the configurator drive:
 #   ./run_awr_trend.sh --configure
 #
@@ -159,6 +163,23 @@ DEF_PROFILE_DAYS='0'
 #   DBIDS=3730626044 ./run_awr_trend.sh user/pw@pdb
 : "${DBIDS:=}"
 
+# Which report to write travels in the REPORT environment variable:
+#   empty / explorer  awr_explorer.sql: loads HISTORY_DAYS of AWR into the
+#                     page and scores there; a Compare panel on top picks the
+#                     Current window, the cadence and the weeks or days to
+#                     leave out.  Every argument is optional and only sets what
+#                     the page opens on (default)
+#   classic           awr_trend.sql: the same report for one comparison, fixed
+#                     by the arguments and scored in the database
+# e.g.  REPORT=classic ./run_awr_trend.sh user/pw@svc
+DEF_REPORT='explorer'
+: "${REPORT:=}"
+
+# Days of AWR the explorer loads, counted back from the newest snapshot (58 =
+# 8 weeks and 2 days).  Stretched when the arguments ask for more.
+DEF_HISTORY_DAYS='58'
+: "${HISTORY_DAYS:=$DEF_HISTORY_DAYS}"
+
 # ---- optional terminal styling (degrades to plain text) --------------------
 # NB: a missing capability must never be fatal.  Some terminfo entries (notably
 # several AIX terminal types) lack the half-bright `dim` cap, so `tput dim`
@@ -175,7 +196,7 @@ fi
 
 usage() {
     cat <<USAGE
-${BOLD}AWR timeline comparison${RST} — wrapper around awr_trend.sql
+${BOLD}AWR timeline comparison${RST} — wrapper around awr_trend.sql / awr_explorer.sql
 
 Usage:
   ./run_awr_trend.sh <connect> [target_end] [win_hours] [weeks_back] \\
@@ -237,6 +258,14 @@ Environment variables:
                 the same time (a PDB with its own snapshots also sees the
                 CDB root's) one is used and a note under the verdict says so.
                 e.g. DBIDS=3730626044
+  REPORT        which report to write:
+                explorer (default)  HISTORY_DAYS of AWR go into the file: pick
+                                    the window, the comparison and the days to
+                                    leave out in the page.  The arguments only
+                                    set what it opens on.
+                classic             the same report for one comparison, fixed
+                                    by the arguments.  e.g. REPORT=classic
+  HISTORY_DAYS  explorer only: days of AWR to load               [${DEF_HISTORY_DAYS}]
 
 First time on this database?  Run  ./run_awr_trend.sh --check <connect>
 USAGE
@@ -375,6 +404,36 @@ norm_design() {
     esac
 }
 
+# norm_report <value> -- prints explorer / classic for REPORT; exits 1 on
+# anything else.
+norm_report() {
+    case "${1,,}" in
+        '')                echo "$DEF_REPORT" ;;
+        explorer|explore)  echo explorer ;;
+        classic|trend)     echo classic ;;
+        *) echo "error: REPORT='$1' must be explorer (default) or classic." >&2
+           return 1 ;;
+    esac
+}
+
+# norm_history_days <value> -- prints HISTORY_DAYS without leading zeros;
+# exits 1 unless it is a whole number of days from 1 to 3660.
+norm_history_days() {
+    if [[ "$1" =~ ^[0-9]{1,4}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 3660 )); then
+        echo "$(( 10#$1 ))"
+        return 0
+    fi
+    echo "error: HISTORY_DAYS='$1' must be a whole number of days from 1 to 3660." >&2
+    return 1
+}
+
+report_desc() {
+    case "$1" in
+        classic)  echo "one comparison, set by the arguments, scored in the database" ;;
+        explorer) echo "loads weeks of AWR; pick what to compare in the page" ;;
+    esac
+}
+
 design_desc() {
     case "$1" in
         classic)   echo "the classic look" ;;
@@ -464,10 +523,17 @@ archive_report() {
 # show_result <html> -- the report's own answer on the terminal: its verdict
 # sentence, the finding counts and how many prior windows were usable, read
 # from the finished file (h1.verdict and the awr-findings JSON block).  Prints
-# nothing it cannot find, and never fails the run.
+# nothing it cannot find, and never fails the run.  The explorer scores in the
+# browser, so its file has neither: say what it holds instead.
 show_result() {
-    local html="$1" json verdict cards large moderate valid back n
+    local html="$1" json verdict cards large moderate valid back
     [[ -r "$html" ]] || return 0
+    if [[ "$REPORT" == explorer ]]; then
+        echo "${BOLD}Loaded:${RST}    up to $HISTORY_DAYS days of AWR, scored when you open the file"
+        echo "${BOLD}Compare:${RST}   'Change' at the top of the page picks any other hours or days"
+        show_file "$html"
+        return 0
+    fi
     verdict="$(grep '<h1 class="verdict' "$html" | head -1 \
         | sed -e 's/<[^>]*>//g' -e 's/&times;/x/g' -e 's/&ndash;/-/g' -e 's/&mdash;/-/g' \
               -e "s/&rsquo;/'/g" -e 's/&#39;/'"'"'/g' -e 's/&quot;/"/g' -e 's/&sigma;/ sigma/g' \
@@ -485,6 +551,13 @@ show_result() {
     elif [[ -n "$cards" ]]; then
         echo "${BOLD}Findings:${RST}  $cards ($large large, $moderate moderate), scored against $valid of $back prior windows"
     fi
+    show_file "$html"
+    return 0
+}
+
+# show_file <html> -- the last lines after a run: the file to open.
+show_file() {
+    local html="$1" n
     echo "${BOLD}Open:${RST}      $html"
     # First report in this checkout: say where the reading guide is.
     n="$(ls "$SCRIPT_DIR"/reports/*.html 2>/dev/null | wc -l | tr -d ' ' || true)"
@@ -541,6 +614,11 @@ run_report() {
     SQLMON="$(norm_sqlmon "$SQLMON")" || return 2
     DESIGN="$(norm_design "$DESIGN")" || return 2
     DBIDS="$(norm_dbids "$DBIDS")" || return 2
+    REPORT="$(norm_report "$REPORT")" || return 2
+    HISTORY_DAYS="$(norm_history_days "$HISTORY_DAYS")" || return 2
+
+    local DRIVER='awr_trend.sql'
+    [[ "$REPORT" == explorer ]] && DRIVER='awr_explorer.sql'
 
     # awr_trend.sql does not DEFINE defaults itself; we set them here and the
     # driver inherits them from this sqlplus session.  We load sql/defaults.sql
@@ -573,7 +651,8 @@ DEFINE markers = '${MARKERS}'
 DEFINE echarts = '${ECHARTS}'
 DEFINE sqlmon = '${SQLMON:-Y}'
 DEFINE design = '${DESIGN:-classic}'
-@@awr_trend.sql
+DEFINE history_days = ${HISTORY_DAYS}
+@@${DRIVER}
 EXIT
 EOF
 
@@ -648,6 +727,8 @@ v_posdec()    { { [[ "$1" =~ ^([0-9]+|[0-9]*\.[0-9]+|[0-9]+\.[0-9]*)$ ]] && [[ "
 v_step_unit() { case "$1" in h|d|w) return 0;; esac; echo "  -> enter h, d or w." >&2; return 1; }
 v_cadence()   { [[ "$1" =~ ^[1-4]$ ]] && return 0; echo "  -> enter 1, 2, 3 or 4." >&2; return 1; }
 v_design()    { case "$1" in 1|2|3|classic|quiet|dashboard) return 0;; esac; echo "  -> enter 1, 2 or 3 (or classic / quiet / dashboard)." >&2; return 1; }
+v_report()    { case "$1" in 1|2|classic|explorer) return 0;; esac; echo "  -> enter 1 or 2 (or classic / explorer)." >&2; return 1; }
+v_history_days() { norm_history_days "$1" >/dev/null; }
 v_dbids()     { norm_dbids "$1" >/dev/null; }
 v_target_end() {
     [[ "$1" =~ ^[Aa][Uu][Tt][Oo]$ ]] && return 0
@@ -727,6 +808,25 @@ choose_cadence() {
         4) prompt_value STEP      "  Step count between windows (fractions ok, e.g. 0.25)" "$STEP" v_posdec
            prompt_value STEP_UNIT "  Step unit (h=hours, d=days, w=weeks)" "$STEP_UNIT" v_step_unit;;
     esac
+}
+
+# Sets REPORT (and HISTORY_DAYS for the explorer) from a numbered menu.
+choose_report() {
+    local cur=1 choice
+    [[ "$REPORT" == classic ]] && cur=2
+    echo "${BOLD}-- Report --${RST}"
+    echo "  1) explorer   $(report_desc explorer)"
+    echo "  2) classic    $(report_desc classic)"
+    prompt_value choice "Choose 1-2" "$cur" v_report
+    case "$choice" in
+        1|explorer) REPORT=explorer;;
+        2|classic)  REPORT=classic;;
+    esac
+    if [[ "$REPORT" == explorer ]]; then
+        prompt_value HISTORY_DAYS "Days of AWR to load (58 = 8 weeks and 2 days)" "$HISTORY_DAYS" v_history_days
+        HISTORY_DAYS="$(norm_history_days "$HISTORY_DAYS")"
+        echo "${DIM}The questions below only set what the page opens on; Enter accepts all.${RST}"
+    fi
 }
 
 # Sets DESIGN from a numbered menu (accepts a number or the name).
@@ -818,6 +918,8 @@ build_shell_cmd() {
     [[ "$SQLMON" == N ]] && out+="SQLMON=N "
     [[ -n "$DESIGN" && "$DESIGN" != classic ]] && out+="DESIGN=$DESIGN "
     [[ -n "$DBIDS" ]] && out+="DBIDS=$DBIDS "
+    [[ "$REPORT" != "$DEF_REPORT" ]] && out+="REPORT=$REPORT "
+    [[ "$REPORT" == explorer && "$HISTORY_DAYS" != "$DEF_HISTORY_DAYS" ]] && out+="HISTORY_DAYS=$HISTORY_DAYS "
     out+='./run_awr_trend.sh'
     for (( i = 0; i <= last; i++ )); do
         out+=" $(shq "${vals[$i]}")"
@@ -827,6 +929,8 @@ build_shell_cmd() {
 
 # Print the pure-SQL*Plus equivalent (no shell wrapper).
 build_sqlplus_block() {
+    local driver='awr_trend.sql'
+    [[ "$REPORT" == explorer ]] && driver='awr_explorer.sql'
     cat <<SQLBLK
 sqlplus -S -L $(shq "$CONN") <<'EOF'
 -- Load canonical defaults FIRST so every var has a value; the DEFINEs below
@@ -849,7 +953,8 @@ DEFINE markers = '${MARKERS}'
 DEFINE echarts = '${ECHARTS}'
 DEFINE sqlmon = '${SQLMON:-Y}'
 DEFINE design = '${DESIGN:-classic}'
-@@awr_trend.sql
+DEFINE history_days = ${HISTORY_DAYS}
+@@${driver}
 EXIT
 EOF
 SQLBLK
@@ -867,6 +972,11 @@ SQLBLK
 # Human-readable "what windows will I get" + AWR-retention nudge.
 print_span_hint() {
     local mult=168
+    if [[ "$REPORT" == explorer ]]; then
+        echo "Loads:     the last ${HISTORY_DAYS} days of AWR (what retention still holds)."
+        echo "Opens on:  current window + ${WEEKS_BACK} prior, spaced ${STEP}${STEP_UNIT} apart; change it in the page."
+        return 0
+    fi
     case "$STEP_UNIT" in h) mult=1;; d) mult=24;; w) mult=168;; esac
     echo "Windows:   current window + ${WEEKS_BACK} prior, spaced ${STEP}${STEP_UNIT} apart."
     # Bash arithmetic is integer-only: a fractional step / win_hours (0.25 =
@@ -892,6 +1002,8 @@ print_span_hint() {
 print_summary() {
     echo
     echo "${BOLD}========================  Configuration  ========================${RST}"
+    printf '  %-14s %s  %s%s%s\n' 'report' "$REPORT" "$DIM" "$(report_desc "$REPORT")" "$RST"
+    [[ "$REPORT" == explorer ]] && printf '  %-14s %s\n' 'history_days' "$HISTORY_DAYS"
     printf '  %-14s %s\n' 'connect'     "$CONN"
     printf '  %-14s %s\n' 'target_end'  "$TARGET_END"
     printf '  %-14s %s h\n' 'win_hours'   "$WIN_HOURS"
@@ -918,7 +1030,7 @@ print_summary() {
     echo
     echo "${BOLD}B) Pure SQL*Plus${RST} — no shell wrapper (e.g. a Windows host).  Paste"
     echo "   the whole block; at a SQL> prompt run @sql/defaults.sql first, then the"
-    echo "   DEFINE lines, then @awr_trend.sql (defaults prevent silent var prompts):"
+    echo "   DEFINE lines, then the driver on the @@ line (defaults prevent silent var prompts):"
     echo
     build_sqlplus_block | sed 's/^/    /'
     echo
@@ -936,6 +1048,8 @@ seed_defaults() {
     SQLMON="$(norm_sqlmon "$SQLMON")" || exit 2
     DESIGN="$(norm_design "$DESIGN")" || exit 2
     DBIDS="$(norm_dbids "$DBIDS")" || exit 2
+    REPORT="$(norm_report "$REPORT")" || exit 2
+    HISTORY_DAYS="$(norm_history_days "$HISTORY_DAYS")" || exit 2
 }
 
 # run_configured -- run the report with the working values.
@@ -964,6 +1078,9 @@ configure_loop() {
         echo "${DIM}'/ as sysdba' (quote it) for OS auth as SYSDBA.  Note: a password${RST}"
         echo "${DIM}here ends up in the printed command.${RST}"
         prompt_value CONN "Database connect string" "$CONN" v_nonempty
+
+        echo
+        choose_report
 
         echo
         echo "${BOLD}-- Comparison windows --${RST}"
@@ -1117,6 +1234,7 @@ start_menu() {
 ${BOLD}AWR timeline comparison${RST}
 Compares one window of your database with the same window on earlier weeks,
 days or hours, scores what moved, and writes one HTML report. It only reads.
+The page opens on the comparison you pick here; you can change it there.
 
 ${BOLD}What do you want to know?${RST}
   1) Is the last hour normal?         checks the database first, then picks

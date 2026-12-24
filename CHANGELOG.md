@@ -16,9 +16,10 @@ release bumps `awr_version`).
   weekly default had nothing to compare). It only reads. `./run_awr_trend.sh`
   with no arguments at a terminal now opens a menu of questions ("Is the last
   hour normal?", "What did the release change?") and builds the command; every
-  setting is still behind `--configure`. After a run the wrapper prints the
-  verdict, the number of findings and the file to open, and a failed run says
-  what to do about a refused login, a missing grant or a PL/SQL error. Without
+  setting is still behind `--configure`. After a run the wrapper names the file
+  to open (with `REPORT=classic` also the verdict and the number of findings),
+  and a failed run says what to do about a refused login, a missing grant or a
+  PL/SQL error. Without
   a terminal nothing changed: no arguments still prints the usage and exits 1.
   The check also runs from SQL\*Plus alone (`sql/check/main.sql`).
 - **README and site rewritten** around what the report answers. The home page
@@ -30,6 +31,21 @@ release bumps `awr_version`).
   JavaScript the pages show screenshots and tables instead. The
   reference material moved from the README to `REFERENCE.md`; entries below
   that name a README section mean that file.
+- **Explorer report, now what `./run_awr_trend.sh <connect>` writes** (driver
+  `awr_explorer.sql`): the same report, with the comparison picked in the page.
+  It loads the last 58 days of AWR (`HISTORY_DAYS`) into the HTML file; a
+  Compare panel at the top offers presets (current hour vs the last 4 or 8
+  weeks, entire day vs the last 8 weeks, and more), any other window and
+  cadence, and days, weeks, weekdays or single windows to leave out of the
+  baseline. Every section is recomputed in the browser, without the database.
+  `REPORT=classic` writes the report of one fixed comparison as before; use it
+  when a script reads the findings from the HTML. `@awr_trend.sql` in SQL\*Plus
+  is unchanged. New DEFINEs `history_days`, `explorer_sql`.
+- **Fixed in the report:** File I/O by file type left out "Data File" and
+  "Temp File" in a CDB root. The day profile never marked an hour with only
+  moderate changes. Some round values printed a stray dot ("52. MB",
+  "3,180. /s"). The Activity and per-SQL ASH charts ended on an empty bucket
+  for some cadences. A full stop was missing in the "Windows" note.
 - **A shorter report.** Removed: Instance map, Blocking, Volume vs unit cost,
   Plan shape, Database time (the full-span chart),
   Utilization, the "Reading the charts" guide, and section 09's visible part

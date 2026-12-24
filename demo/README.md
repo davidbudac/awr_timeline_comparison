@@ -21,6 +21,10 @@ python3 demo/gen_demo_report.py --cdn out.html       # link ECharts from the pub
 python3 demo/gen_demo_report.py --only=06_top_sql x.html   # one section (debugging a port)
 python3 demo/gen_demo_report.py --check   # CI gate: exit 1 if any of the three demo pages is stale
 node demo/verify_report.js docs/examples/demo_busy_db.html shots/   # headless smoke test + screenshots
+python3 demo/gen_demo_explorer.py                    # -> docs/examples/demo_busy_db_explorer.html (awr_explorer.sql's page;
+                                                     #    data parts from awrdemo/parts.py; --check, --cdn, --design= like above)
+node demo/verify_report.js docs/examples/demo_busy_db_explorer.html            # the same smoke test runs on it
+node demo/verify_explorer.js docs/examples/demo_busy_db_explorer.html shots/   # and one for its Compare panel
 # no node_modules in the repo: point NODE_PATH at any playwright install, e.g.
 #   T=$(mktemp -d); (cd $T && npm i playwright@1.55); NODE_PATH=$T/node_modules node demo/verify_report.js ...
 ```

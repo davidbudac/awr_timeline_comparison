@@ -35,7 +35,7 @@
     </a>
     <nav class="nav" aria-label="Site">
       <a href="start.html">First report</a>
-      <a href="examples/demo_busy_db.html">Demo</a>
+      <a href="examples/demo_busy_db_explorer.html">Demo</a>
       <a href="reference.html" aria-current="page">Reference</a>
       <a href="cheatsheet.html">Cheat sheet</a>
       <a href="configurator.html">Configurator</a>
@@ -45,7 +45,7 @@
       <summary class="iconbtn" aria-label="Menu"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14"/></svg></summary>
       <div class="sheet">
         <a href="start.html">First report</a>
-        <a href="examples/demo_busy_db.html">Demo</a>
+        <a href="examples/demo_busy_db_explorer.html">Demo</a>
         <a href="reference.html" aria-current="page">Reference</a>
         <a href="cheatsheet.html">Cheat sheet</a>
         <a href="configurator.html">Configurator</a>
@@ -205,7 +205,7 @@ reporting | reporting_ro/@RPT</pre><button class="copy" type="button" data-copy=
                 <tr><td class="m idx" data-l="#">12</td><td class="m" data-l="Name">profile_days</td><td class="m" data-l="Default">0</td><td class="n" data-l="Meaning">Day profile: each hour of the last 24 h vs N prior days</td></tr>
               </tbody>
             </table></div>
-            <p class="note">Environment variables: <code>MARKERS</code> (inline events), <code>ECHARTS</code> (CDN, mirror or local file), <code>ARCHIVE</code> (zip, tgz, tar), <code>SQLMON</code> (<code>N</code> skips SQL Monitor), <code>DESIGN</code> (classic, quiet, dashboard), <code>DBIDS</code> (which AWR history). More in the <a href="cheatsheet.html">cheat sheet</a>.</p>
+            <p class="note">Environment variables: <code>MARKERS</code> (inline events), <code>ECHARTS</code> (CDN, mirror or local file), <code>ARCHIVE</code> (zip, tgz, tar), <code>SQLMON</code> (<code>N</code> skips SQL Monitor), <code>DESIGN</code> (classic, quiet, dashboard), <code>DBIDS</code> (which AWR history), <code>REPORT</code> (<code>explorer</code>, the default, compares in the page; <code>classic</code> writes one fixed comparison), <code>HISTORY_DAYS</code> (days of AWR the default loads, 58). More in the <a href="cheatsheet.html">cheat sheet</a>.</p>
 
             <h3>Common runs</h3>
             <div class="recipes">
@@ -268,6 +268,7 @@ reporting | reporting_ro/@RPT</pre><button class="copy" type="button" data-copy=
               </a>
               <a class="ex" href="examples/demo_busy_db_quiet.html"><b>Demo, quiet design</b><span>Same layout, neutral skin: <code>DESIGN=quiet</code></span><em>demo_busy_db_quiet.html</em></a>
               <a class="ex" href="examples/demo_busy_db_dashboard.html"><b>Demo, dashboard design</b><span>KPI cards, findings table, Ctrl+K: <code>DESIGN=dashboard</code></span><em>demo_busy_db_dashboard.html</em></a>
+              <a class="ex" href="examples/demo_busy_db_explorer.html"><b>Demo, default run</b><span>Eight weeks in one file, pick the comparison in the page</span><em>demo_busy_db_explorer.html</em></a>
               <a class="ex" href="examples/hourly_comprehensive.html"><b>Lab database</b><span>Default template, hourly cadence.</span><em>hourly_comprehensive.html</em></a>
               <a class="ex" href="examples/hourly_simple_template.html"><b>Short template</b><span><code>template=simple</code></span><em>hourly_simple_template.html</em></a>
               <a class="ex" href="examples/hourly_with_markers.html"><b>With markers</b><span>Events drawn on every chart.</span><em>hourly_with_markers.html</em></a>
@@ -298,7 +299,7 @@ reporting | reporting_ro/@RPT</pre><button class="copy" type="button" data-copy=
     <span>AWR Timeline Comparison v1.6.1, fleet 0.7.0. MIT licence.</span>
     <nav aria-label="Footer">
       <a href="start.html">First report</a>
-      <a href="examples/demo_busy_db.html">Demo report</a>
+      <a href="examples/demo_busy_db_explorer.html">Demo report</a>
       <a href="reference.html">Reference</a>
       <a href="cheatsheet.html">Cheat sheet</a>
       <a href="configurator.html">Configurator</a>

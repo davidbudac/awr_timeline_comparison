@@ -37,7 +37,7 @@
     </a>
     <nav class="nav" aria-label="Site">
       <a href="start.html">First report</a>
-      <a href="examples/demo_busy_db.html">Demo</a>
+      <a href="examples/demo_busy_db_explorer.html">Demo</a>
       <a href="reference.html">Reference</a>
       <a href="cheatsheet.html">Cheat sheet</a>
       <a href="configurator.html">Configurator</a>
@@ -47,7 +47,7 @@
       <summary class="iconbtn" aria-label="Menu"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14"/></svg></summary>
       <div class="sheet">
         <a href="start.html">First report</a>
-        <a href="examples/demo_busy_db.html">Demo</a>
+        <a href="examples/demo_busy_db_explorer.html">Demo</a>
         <a href="reference.html">Reference</a>
         <a href="cheatsheet.html">Cheat sheet</a>
         <a href="configurator.html">Configurator</a>
@@ -69,7 +69,7 @@
         <p class="pitch">A busy Monday morning is only a problem if it is busier than the last four. One command compares an hour of your Oracle database with the same hour on earlier weeks and writes a single HTML page: what moved, by how much, since when, and what is behind it.</p>
         <div class="cta">
           <a class="btn primary" href="start.html">Run your first report</a>
-          <a class="btn" href="examples/demo_busy_db.html">Open the demo report</a>
+          <a class="btn" href="examples/demo_busy_db_explorer.html">Open the demo report</a>
         </div>
       </div>
     </div>
@@ -134,7 +134,16 @@
   </div>
 </section>
 
-<section class="band alt" id="questions" aria-labelledby="q-t">
+<section class="band alt" id="compare" aria-labelledby="c-t">
+  <div class="wrap">
+    <div class="sec-head"><h2 id="c-t">Ask again without running it again</h2>
+    <p>The file holds eight weeks of history, or as much as your database keeps. Pick another hour, a whole day, or another baseline in the page, and the browser recomputes the whole report in a second or two.</p></div>
+    <figure><a class="screen" href="examples/demo_busy_db_explorer.html"><img class="on-light" src="assets/shot_compare.jpg" width="1590" height="1217" alt="The Compare panel in the demo report: presets such as current hour vs last 4 weeks and entire day vs last 8 weeks, the current window and baseline, eight weeks of active sessions by wait class with release flags, and a strip of days to leave out." loading="lazy"><img class="on-dark" src="assets/shot_compare_dark.jpg" width="1590" height="1217" alt="The Compare panel in the demo report: presets such as current hour vs last 4 weeks and entire day vs last 8 weeks, the current window and baseline, eight weeks of active sessions by wait class with release flags, and a strip of days to leave out." loading="lazy"></a>
+    <figcaption>In the demo, press Change at the top. Click the chart to move the window, or click a day to leave a holiday or an incident out of the baseline. <a href="examples/demo_busy_db_explorer.html">Try it in the demo</a></figcaption></figure>
+  </div>
+</section>
+
+<section class="band" id="questions" aria-labelledby="q-t">
   <div class="wrap">
     <div class="sec-head"><h2 id="q-t">Questions it answers</h2><p>Each one opens the place in the demo report that answers it.</p></div>
     <div class="ask">
@@ -154,7 +163,7 @@
   </div>
 </section>
 
-<section class="band" id="method" aria-labelledby="m-t">
+<section class="band alt" id="method" aria-labelledby="m-t">
   <div class="wrap">
     <div class="sec-head"><h2 id="m-t">How it decides what matters</h2><p>Drag the bars. This is the report&rsquo;s own rule for DB time: eight earlier weeks set the usual range, and this week has to leave it.</p></div>
     <div class="lab" id="lab" hidden></div>
@@ -166,7 +175,7 @@
   </div>
 </section>
 
-<section class="band alt" id="s-fleet" aria-labelledby="fl-t">
+<section class="band" id="s-fleet" aria-labelledby="fl-t">
   <div class="wrap two-w">
     <div>
       <h2 id="fl-t">All your databases on one page</h2>
@@ -191,13 +200,13 @@
   </div>
 </section>
 
-<section class="band" id="safe" aria-labelledby="s-t">
+<section class="band alt" id="safe" aria-labelledby="s-t">
   <div class="wrap">
     <div class="sec-head"><h2 id="s-t">What it does to your database: it reads</h2></div>
     <dl class="kv">
       <dt>Queries</dt><dd><code>SELECT</code> on the AWR history and a few instance views. No DDL, no DML, no scratch schema. It also runs on an open physical standby.</dd>
       <dt>Install</dt><dd>Nothing in the database, no agent, no Python. SQL*Plus and a shell; without a shell, SQL*Plus alone is enough.</dd>
-      <dt>Output</dt><dd>One HTML file you can mail or attach to a ticket. It can carry its chart library with it and open with no network.</dd>
+      <dt>Output</dt><dd>One HTML file of 5 to 15 MB you can mail or attach to a ticket. It can carry its chart library with it and open with no network.</dd>
       <dt>Your data</dt><dd>Stays in that file. The tool sends nothing anywhere.</dd>
       <dt>You need</dt><dd>Oracle 19c, the Diagnostic and Tuning Pack licences, and a user that can read the AWR views.</dd>
     </dl>
@@ -225,7 +234,7 @@
     <span>AWR Timeline Comparison v1.6.1, fleet 0.7.0. MIT licence.</span>
     <nav aria-label="Footer">
       <a href="start.html">First report</a>
-      <a href="examples/demo_busy_db.html">Demo report</a>
+      <a href="examples/demo_busy_db_explorer.html">Demo report</a>
       <a href="reference.html">Reference</a>
       <a href="cheatsheet.html">Cheat sheet</a>
       <a href="configurator.html">Configurator</a>

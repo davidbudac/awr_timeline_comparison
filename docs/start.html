@@ -35,7 +35,7 @@
     </a>
     <nav class="nav" aria-label="Site">
       <a href="start.html" aria-current="page">First report</a>
-      <a href="examples/demo_busy_db.html">Demo</a>
+      <a href="examples/demo_busy_db_explorer.html">Demo</a>
       <a href="reference.html">Reference</a>
       <a href="cheatsheet.html">Cheat sheet</a>
       <a href="configurator.html">Configurator</a>
@@ -45,7 +45,7 @@
       <summary class="iconbtn" aria-label="Menu"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14"/></svg></summary>
       <div class="sheet">
         <a href="start.html" aria-current="page">First report</a>
-        <a href="examples/demo_busy_db.html">Demo</a>
+        <a href="examples/demo_busy_db_explorer.html">Demo</a>
         <a href="reference.html">Reference</a>
         <a href="cheatsheet.html">Cheat sheet</a>
         <a href="configurator.html">Configurator</a>
@@ -163,11 +163,11 @@ AWR history
       <section class="doc" id="run">
         <div class="doc-head"><h2>3. Run the report</h2></div>
         <div class="doc-body">
-          <p>Press Enter at the prompt, or paste the command later. Progress lines show which section is running. It took under a minute on our test database; a busy system with a long history takes longer.</p>
-          <div class="lcode term"><pre><b>Verdict:</b>   Physical reads 5.4x normal, most of it on ORDERS_APP.ORDER_LINES; DB time up 79.7%, mostly wait.
-<b>Findings:</b>  5 (4 large, 1 moderate), scored against 12 of 12 prior windows
-<b>Open:</b>      /home/oracle/awr_timeline_comparison/reports/awr_trend_ORCLPRD_&hellip;.html</pre></div>
-          <p>The answer is on the terminal, the evidence is in the file. Copy it to your desktop and open it in a browser.</p>
+          <p>Press Enter at the prompt, or paste the command later. Progress lines show which part is running. It took about a minute on our test database; a busy system with a long history takes longer.</p>
+          <div class="lcode term"><pre><b>Loaded:</b>    up to 58 days of AWR, scored when you open the file
+<b>Compare:</b>   'Change' at the top of the page picks any other hours or days
+<b>Open:</b>      /home/oracle/awr_timeline_comparison/reports/awr_explorer_ORCLPRD_&hellip;.html</pre></div>
+          <p>Copy the file to your desktop and open it in a browser. It needs a browser from 2023 or newer with JavaScript on. With <code>REPORT=classic</code> the database does the scoring for one fixed comparison, and the verdict also appears on the terminal.</p>
         </div>
       </section>
       <section class="doc" id="read">
@@ -184,6 +184,9 @@ AWR history
           </ol></div>
           <figure><a class="screen" href="examples/demo_busy_db.html#f-io"><img class="on-light" src="assets/shot_io_next.jpg" width="1551" height="421" alt="The end of a finding card: what the pattern usually means, and a SELECT on dba_hist_sqlstat ready to copy." loading="lazy"><img class="on-dark" src="assets/shot_io_next_dark.jpg" width="1551" height="421" alt="The end of a finding card: what the pattern usually means, and a SELECT on dba_hist_sqlstat ready to copy." loading="lazy"></a>
           <figcaption>Many cards end with what the pattern usually means and the next query to run, snapshot range filled in.</figcaption></figure>
+          <h3>Compare something else</h3>
+          <figure><a class="screen" href="examples/demo_busy_db_explorer.html"><img class="on-light" src="assets/shot_compare.jpg" width="1590" height="1217" alt="The Compare panel in the demo report: presets, the current window, the baseline, eight weeks of active sessions and a strip of days to leave out." loading="lazy"><img class="on-dark" src="assets/shot_compare_dark.jpg" width="1590" height="1217" alt="The Compare panel in the demo report: presets, the current window, the baseline, eight weeks of active sessions and a strip of days to leave out." loading="lazy"></a>
+          <figcaption><b>Change</b>, next to the window at the top, opens this panel. Your file holds weeks of history, so a new comparison needs no new run. Click a day to leave it out of the baseline.</figcaption></figure>
           <h3>The one symbol to know</h3>
           <div class="glyph" id="glyph">
             <svg viewBox="0 0 420 62" role="img" aria-label="Band glyph: a scale from minus 4 to plus 8 sigma, shaded around zero, with a red dot at plus 6.1">
@@ -198,7 +201,7 @@ AWR history
       <section class="doc" id="ask">
         <div class="doc-head"><h2>Ask something else</h2></div>
         <div class="doc-body">
-          <p>Run <code>./run_awr_trend.sh</code> with no arguments and it asks what you want to know, then shows the command it built. Or copy one of these.</p>
+          <p>Run <code>./run_awr_trend.sh</code> with no arguments and it asks what you want to know, then shows the command it built. Or copy one of these. Each sets what the page opens on.</p>
           <div class="recipes">
             <div class="recipe"><h3>Is the last hour normal?</h3><p>The same hour on the 4 weeks before. The default. <a href="configurator.html#wb=4&amp;su=w">Adjust it</a></p>
               <div class="lcode"><pre id="q0"><span class="p">$ </span>./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="q0"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div></div>
@@ -229,7 +232,7 @@ AWR history
               <tr><td class="k" data-l="You see">Too little history to score this window</td><td class="n" data-l="Do">Fewer than 3 earlier windows were usable. Use the comparison the check suggests.</td></tr>
               <tr><td class="k" data-l="You see">A PDB report with no load profile or verdict</td><td class="n" data-l="Do">The PDB does not collect its own AWR. Connect to the CDB root, or turn on <code>awr_pdb_autoflush_enabled</code>.</td></tr>
               <tr><td class="k" data-l="You see">&ldquo;Charts hidden&rdquo; in the report</td><td class="n" data-l="Do">Your browser cannot reach the chart library. Run with <code>ECHARTS=vendor/echarts.min.js</code> to put it in the file.</td></tr>
-              <tr><td class="k" data-l="You see">It sits in section 18 for minutes</td><td class="n" data-l="Do">SQL Monitor history is slow to read on a busy database. Run with <code>SQLMON=N</code>.</td></tr>
+              <tr><td class="k" data-l="You see">It sits in the sqlmon step for minutes</td><td class="n" data-l="Do">SQL Monitor history is slow to read on a busy database. Run with <code>SQLMON=N</code>.</td></tr>
             </tbody>
           </table></div>
           <p class="note">Still stuck? <a href="https://github.com/davidbudac/awr_timeline_comparison/issues">Open an issue</a> with the output of <code>--check</code>, with host and database names removed.</p>
@@ -245,7 +248,7 @@ AWR history
     <span>AWR Timeline Comparison v1.6.1, fleet 0.7.0. MIT licence.</span>
     <nav aria-label="Footer">
       <a href="start.html">First report</a>
-      <a href="examples/demo_busy_db.html">Demo report</a>
+      <a href="examples/demo_busy_db_explorer.html">Demo report</a>
       <a href="reference.html">Reference</a>
       <a href="cheatsheet.html">Cheat sheet</a>
       <a href="configurator.html">Configurator</a>

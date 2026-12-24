@@ -38,7 +38,7 @@
     </a>
     <nav class="nav" aria-label="Site">
       <a href="start.html">First report</a>
-      <a href="examples/demo_busy_db.html">Demo</a>
+      <a href="examples/demo_busy_db_explorer.html">Demo</a>
       <a href="reference.html">Reference</a>
       <a href="cheatsheet.html" aria-current="page">Cheat sheet</a>
       <a href="configurator.html">Configurator</a>
@@ -48,7 +48,7 @@
       <summary class="iconbtn" aria-label="Menu"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14"/></svg></summary>
       <div class="sheet">
         <a href="start.html">First report</a>
-        <a href="examples/demo_busy_db.html">Demo</a>
+        <a href="examples/demo_busy_db_explorer.html">Demo</a>
         <a href="reference.html">Reference</a>
         <a href="cheatsheet.html" aria-current="page">Cheat sheet</a>
         <a href="configurator.html">Configurator</a>
@@ -82,6 +82,7 @@
         <ol>
           <li><a href="#args">Argument order</a></li>
           <li><a href="#configurator">Configurator</a></li>
+          <li><a href="#explorer">Compare in the page</a></li>
           <li><a href="#weekly">Weekly</a></li>
           <li><a href="#daily">Daily</a></li>
           <li><a href="#hourly">Hourly</a></li>
@@ -148,7 +149,7 @@
     on bad input. When you're done it prints a summary plus two copy-paste
     artifacts: a minimal <code>./run_awr_trend.sh …</code> command (only the
     args that differ from defaults) and the equivalent pure-SQL*Plus
-    <code>DEFINE … @@awr_trend.sql</code> block for hosts without the shell
+    <code>DEFINE …</code> block for hosts without the shell
     wrapper. Then it offers <code>[r]un&nbsp;/&nbsp;re-[e]dit&nbsp;/&nbsp;[q]uit</code>:
     <em>run</em> generates the report, <em>edit</em> loops back with your
     current answers as the new defaults, <em>quit</em> just leaves the two
@@ -156,6 +157,32 @@
     <a href="configurator.html">web configurator</a> does the same in your
     browser.
   </p>
+</div>
+</section>
+
+<section class="doc" id="explorer">
+<div class="doc-head"><h2>Load it once, compare in the page</h2><p class="doc-sub">the default &mdash; weeks of AWR in one file, periods picked in the browser</p></div>
+<div class="doc-body">
+
+  <h3>The last 8 weeks, no arguments</h3>
+<div class="lcode"><pre id="cs-explorer-1">./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="cs-explorer-1"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+  <p class="aside">Opens on the current hour vs the last 4 weeks. Change the window, the cadence and the days to leave out in the page (<strong>Change</strong> in the top bar). <a href="examples/demo_busy_db_explorer.html">Try the demo</a>.</p>
+
+  <h3>Open it on a given window</h3>
+<div class="lcode"><pre id="cs-explorer-2">./run_awr_trend.sh user/pw@svc <span class="s">'2026-04-13 13:00'</span> 4 8</pre><button class="copy" type="button" data-copy="cs-explorer-2"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+  <p class="aside">Monday 09:00 to 13:00 vs the 8 Mondays before. Everything else in the loaded history is still one click away.</p>
+
+  <h3>Less history (faster, smaller file)</h3>
+<div class="lcode"><pre id="cs-explorer-3">HISTORY_DAYS=15 ./run_awr_trend.sh user/pw@svc AUTO 1 14 10 0 1 d</pre><button class="copy" type="button" data-copy="cs-explorer-3"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+
+  <h3>One fixed comparison instead</h3>
+<div class="lcode"><pre id="cs-explorer-5">REPORT=classic ./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="cs-explorer-5"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+  <p class="aside">Scored in the database, smaller file. The recipes below work for both; by default they set what the page opens on.</p>
+
+  <h3>Straight from SQL*Plus</h3>
+<div class="lcode"><pre id="cs-explorer-4">@sql/defaults.sql
+@awr_explorer.sql</pre><button class="copy" type="button" data-copy="cs-explorer-4"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+  <p class="aside"><code>@awr_trend.sql</code> is the classic report.</p>
 </div>
 </section>
 
@@ -600,7 +627,7 @@ DEFINE echarts = <span class="s">''</span></pre><button class="copy" type="butto
     <span>AWR Timeline Comparison v1.6.1, fleet 0.7.0. MIT licence.</span>
     <nav aria-label="Footer">
       <a href="start.html">First report</a>
-      <a href="examples/demo_busy_db.html">Demo report</a>
+      <a href="examples/demo_busy_db_explorer.html">Demo report</a>
       <a href="reference.html">Reference</a>
       <a href="cheatsheet.html">Cheat sheet</a>
       <a href="configurator.html">Configurator</a>
