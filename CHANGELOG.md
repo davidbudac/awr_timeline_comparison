@@ -10,6 +10,11 @@ entry here. Dates are release dates.
 Changes on `main` since 1.6.1 (the footer still says v1.6.1 until the next
 release bumps `awr_version`).
 
+- **Fixed in the report:** File I/O by file type left out "Data File" and
+  "Temp File" in a CDB root. The day profile never marked an hour with only
+  moderate changes. Some round values printed a stray dot ("52. MB",
+  "3,180. /s"). The Activity and per-SQL ASH charts ended on an empty bucket
+  for some cadences. A full stop was missing in the "Windows" note.
 - **A shorter report.** Removed: Instance map, Blocking, Volume vs unit cost,
   Plan shape, Database time (the full-span chart),
   Utilization, the "Reading the charts" guide, and section 09's visible part
