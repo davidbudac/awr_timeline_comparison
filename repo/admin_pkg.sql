@@ -14,6 +14,12 @@ CREATE OR REPLACE PACKAGE awrrepo.awr_admin AUTHID DEFINER AS
     -- database (2.6 minutes in 2,800 snapshots).
     settle_min CONSTANT PLS_INTEGER := 5;
 
+    -- History before this is not kept: the first day of the month in which the
+    -- retention (REPO_SETTING.KEEP_DAYS) ends.  A snapshot that began earlier is
+    -- not pulled at first, and purged later.  Whole months, so that the purge can
+    -- drop partitions; what is kept is KEEP_DAYS and up to 30 days more.
+    FUNCTION cut_date RETURN DATE;
+
     -- What check_source found out about a source.
     TYPE source_t IS RECORD (
         dbid     NUMBER,          -- the history to pull
@@ -81,6 +87,13 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_admin AS
     BEGIN
         DBMS_OUTPUT.PUT_LINE(p_msg);
     END say;
+
+    FUNCTION cut_date RETURN DATE IS
+        v_keep NUMBER;
+    BEGIN
+        SELECT keep_days INTO v_keep FROM repo_setting;
+        RETURN TRUNC(SYSDATE - v_keep, 'MM');
+    END cut_date;
 
     FUNCTION remote_value(p_link VARCHAR2, p_sql VARCHAR2) RETURN VARCHAR2 IS
         v_out   VARCHAR2(4000);

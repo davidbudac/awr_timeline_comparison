@@ -59,7 +59,8 @@ generate() {
 -- Creates in schema AWRREPO, for every AWR view the report reads: the table
 -- with the view's name and columns, its unique index, a staging table for the
 -- pull (STG_*, global temporary), and its line in REPO_TABLES.
--- Called by repo/install.sql.  An object that exists is left as it is.
+-- Called by repo/install.sql.  An object that exists is left as it is, but for
+-- the <view>_UK indexes of the first versions: <view>_KEY takes their place.
 --
 -- VARCHAR2 lengths count characters, so a source with a single-byte character
 -- set fits into a UTF-8 repository.  The tables with history are partitioned
@@ -84,6 +85,17 @@ DECLARE
             DBMS_OUTPUT.PUT_LINE('failed: ' || p_name);
             RAISE;
     END mk;
+    -- An index of an earlier layout, after the new one has been built.  A repository
+    -- that holds data keeps an index for its readers all the time.
+    PROCEDURE replaced(p_name VARCHAR2) IS
+        v_n PLS_INTEGER;
+    BEGIN
+        SELECT COUNT(*) INTO v_n FROM all_objects WHERE owner = 'AWRREPO' AND object_name = p_name AND object_type = 'INDEX';
+        IF v_n > 0 THEN
+            EXECUTE IMMEDIATE 'DROP INDEX awrrepo.' || p_name;
+            DBMS_OUTPUT.PUT_LINE('index ' || p_name || ' replaced');
+        END IF;
+    END replaced;
     PROCEDURE reg(p_name VARCHAR2, p_kind VARCHAR2, p_key VARCHAR2, p_no NUMBER) IS
     BEGIN
         UPDATE awrrepo.repo_tables SET kind = p_kind, key_cols = p_key, load_no = p_no WHERE table_name = p_name;
@@ -92,6 +104,8 @@ DECLARE
         END IF;
     END reg;
 BEGIN
+    -- a pull may be writing to a table that gets a new index
+    EXECUTE IMMEDIATE 'ALTER SESSION SET ddl_lock_timeout = 600';
 SQL
     grep -v '^ *#' "$conf" | awk -F'|' -v cols="$cols" '
         function trim(x) { gsub(/^ +| +$/, "", x); return x }
@@ -129,9 +143,16 @@ SQL
                 printf "        (PARTITION p_first VALUES LESS THAN (DATE \0472020-01-01\047))"
             }
             printf "]\047);\n"
-            nk = split(key, k, /, */)
-            printf "    mk(\047%s_UK\047, \047CREATE UNIQUE INDEX awrrepo.%s_UK ON awrrepo.%s (%s%s)%s\047);\n", short, short, v, key, \
-                (part != "" ? ", " part : ""), (part != "" ? " LOCAL COMPRESS 3 STORAGE (INITIAL 64K)" : (kind == "SNAPSHOT" ? "" : " COMPRESS 1"))
+            ix = key (part != "" ? ", " part : ""); opt = (part != "" ? 3 : 1); nm = short "_UK"
+            if (part == "REPO_DATE") {
+                # what all rows of a snapshot share comes first and is stored once
+                # per leaf block: half the size.  Readers filter on DBID, SNAP_ID.
+                ix = key; sub(/, CON_DBID$/, "", ix); sub(/INSTANCE_NUMBER, /, "INSTANCE_NUMBER, CON_DBID, REPO_DATE, ", ix); opt = 5
+                nm = short "_KEY"
+            }
+            printf "    mk(\047%s\047, \047CREATE UNIQUE INDEX awrrepo.%s ON awrrepo.%s (%s)%s\047);\n", nm, nm, v, ix, \
+                (part != "" ? " LOCAL COMPRESS " opt " STORAGE (INITIAL 64K)" : (kind == "SNAPSHOT" ? "" : " COMPRESS 1"))
+            if (nm ~ /_KEY$/) printf "    replaced(\047%s_UK\047);\n", short
             if (extra != "")
                 printf "    mk(\047%s_IX\047, \047CREATE INDEX awrrepo.%s_IX ON awrrepo.%s (%s)%s\047);\n", short, short, v, extra, \
                     (part != "" ? " LOCAL COMPRESS 2 STORAGE (INITIAL 64K)" : "")

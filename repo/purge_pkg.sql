@@ -1,38 +1,81 @@
 -- repo/purge_pkg.sql -- package AWRREPO.AWR_PURGE.  Called by repo/install.sql.
 -- Removes the history that is older than REPO_SETTING.KEEP_DAYS (one value for
--- all sources, 400 = 13 months).  The scheduler job AWR_PURGE_JOB runs it daily.
+-- all sources, 400 = 13 months), and keeps the rest tidy.  The scheduler job
+-- AWR_PURGE_JOB runs DAILY every night.  By hand:
 --   EXEC awrrepo.awr_purge.purge            every source, and the old logs
 --   EXEC awrrepo.awr_purge.purge('PROD1')   one source
+--   EXEC awrrepo.awr_purge.compact(TRUE)    give free space back, all months
 --
--- How it works
---   * No purge and pull of a source at the same time: both hold its SRC_LOCK row.
---   * First, in one transaction, the old snapshots leave DBA_HIST_SNAPSHOT and
---     SRC_DB.FIRST_SNAP_ID moves up to the oldest one left.  From then on no
---     reader sees them.
---   * Then every table loses the rows below FIRST_SNAP_ID, in batches.  That
---     condition does not depend on this run: after an interruption the next
---     purge removes what is left.  Only the SQL texts are looked for just when
---     this purge removed rows or the one before did not end OK: the search reads
+-- How a purge works
+--   * It cuts at the first day of a month (AWR_ADMIN.CUT_DATE), so the tables
+--     with history lose whole partitions.
+--   * No purge and pull of a source at the same time: the caller's transaction
+--     holds the SRC_LOCK rows from start to end, everything else commits in
+--     autonomous transactions.
+--   * First the snapshots that began before the cut leave DBA_HIST_SNAPSHOT, one
+--     transaction per source.  From then on no reader sees them.
+--   * Then the partitions below the cut are dropped.  One that still has a
+--     snapshot of any source stays: that source could not be locked, or only
+--     one source is being purged.  The next purge of all sources drops it.
+--   * Then the rows of the one snapshot that crossed the cut are deleted from the
+--     partitions that stay, and the SQL texts that no row names any more.
+--   * No step depends on what this run did before: after an interruption the next
+--     purge removes what is left.  Only the texts are looked for just when this
+--     purge removed something or the one before did not end OK: the search reads
 --     all ASH and SQL statistics of the source.
---   * REMOVE_OLD is the only place that knows how rows leave a table.
---   * SQL texts that no row names any more go too.  The other names (segments,
---     services, users) stay: they are few, and a source still has most of them.
+--   * The other names (segments, services, users) stay: they are few, and a
+--     source still has most of them.
 CREATE OR REPLACE PACKAGE awrrepo.awr_purge AUTHID DEFINER AS
     -- Commits what the calling session has not committed yet.  One source that
     -- fails does not keep the others from being purged; raises at the end.
     PROCEDURE purge(p_alias VARCHAR2 DEFAULT NULL);
-    -- The daily job.  Leaves an existing one alone.
+
+    -- Rewrites the partitions of finished months, once each: every pull starts
+    -- new blocks, and rows that were deleted leave holes that a pull never
+    -- fills.  Such a partition is renamed from SYS_P<n> to M_<yyyy>_<mm>.
+    -- p_all: every partition, also those of this month and those done before,
+    -- for example after a drop_source.  Readers go on; a pull waits.
+    PROCEDURE compact(p_all BOOLEAN DEFAULT FALSE);
+
+    -- What the job runs: PURGE, COMPACT, and fresh optimizer statistics for the
+    -- tables that have grown by STALE_PERCENT.
+    PROCEDURE daily;
+    -- The daily job.  Leaves an existing one alone, but for what it calls.
     PROCEDURE make_job;
 END awr_purge;
 /
 CREATE OR REPLACE PACKAGE BODY awrrepo.awr_purge AS
 
     c_batch CONSTANT PLS_INTEGER := 50000;
+    c_wait  CONSTANT PLS_INTEGER := 60;    -- times 10 seconds for a source that is being pulled
+
+    TYPE alias_t IS TABLE OF src_db.alias%TYPE INDEX BY PLS_INTEGER;
+    TYPE part_t IS RECORD (
+        table_name     VARCHAR2(128),
+        partition_name VARCHAR2(128),
+        upto           DATE);              -- the partition holds rows before this
+    TYPE parts_t IS TABLE OF part_t INDEX BY PLS_INTEGER;
+    -- one source during a purge
+    TYPE work_t IS RECORD (
+        alias  src_db.alias%TYPE,
+        dbid   NUMBER,
+        log_id NUMBER,
+        last   purge_log.status%TYPE,      -- how its purge before this one ended
+        first  NUMBER,                     -- rows of older snapshots must go
+        begun  DATE,                       -- reports generated earlier too
+        snaps  NUMBER := 0,
+        n_rows NUMBER := 0);
+    TYPE works_t IS TABLE OF work_t INDEX BY PLS_INTEGER;
 
     PROCEDURE stop(p_msg VARCHAR2) IS
     BEGIN
         RAISE_APPLICATION_ERROR(-20104, SUBSTR(p_msg, 1, 2000));
     END stop;
+
+    PROCEDURE say(p_msg VARCHAR2) IS
+    BEGIN
+        DBMS_OUTPUT.PUT_LINE(p_msg);
+    END say;
 
     FUNCTION log_start(p_alias VARCHAR2, p_cut DATE) RETURN NUMBER IS
         PRAGMA AUTONOMOUS_TRANSACTION;
@@ -54,141 +97,338 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_purge AS
         COMMIT;
     END log_end;
 
-    -- Removes the rows of one table that belong to no snapshot any more.
-    -- p_first: the oldest snapshot that stays, p_begin: when it began.
-    PROCEDURE remove_old(p_table VARCHAR2, p_kind VARCHAR2, p_dbid NUMBER, p_first NUMBER, p_begin DATE, p_rows IN OUT NUMBER) IS
-        v_n NUMBER;
-    BEGIN
-        LOOP
-            IF p_kind = 'REPORTS' THEN
-                EXECUTE IMMEDIATE 'DELETE FROM ' || p_table || ' WHERE dbid = :1 AND generation_time < :2 AND ROWNUM <= :3' USING p_dbid, p_begin, c_batch;
-            ELSE
-                EXECUTE IMMEDIATE 'DELETE FROM ' || p_table || ' WHERE dbid = :1 AND snap_id < :2 AND ROWNUM <= :3' USING p_dbid, p_first, c_batch;
-            END IF;
-            v_n := SQL%ROWCOUNT;
-            COMMIT;
-            p_rows := p_rows + v_n;
-            EXIT WHEN v_n < c_batch;
-        END LOOP;
-    END remove_old;
-
-    -- The caller holds the lock of the source; this commits, hence autonomous.
-    PROCEDURE purge_source(p_alias VARCHAR2, p_cut DATE) IS
+    -- A line about something that is not one source: ALIAS is in parentheses.
+    PROCEDURE log_line(p_what VARCHAR2, p_started DATE, p_status VARCHAR2, p_cut DATE, p_msg VARCHAR2) IS
         PRAGMA AUTONOMOUS_TRANSACTION;
-        s       src_db%ROWTYPE;
-        v_id    NUMBER;
-        v_to    NUMBER;
-        v_begin DATE;
-        v_snaps NUMBER := 0;
-        v_rows  NUMBER := 0;
-        v_last  purge_log.status%TYPE;
-        v_msg   VARCHAR2(2000);
+    BEGIN
+        INSERT INTO purge_log (alias, started, ended, status, cut, message) VALUES (p_what, p_started, SYSDATE, p_status, p_cut, SUBSTR(p_msg, 1, 1000));
+        COMMIT;
+    END log_line;
+
+    -- The monthly partitions, oldest first, without the empty P_FIRST.
+    FUNCTION months RETURN parts_t IS
+        r      parts_t;
+        v_i    PLS_INTEGER;
+        v_text VARCHAR2(200);
+    BEGIN
+        FOR p IN (SELECT p.table_name, p.partition_name, p.high_value FROM user_tab_partitions p JOIN repo_tables t ON t.table_name = p.table_name
+                  WHERE  p.partition_name <> 'P_FIRST' ORDER BY p.partition_position, t.load_no) LOOP
+            v_text := p.high_value;   -- a LONG: TO_DATE(' 2026-01-01 ... or TIMESTAMP' 2026-01-01 ...
+            v_i := r.COUNT + 1;
+            r(v_i).table_name := p.table_name;
+            r(v_i).partition_name := p.partition_name;
+            r(v_i).upto := TO_DATE(REGEXP_SUBSTR(v_text, '\d{4}-\d\d-\d\d'), 'YYYY-MM-DD');
+        END LOOP;
+        RETURN r;
+    END months;
+
+    FUNCTION schema_mb RETURN NUMBER IS
+        v NUMBER;
+    BEGIN
+        SELECT NVL(SUM(bytes), 0) / 1048576 INTO v FROM user_segments;
+        RETURN v;
+    END schema_mb;
+
+    -- Step 1 of a source: its old snapshots leave the readers' sight.
+    FUNCTION hide_snapshots(p_alias VARCHAR2, p_cut DATE) RETURN work_t IS
+        PRAGMA AUTONOMOUS_TRANSACTION;
+        s    src_db%ROWTYPE;
+        w    work_t;
+        v_to NUMBER;
     BEGIN
         SELECT * INTO s FROM src_db WHERE alias = p_alias;
-        IF s.first_snap_id IS NULL THEN
-            RETURN;   -- nothing pulled yet
+        w.alias := s.alias;
+        w.dbid := s.dbid;
+        IF s.last_snap_id IS NULL THEN
+            RETURN w;   -- never pulled, LOG_ID stays empty
         END IF;
         -- NULL: the first purge of this source.  Before log_start, which adds a row.
-        SELECT MAX(status) KEEP (DENSE_RANK LAST ORDER BY purge_id) INTO v_last FROM purge_log WHERE alias = p_alias;
-        v_id := log_start(p_alias, p_cut);
-        SELECT MAX(snap_id) INTO v_to FROM dba_hist_snapshot WHERE dbid = s.dbid AND end_interval_time < p_cut;
-        IF v_to IS NOT NULL THEN
-            SELECT COUNT(DISTINCT snap_id) INTO v_snaps FROM dba_hist_snapshot WHERE dbid = s.dbid AND snap_id <= v_to;
-            DELETE FROM dba_hist_snapshot WHERE dbid = s.dbid AND snap_id <= v_to;
-            v_rows := SQL%ROWCOUNT;
-            -- a source that is not pulled any more can lose its last snapshot
-            SELECT NVL(MIN(snap_id), s.last_snap_id + 1) INTO s.first_snap_id FROM dba_hist_snapshot WHERE dbid = s.dbid;
-            UPDATE src_db SET first_snap_id = s.first_snap_id WHERE alias = s.alias;
+        SELECT MAX(status) KEEP (DENSE_RANK LAST ORDER BY purge_id) INTO w.last FROM purge_log WHERE alias = p_alias;
+        w.log_id := log_start(p_alias, p_cut);
+        BEGIN
+            SELECT MAX(snap_id) INTO v_to FROM dba_hist_snapshot WHERE dbid = s.dbid AND begin_interval_time < p_cut;
+            IF v_to IS NOT NULL THEN
+                SELECT COUNT(DISTINCT snap_id) INTO w.snaps FROM dba_hist_snapshot WHERE dbid = s.dbid AND snap_id <= v_to;
+                DELETE FROM dba_hist_snapshot WHERE dbid = s.dbid AND snap_id <= v_to;
+                w.n_rows := SQL%ROWCOUNT;
+            END IF;
+            -- Empty when a source that is not pulled any more has lost its last
+            -- snapshot: nothing is there, and the next pull goes on after LAST_SNAP_ID.
+            SELECT MIN(snap_id), CAST(MIN(begin_interval_time) AS DATE) INTO w.first, w.begun FROM dba_hist_snapshot WHERE dbid = s.dbid;
+            UPDATE src_db SET first_snap_id = w.first WHERE alias = s.alias AND DECODE(first_snap_id, w.first, 0, 1) = 1;
             COMMIT;
-        END IF;
-        SELECT NVL(CAST(MIN(begin_interval_time) AS DATE), p_cut) INTO v_begin FROM dba_hist_snapshot WHERE dbid = s.dbid AND snap_id = s.first_snap_id;
-        FOR t IN (SELECT table_name, kind FROM repo_tables WHERE kind IN ('STAT', 'ASH', 'REPORTS') ORDER BY load_no) LOOP
-            DBMS_APPLICATION_INFO.SET_MODULE('AWR_PURGE ' || s.alias, t.table_name);
-            remove_old(t.table_name, t.kind, s.dbid, s.first_snap_id, v_begin, v_rows);
+            w.first := NVL(w.first, s.last_snap_id + 1);
+            w.begun := NVL(w.begun, NVL(s.last_end_time, p_cut));
+        EXCEPTION
+            WHEN OTHERS THEN
+                ROLLBACK;
+                log_end(w.log_id, 'FAILED', 0, 0, SQLERRM);
+                RAISE;
+        END;
+        RETURN w;
+    END hide_snapshots;
+
+    -- Step 2: the partitions below the cut that no source needs.  Returns how
+    -- many it dropped.
+    FUNCTION drop_months(p_cut DATE) RETURN PLS_INTEGER IS
+        PRAGMA AUTONOMOUS_TRANSACTION;
+        v_parts parts_t := months;
+        v_start DATE := SYSDATE;
+        v_first DATE;
+        v_n     PLS_INTEGER := 0;
+        v_rows  NUMBER := 0;
+        v_r     NUMBER;
+        v_mb    NUMBER;
+    BEGIN
+        -- a snapshot has rows from the day it began
+        SELECT CAST(MIN(begin_interval_time) AS DATE) INTO v_first FROM dba_hist_snapshot;
+        FOR i IN 1 .. v_parts.COUNT LOOP
+            IF v_parts(i).upto <= LEAST(p_cut, NVL(v_first, p_cut)) THEN
+                IF v_n = 0 THEN
+                    v_mb := schema_mb;
+                END IF;
+                DBMS_APPLICATION_INFO.SET_MODULE('AWR_PURGE', v_parts(i).table_name || ' ' || v_parts(i).partition_name);
+                SELECT NVL(MAX(num_rows), 0) INTO v_r FROM user_tab_partitions WHERE table_name = v_parts(i).table_name AND partition_name = v_parts(i).partition_name;
+                EXECUTE IMMEDIATE 'ALTER TABLE ' || v_parts(i).table_name || ' DROP PARTITION ' || v_parts(i).partition_name;
+                v_n := v_n + 1;
+                v_rows := v_rows + v_r;
+            END IF;
         END LOOP;
-        IF v_rows > 0 OR v_last <> 'OK' THEN
+        IF v_n > 0 THEN
+            log_line('(partitions)', v_start, 'OK', p_cut, v_n || ' partitions dropped, about ' || v_rows || ' rows, ' || ROUND(v_mb - schema_mb) || ' MB');
+            say(v_n || ' partitions before ' || TO_CHAR(p_cut, 'YYYY-MM-DD') || ' dropped, about ' || v_rows || ' rows, ' || ROUND(v_mb - schema_mb) || ' MB');
+        END IF;
+        DBMS_APPLICATION_INFO.SET_MODULE(NULL, NULL);
+        RETURN v_n;
+    EXCEPTION
+        WHEN OTHERS THEN
+            DBMS_APPLICATION_INFO.SET_MODULE(NULL, NULL);
+            log_line('(partitions)', v_start, 'FAILED', p_cut, v_n || ' partitions dropped, then ' || SQLERRM);
+            RAISE;
+    END drop_months;
+
+    -- Step 3 of a source.  In the partitions below the cut nothing is deleted:
+    -- they are gone, or go as a whole when the last source lets go of them.
+    PROCEDURE remove_rest(w IN OUT NOCOPY work_t, p_cut DATE, p_dropped PLS_INTEGER) IS
+        PRAGMA AUTONOMOUS_TRANSACTION;
+        v_n   NUMBER;
+        v_msg VARCHAR2(2000);
+    BEGIN
+        FOR t IN (SELECT table_name, kind FROM repo_tables WHERE kind IN ('STAT', 'ASH', 'REPORTS') ORDER BY load_no) LOOP
+            DBMS_APPLICATION_INFO.SET_MODULE('AWR_PURGE ' || w.alias, t.table_name);
+            LOOP
+                IF t.kind = 'REPORTS' THEN
+                    EXECUTE IMMEDIATE 'DELETE FROM ' || t.table_name || ' WHERE dbid = :1 AND generation_time >= :2 AND generation_time < :3 AND ROWNUM <= :4'
+                        USING w.dbid, p_cut, w.begun, c_batch;
+                ELSE
+                    EXECUTE IMMEDIATE 'DELETE FROM ' || t.table_name || ' WHERE dbid = :1 AND snap_id < :2 AND ' || CASE t.kind WHEN 'ASH' THEN 'sample_time' ELSE 'repo_date' END
+                        || ' >= :3 AND ROWNUM <= :4' USING w.dbid, w.first, p_cut, c_batch;
+                END IF;
+                v_n := SQL%ROWCOUNT;
+                COMMIT;
+                w.n_rows := w.n_rows + v_n;
+                EXIT WHEN v_n < c_batch;
+            END LOOP;
+        END LOOP;
+        IF w.n_rows > 0 OR w.last <> 'OK' OR p_dropped > 0 THEN
             -- A purge that did not end OK can have removed the rows and not the texts.
-            DELETE FROM dba_hist_sqltext t WHERE dbid = s.dbid
-            AND    NOT EXISTS (SELECT 1 FROM dba_hist_sqlstat x WHERE x.dbid = s.dbid AND x.sql_id = t.sql_id)
-            AND    NOT EXISTS (SELECT 1 FROM dba_hist_active_sess_history x WHERE x.dbid = s.dbid AND x.sql_id = t.sql_id)
-            AND    NOT EXISTS (SELECT 1 FROM dba_hist_active_sess_history x WHERE x.dbid = s.dbid AND x.top_level_sql_id = t.sql_id)
-            AND    NOT EXISTS (SELECT 1 FROM dba_hist_reports x WHERE x.dbid = s.dbid AND x.key1 = t.sql_id);
-            v_rows := v_rows + SQL%ROWCOUNT;
+            DBMS_APPLICATION_INFO.SET_MODULE('AWR_PURGE ' || w.alias, 'DBA_HIST_SQLTEXT');
+            DELETE FROM dba_hist_sqltext t WHERE dbid = w.dbid
+            AND    NOT EXISTS (SELECT 1 FROM dba_hist_sqlstat x WHERE x.dbid = w.dbid AND x.sql_id = t.sql_id)
+            AND    NOT EXISTS (SELECT 1 FROM dba_hist_active_sess_history x WHERE x.dbid = w.dbid AND x.sql_id = t.sql_id)
+            AND    NOT EXISTS (SELECT 1 FROM dba_hist_active_sess_history x WHERE x.dbid = w.dbid AND x.top_level_sql_id = t.sql_id)
+            AND    NOT EXISTS (SELECT 1 FROM dba_hist_reports x WHERE x.dbid = w.dbid AND x.key1 = t.sql_id);
+            w.n_rows := w.n_rows + SQL%ROWCOUNT;
             COMMIT;
         END IF;
         DBMS_APPLICATION_INFO.SET_MODULE(NULL, NULL);
-        log_end(v_id, 'OK', v_snaps, v_rows, NULL);
-        DBMS_OUTPUT.PUT_LINE(s.alias || ': ' || v_snaps || ' snapshots before ' || TO_CHAR(p_cut, 'YYYY-MM-DD') || ' removed, ' || v_rows || ' rows in all');
+        log_end(w.log_id, 'OK', w.snaps, w.n_rows, NULL);
+        say(w.alias || ': ' || w.snaps || ' snapshots before ' || TO_CHAR(p_cut, 'YYYY-MM-DD') || ' removed, ' || w.n_rows || ' rows deleted');
     EXCEPTION
         WHEN OTHERS THEN
             v_msg := SQLERRM;
             ROLLBACK;
             DBMS_APPLICATION_INFO.SET_MODULE(NULL, NULL);
-            log_end(v_id, 'FAILED', v_snaps, v_rows, v_msg);
+            log_end(w.log_id, 'FAILED', w.snaps, w.n_rows, v_msg);
             RAISE;
-    END purge_source;
+    END remove_rest;
+
+    PROCEDURE trim_logs(p_cut DATE) IS
+        PRAGMA AUTONOMOUS_TRANSACTION;
+    BEGIN
+        -- 25 rows per pull: the detail is kept for 35 days only
+        DELETE FROM pull_log_table WHERE pull_id IN (SELECT pull_id FROM pull_log WHERE started < SYSDATE - 35);
+        DELETE FROM pull_log WHERE started < p_cut;
+        DELETE FROM purge_log WHERE started < p_cut;
+        COMMIT;
+    END trim_logs;
+
+    -- A dropped or rewritten partition waits for a pull that is writing.
+    PROCEDURE wait_for_tables IS
+    BEGIN
+        EXECUTE IMMEDIATE 'ALTER SESSION SET ddl_lock_timeout = 600';
+    END wait_for_tables;
 
     PROCEDURE purge(p_alias VARCHAR2 DEFAULT NULL) IS
-        v_keep NUMBER;
-        v_cut  DATE;
-        v_bad  VARCHAR2(2000);
-        v_n    PLS_INTEGER := 0;
+        v_cut     DATE := awr_admin.cut_date;
+        v_bad     VARCHAR2(2000);
+        v_todo    alias_t;
+        v_left    PLS_INTEGER;
+        v_works   works_t;
+        v_n       PLS_INTEGER := 0;
+        v_i       PLS_INTEGER;
+        v_ok      BOOLEAN := TRUE;
+        v_dropped PLS_INTEGER := 0;
 
-        PROCEDURE lock_source(p_name VARCHAR2) IS
+        PROCEDURE failed(p_name VARCHAR2, p_msg VARCHAR2) IS
         BEGIN
-            FOR i IN 1 .. 60 LOOP
-                IF awr_admin.try_lock(p_name) THEN
-                    RETURN;
-                END IF;
-                DBMS_SESSION.SLEEP(10);
-            END LOOP;
-            INSERT INTO purge_log (alias, started, ended, status, cut, message)
-            VALUES (p_name, SYSDATE, SYSDATE, 'FAILED', v_cut, 'a pull has been running for 10 minutes, nothing purged');
-            COMMIT;
-            stop('a pull of ' || p_name || ' has been running for 10 minutes, nothing purged');
-        END lock_source;
+            v_bad := SUBSTR(v_bad || CHR(10) || p_name || ': ' || p_msg, 1, 1900);
+        END failed;
     BEGIN
         COMMIT;
-        SELECT keep_days INTO v_keep FROM repo_setting;
-        v_cut := TRUNC(SYSDATE) - v_keep;
-        FOR s IN (SELECT alias FROM src_db WHERE p_alias IS NULL OR alias = UPPER(p_alias) ORDER BY alias) LOOP
-            v_n := v_n + 1;
-            BEGIN
-                lock_source(s.alias);
-                purge_source(s.alias, v_cut);
-            EXCEPTION
-                WHEN OTHERS THEN
-                    v_bad := SUBSTR(v_bad || CHR(10) || s.alias || ': ' || SQLERRM, 1, 1900);
-            END;
-            COMMIT;
-        END LOOP;
-        IF p_alias IS NULL THEN
-            -- 25 rows per pull: the detail is kept for 35 days only
-            DELETE FROM pull_log_table WHERE pull_id IN (SELECT pull_id FROM pull_log WHERE started < SYSDATE - 35);
-            DELETE FROM pull_log WHERE started < v_cut;
-            DELETE FROM purge_log WHERE started < v_cut;
-            COMMIT;
-        ELSIF v_n = 0 THEN
+        wait_for_tables;
+        SELECT alias BULK COLLECT INTO v_todo FROM src_db WHERE p_alias IS NULL OR alias = UPPER(p_alias) ORDER BY alias;
+        IF p_alias IS NOT NULL AND v_todo.COUNT = 0 THEN
             stop('there is no source ' || UPPER(p_alias) || ' in SRC_DB');
         END IF;
+        -- From here to the end this transaction holds the locks: no COMMIT in it.
+        FOR t IN 0 .. c_wait LOOP
+            v_i := v_todo.FIRST;
+            WHILE v_i IS NOT NULL LOOP
+                IF awr_admin.try_lock(v_todo(v_i)) THEN
+                    v_n := v_n + 1;
+                    v_works(v_n).alias := v_todo(v_i);
+                    v_todo.DELETE(v_i);
+                END IF;
+                v_i := v_todo.NEXT(v_i);
+            END LOOP;
+            EXIT WHEN v_todo.COUNT = 0 OR t = c_wait;
+            DBMS_SESSION.SLEEP(10);
+        END LOOP;
+        v_i := v_todo.FIRST;
+        WHILE v_i IS NOT NULL LOOP
+            log_line(v_todo(v_i), SYSDATE, 'FAILED', v_cut, 'a pull has been running for 10 minutes, nothing purged');
+            failed(v_todo(v_i), 'a pull of it has been running for 10 minutes, nothing purged');
+            v_i := v_todo.NEXT(v_i);
+        END LOOP;
+
+        FOR i IN 1 .. v_n LOOP
+            BEGIN
+                v_works(i) := hide_snapshots(v_works(i).alias, v_cut);
+            EXCEPTION
+                WHEN OTHERS THEN
+                    failed(v_works(i).alias, SQLERRM);
+            END;
+        END LOOP;
+
+        -- Only a source whose last pull ended before the cut can still write there.
+        FOR s IN (SELECT alias FROM src_db WHERE last_snap_id IS NOT NULL AND NVL(last_end_time, v_cut - 1) < v_cut) LOOP
+            v_ok := awr_admin.try_lock(s.alias) AND v_ok;
+        END LOOP;
+        IF v_ok THEN
+            BEGIN
+                v_dropped := drop_months(v_cut);
+            EXCEPTION
+                WHEN OTHERS THEN
+                    failed('partitions', SQLERRM);
+            END;
+        END IF;
+
+        FOR i IN 1 .. v_n LOOP
+            IF v_works(i).log_id IS NOT NULL THEN
+                BEGIN
+                    remove_rest(v_works(i), v_cut, v_dropped);
+                EXCEPTION
+                    WHEN OTHERS THEN
+                        failed(v_works(i).alias, SQLERRM);
+                END;
+            END IF;
+        END LOOP;
+        IF p_alias IS NULL THEN
+            trim_logs(v_cut);
+        END IF;
+        COMMIT;
         IF v_bad IS NOT NULL THEN
             stop('not purged:' || v_bad);
         END IF;
     END purge;
 
-    PROCEDURE make_job IS
-        v_n PLS_INTEGER;
+    PROCEDURE compact(p_all BOOLEAN DEFAULT FALSE) IS
+        PRAGMA AUTONOMOUS_TRANSACTION;
+        v_parts parts_t := months;
+        v_start DATE := SYSDATE;
+        v_open  DATE;
+        v_name  VARCHAR2(128);
+        v_n     PLS_INTEGER := 0;
+        v_mb    NUMBER := schema_mb;
     BEGIN
-        SELECT COUNT(*) INTO v_n FROM user_scheduler_jobs WHERE job_name = 'AWR_PURGE_JOB';
-        IF v_n = 0 THEN
+        COMMIT;
+        wait_for_tables;
+        -- a month is finished when every source has been pulled beyond its end
+        SELECT LEAST(TRUNC(SYSDATE), NVL(MIN(last_end_time), SYSDATE)) INTO v_open FROM src_db WHERE enabled = 'Y' AND last_end_time IS NOT NULL;
+        FOR i IN 1 .. v_parts.COUNT LOOP
+            IF p_all OR (v_parts(i).partition_name LIKE 'SYS\_P%' ESCAPE '\' AND v_parts(i).upto <= v_open) THEN
+                DBMS_APPLICATION_INFO.SET_MODULE('AWR_COMPACT', v_parts(i).table_name || ' ' || v_parts(i).partition_name);
+                EXECUTE IMMEDIATE 'ALTER TABLE ' || v_parts(i).table_name || ' MOVE PARTITION ' || v_parts(i).partition_name || ' UPDATE INDEXES';
+                v_n := v_n + 1;
+                v_name := 'M_' || TO_CHAR(ADD_MONTHS(v_parts(i).upto, -1), 'YYYY_MM');
+                -- last, so that a partition with this name is a finished one
+                IF v_parts(i).upto <= v_open AND v_parts(i).partition_name <> v_name THEN
+                    EXECUTE IMMEDIATE 'ALTER TABLE ' || v_parts(i).table_name || ' RENAME PARTITION ' || v_parts(i).partition_name || ' TO ' || v_name;
+                END IF;
+            END IF;
+        END LOOP;
+        DBMS_APPLICATION_INFO.SET_MODULE(NULL, NULL);
+        IF v_n > 0 THEN
+            log_line('(compaction)', v_start, 'OK', v_open, v_n || ' partitions rewritten, ' || ROUND(v_mb - schema_mb) || ' MB less');
+            say(v_n || ' partitions rewritten, ' || ROUND(v_mb - schema_mb) || ' MB less');
+        END IF;
+        COMMIT;
+    EXCEPTION
+        WHEN OTHERS THEN
+            DBMS_APPLICATION_INFO.SET_MODULE(NULL, NULL);
+            log_line('(compaction)', v_start, 'FAILED', NVL(v_open, v_start), v_n || ' partitions rewritten, then ' || SQLERRM);
+            RAISE;
+    END compact;
+
+    PROCEDURE daily IS
+        v_bad VARCHAR2(4000);
+    BEGIN
+        BEGIN
+            purge;
+        EXCEPTION
+            WHEN OTHERS THEN
+                v_bad := SQLERRM;
+        END;
+        BEGIN
+            compact;
+        EXCEPTION
+            WHEN OTHERS THEN
+                v_bad := v_bad || CASE WHEN v_bad IS NOT NULL THEN CHR(10) END || 'not rewritten: ' || SQLERRM;
+        END;
+        -- The database's own nightly task does the same; where that is switched
+        -- off, or its window is too short, this is what keeps the plans right.
+        DBMS_STATS.GATHER_SCHEMA_STATS(ownname => 'AWRREPO', options => 'GATHER AUTO', degree => 1);
+        IF v_bad IS NOT NULL THEN
+            stop(v_bad);
+        END IF;
+    END daily;
+
+    PROCEDURE make_job IS
+        v_action VARCHAR2(4000);
+    BEGIN
+        SELECT MAX(job_action) INTO v_action FROM user_scheduler_jobs WHERE job_name = 'AWR_PURGE_JOB';
+        IF v_action IS NULL THEN
             DBMS_SCHEDULER.CREATE_JOB(
                 job_name        => 'AWRREPO.AWR_PURGE_JOB',
                 job_type        => 'STORED_PROCEDURE',
-                job_action      => 'AWRREPO.AWR_PURGE.PURGE',
+                job_action      => 'AWRREPO.AWR_PURGE.DAILY',
                 start_date      => SYSTIMESTAMP,
                 repeat_interval => 'FREQ=DAILY;BYHOUR=2;BYMINUTE=50;BYSECOND=0',
                 enabled         => TRUE,
-                comments        => 'AWR repository: removes history older than REPO_SETTING.KEEP_DAYS');
+                comments        => 'AWR repository: removes history older than REPO_SETTING.KEEP_DAYS, rewrites finished months');
+        ELSIF v_action <> 'AWRREPO.AWR_PURGE.DAILY' THEN
+            DBMS_SCHEDULER.SET_ATTRIBUTE('AWRREPO.AWR_PURGE_JOB', 'job_action', 'AWRREPO.AWR_PURGE.DAILY');   -- from before COMPACT
         END IF;
     END make_job;
 END awr_purge;

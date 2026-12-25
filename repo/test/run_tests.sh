@@ -408,7 +408,7 @@ gone_hole() {
 COMMIT;"
     in_repo "SELECT CASE WHEN (SELECT MAX(snap_id) FROM $G.dba_hist_snapshot) > last_snap_id + 1 THEN 'hole' END FROM awrrepo.src_db WHERE alias = 'GONE';"
     is 'hole: the source has purged snapshots that were not pulled' 'hole'
-    in_repo '@repo/status.sql GONE QUICK';                                says 'hole: status warns before the next pull' 'GAP        the source has purged the snapshots'
+    in_repo '@repo/status.sql GONE QUICK';                                says 'hole: status warns before the next pull' 'before they were pulled: '
     in_repo "EXEC awrrepo.awr_pull.pull('GONE')";                         says 'hole: the pull says so' 'WARNING: GAP: the source no longer has'
     in_repo "SELECT CASE WHEN message LIKE 'GAP: the source no longer has%' THEN status END FROM awrrepo.pull_log WHERE pull_id = (SELECT MAX(pull_id) FROM awrrepo.pull_log WHERE alias = 'GONE');"
     is 'hole: the log says so' 'GAP'
@@ -467,6 +467,7 @@ gone_retention() {
     kill_waiting 'AWR_PURGE GONE';                                        says 'retention: a purge is killed halfway' 'killed 1'
     wait "$PURGE"
     let_go
+    in_repo '@repo/status.sql GONE QUICK';                                says 'retention: status says that the purge was cut off' 'CUT OFF: its session ended first'
     rows_of "$G_DBID" '>= 0'
     if [ "$ROWS" -gt $((mine + 1)) ] && [ "$ROWS" -lt "$old" ]; then ok "retention: part of the old rows is left ($ROWS)"; else bad "retention: part of the old rows is left ($ROWS)"; fi
     in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot WHERE dbid = $G_DBID AND end_interval_time < SYSDATE - 401;"

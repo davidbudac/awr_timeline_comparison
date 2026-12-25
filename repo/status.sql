@@ -59,6 +59,10 @@ BEGIN
         SELECT keep_days INTO v_n FROM awrrepo.repo_setting;
         say('retention  ' || v_n || ' days, for every source');
         say_job('purge job  ', 'AWR_PURGE_JOB');
+        FOR p IN (SELECT alias, MAX(started) AS started, MAX(status || ', ' || message) KEEP (DENSE_RANK LAST ORDER BY purge_id) AS text FROM awrrepo.purge_log
+                  WHERE  alias LIKE '(%' GROUP BY alias ORDER BY alias DESC) LOOP
+            say('           ' || p.alias || ' ' || TO_CHAR(p.started, 'YYYY-MM-DD HH24:MI') || ', ' || p.text);
+        END LOOP;
         say('.');
     END IF;
     FOR s IN (SELECT d.*, (SELECT COUNT(DISTINCT snap_id) FROM awrrepo.dba_hist_snapshot x WHERE x.dbid = d.dbid) AS snaps,
@@ -87,7 +91,15 @@ BEGIN
         END IF;
         say_job('job        ', 'AWR_PULL_' || s.alias);
         FOR p IN (SELECT started, status, snapshots, cut, message FROM awrrepo.purge_log WHERE alias = s.alias ORDER BY purge_id DESC FETCH FIRST 1 ROW ONLY) LOOP
-            say('last purge ' || TO_CHAR(p.started, 'YYYY-MM-DD HH24:MI') || ', ' || p.status || ', ' || p.snapshots || ' snapshots before ' || TO_CHAR(p.cut, 'YYYY-MM-DD')
+            v_text := p.status;
+            IF p.status = 'RUNNING' THEN
+                v_free := awrrepo.awr_admin.try_lock(s.alias);
+                ROLLBACK;
+                IF v_free THEN
+                    v_text := 'CUT OFF: its session ended first, the next purge removes the rest';
+                END IF;
+            END IF;
+            say('last purge ' || TO_CHAR(p.started, 'YYYY-MM-DD HH24:MI') || ', ' || v_text || ', ' || p.snapshots || ' snapshots before ' || TO_CHAR(p.cut, 'YYYY-MM-DD')
                 || CASE WHEN p.message IS NOT NULL THEN ', ' || p.message END);
         END LOOP;
         say('snapshots  ' || s.snaps || CASE WHEN s.snaps > 0 THEN ', ' || s.first_snap_id || ' to ' || s.last_snap_id || ', '
@@ -99,13 +111,13 @@ BEGIN
             -- a purge that was faster than the pull, or dropped on the source
             say('HOLE       snapshots ' || g.lo || ' to ' || g.hi || ' are not in the repository');
         END LOOP;
-        IF s.first_snap_id IS NOT NULL THEN
+        IF s.last_end_time IS NOT NULL THEN
             BEGIN
                 v_lag := awrrepo.awr_pull.lag_of(s.alias);
                 say('lag        ' || v_lag.snapshots || ' snapshots, ' || v_lag.minutes || ' minutes; ' || v_lag.closed || ' of them ready to be pulled. Newest on the source: '
                     || v_lag.newest_snap_id || ', ' || TO_CHAR(v_lag.newest_end, 'YYYY-MM-DD HH24:MI'));
-                IF v_lag.lost_from IS NOT NULL THEN
-                    say('GAP        the source has purged the snapshots ' || v_lag.lost_from || ' to ' || v_lag.lost_to || ' before they were pulled');
+                IF v_lag.lost > 0 THEN
+                    say('GAP        the source has purged ' || v_lag.lost || ' snapshot(s) before they were pulled: ' || v_lag.lost_list);
                 END IF;
                 IF NOT v_quick THEN
                     v_chk := awrrepo.awr_pull.compare(s.alias);

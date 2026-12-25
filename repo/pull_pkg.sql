@@ -42,8 +42,8 @@ CREATE OR REPLACE PACKAGE awrrepo.awr_pull AUTHID DEFINER AS
         snapshots      NUMBER,    -- on the source, above the last pulled one
         closed         NUMBER,    -- of these, ready for the next pull
         minutes        NUMBER,    -- from the last pulled to the newest snapshot
-        lost_from      NUMBER,    -- purged on the source, never pulled
-        lost_to        NUMBER);
+        lost           NUMBER,    -- purged on the source, never pulled
+        lost_list      VARCHAR2(300));
     FUNCTION lag_of(p_alias VARCHAR2) RETURN lag_t;
 
     -- One table against the source.  With snapshots: rows of the snapshots that
@@ -70,6 +70,8 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
     busy_waited EXCEPTION;
     PRAGMA EXCEPTION_INIT(busy_waited, -30006);
 
+    TYPE num_t  IS TABLE OF NUMBER;
+    TYPE date_t IS TABLE OF DATE;
     TYPE num_by_name IS TABLE OF NUMBER INDEX BY VARCHAR2(128);
     g_rows  num_by_name;   -- rows, seconds reading, seconds writing per table
     g_read  num_by_name;
@@ -122,6 +124,16 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
     BEGIN
         RETURN REGEXP_REPLACE(REPLACE(p_key, ', ', ' AND '), '([A-Z_#]+)( AND |$)', 'l.\1 = r.\1\2');
     END key_join;
+
+    -- Counts and lists the snapshot numbers that are missing between two that
+    -- follow each other: the source has purged them, or somebody dropped them.
+    PROCEDURE add_gap(p_prev NUMBER, p_next NUMBER, p_lost IN OUT NUMBER, p_list IN OUT VARCHAR2) IS
+    BEGIN
+        IF p_next > p_prev + 1 THEN
+            p_lost := p_lost + p_next - p_prev - 1;
+            p_list := SUBSTR(p_list || CASE WHEN p_list IS NOT NULL THEN ', ' END || (p_prev + 1) || ' to ' || (p_next - 1), 1, 300);
+        END IF;
+    END add_gap;
 
     -- ------------------------------------------------------------------
     -- log (autonomous, so that it survives a failed pull)
@@ -205,7 +217,8 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
             stop('another session has locked the registry row of ' || UPPER(p_alias));
     END lock_row;
 
-    -- Copies the rows of snapshots p_lo + 1 .. p_hi into the staging tables.
+    -- Copies the rows of snapshots p_lo + 1 .. p_hi into the staging tables, and
+    -- the reports generated from p_from on, up to p_to.
     PROCEDURE stage(s src_db%ROWTYPE, p_lo NUMBER, p_hi NUMBER, p_from DATE, p_to DATE) IS
         v_t NUMBER;
     BEGIN
@@ -215,10 +228,10 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
             IF t.kind = 'REPORTS' THEN
                 -- Reports are filed under V$DATABASE.DBID, also those of a PDB.
                 -- They are stored under the registered DBID, where the report
-                -- looks for them.  An hour of overlap catches late ones.
+                -- looks for them.
                 EXECUTE IMMEDIATE 'INSERT INTO ' || stage_of(t.table_name) || ' (' || cols(t.table_name) || ') SELECT '
                     || REPLACE(cols(t.table_name), '"DBID"', TO_CHAR(s.dbid)) || ' FROM ' || t.table_name || '@' || s.db_link
-                    || ' WHERE dbid = :1 AND generation_time > :2 AND generation_time <= :3' USING s.src_dbid, p_from - 1/24, p_to;
+                    || ' WHERE dbid = :1 AND generation_time >= :2 AND generation_time <= :3' USING s.src_dbid, p_from, p_to;
             ELSE
                 EXECUTE IMMEDIATE 'INSERT INTO ' || stage_of(t.table_name) || ' (' || cols(t.table_name) || ') SELECT ' || cols(t.table_name)
                     || ' FROM ' || t.table_name || '@' || s.db_link || ' WHERE dbid = :1 AND snap_id > :2 AND snap_id <= :3' USING s.dbid, p_lo, p_hi;
@@ -360,16 +373,16 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
     -- all the time, hence autonomous.
     PROCEDURE run_pull(p_alias VARCHAR2, p_max_days NUMBER) IS
         PRAGMA AUTONOMOUS_TRANSACTION;
-        TYPE num_t  IS TABLE OF NUMBER;
-        TYPE date_t IS TABLE OF DATE;
         s       src_db%ROWTYPE;
         v_ids   num_t;
         v_ends  date_t;
+        v_begs  date_t;
         v_now   DATE;
         v_i     PLS_INTEGER;
         v_j     PLS_INTEGER;
         v_lo    NUMBER;
         v_from  DATE;
+        v_begun DATE;
         v_to    DATE;
         v_new   BOOLEAN;
         v_done  PLS_INTEGER := 0;
@@ -378,11 +391,9 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
         v_t     NUMBER;
         v_msg   VARCHAR2(4000);
         v_hole  VARCHAR2(500);
-        v_list  VARCHAR2(400);
-        v_lost  PLS_INTEGER := 0;
-        v_gap   PLS_INTEGER;
-        v_prev  NUMBER;
-        v_keep  NUMBER;
+        v_list  VARCHAR2(300);
+        v_lost  NUMBER := 0;
+        v_gap   NUMBER;
     BEGIN
         g_pull_id := NULL;
         -- before the first use of the link: a session that hangs there can be found
@@ -398,14 +409,14 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
         run('ALTER SESSION SET temp_undo_enabled = FALSE');
         awr_admin.refresh_identity(s.alias);
         v_now := remote_now(s.db_link);
-        SELECT keep_days INTO v_keep FROM repo_setting;
-        EXECUTE IMMEDIATE 'SELECT snap_id, CAST(MAX(end_interval_time) AS DATE) FROM dba_hist_snapshot@' || s.db_link
-            || ' WHERE dbid = :1 AND snap_id > :2 GROUP BY snap_id'
-            || ' HAVING CAST(MAX(end_interval_time) AS DATE) >= :3 AND CAST(MAX(end_interval_time) AS DATE) <= :4 ORDER BY snap_id'
-            BULK COLLECT INTO v_ids, v_ends
-            -- the first pull takes nothing that the next purge would remove
-            USING s.dbid, NVL(s.last_snap_id, -1), CASE WHEN s.last_snap_id IS NULL THEN GREATEST(NVL(s.backfill_from, DATE '1900-01-01'), TRUNC(SYSDATE) - v_keep)
-                  ELSE DATE '1900-01-01' END, v_now - awr_admin.settle_min / 1440;
+        EXECUTE IMMEDIATE 'SELECT snap_id, CAST(MAX(end_interval_time) AS DATE), CAST(MIN(begin_interval_time) AS DATE) FROM dba_hist_snapshot@' || s.db_link
+            || ' WHERE dbid = :1 AND snap_id > :2 GROUP BY snap_id HAVING CAST(MAX(end_interval_time) AS DATE) <= :3'
+            || ' AND CAST(MAX(end_interval_time) AS DATE) >= :4 AND MIN(begin_interval_time) >= :5 ORDER BY snap_id'
+            BULK COLLECT INTO v_ids, v_ends, v_begs
+            USING s.dbid, NVL(s.last_snap_id, -1), v_now - awr_admin.settle_min / 1440,
+                  CASE WHEN s.last_snap_id IS NULL AND s.backfill_from IS NOT NULL THEN s.backfill_from ELSE DATE '1900-01-01' END,
+                  -- the first pull takes nothing that the next purge would remove
+                  CASE WHEN s.last_snap_id IS NULL THEN awr_admin.cut_date ELSE DATE '1900-01-01' END;
         COMMIT;
         v_new := s.first_snap_id IS NULL;
         IF s.last_snap_id IS NULL AND v_ids.COUNT > 0 THEN
@@ -416,6 +427,12 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
         END IF;
         v_lo := s.last_snap_id;
         v_from := s.last_end_time;
+        -- Reports go back to where the first snapshot kept here began, as far as
+        -- the purge leaves them.  From pull to pull an hour overlaps, for late ones.
+        SELECT CAST(MIN(begin_interval_time) AS DATE) INTO v_begun FROM dba_hist_snapshot WHERE dbid = s.dbid;
+        IF v_begun IS NULL AND v_ids.COUNT > 0 THEN
+            v_begun := v_begs(1);
+        END IF;
         v_i := 1;
         WHILE v_i <= v_ids.COUNT AND v_done < NVL(p_max_days, 1e6) LOOP
             v_t := DBMS_UTILITY.GET_TIME;
@@ -426,11 +443,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
             END LOOP;
             v_gap := v_lost;
             FOR i IN v_i .. v_j LOOP
-                v_prev := CASE WHEN i = v_i THEN v_lo ELSE v_ids(i - 1) END;
-                IF v_ids(i) > v_prev + 1 THEN
-                    v_lost := v_lost + v_ids(i) - v_prev - 1;
-                    v_list := SUBSTR(v_list || CASE WHEN v_list IS NOT NULL THEN ', ' END || (v_prev + 1) || ' to ' || (v_ids(i) - 1), 1, 300);
-                END IF;
+                add_gap(CASE WHEN i = v_i THEN v_lo ELSE v_ids(i - 1) END, v_ids(i), v_lost, v_list);
             END LOOP;
             IF v_lost > v_gap THEN
                 -- noted before the batch is stored: after a kill nobody asks again
@@ -439,7 +452,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
             END IF;
             v_to := v_ends(v_j);
             DBMS_APPLICATION_INFO.SET_MODULE('AWR_PULL ' || s.alias, 'snapshots ' || v_ids(v_i) || '-' || v_ids(v_j));
-            stage(s, v_lo, v_ids(v_j), NVL(v_from, v_ends(v_i)), v_to);
+            stage(s, v_lo, v_ids(v_j), GREATEST(NVL(v_from - 1/24, v_begun), v_begun), v_to);
             load_names(s);
             check_batch(s, v_lo, v_ids(v_i), v_ids(v_j), v_j - v_i + 1);
             load_batch(s.alias, v_lo, v_ids(v_j), v_ids(v_i), TRUNC(v_ends(v_i)), v_to);
@@ -514,7 +527,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
         s src_db%ROWTYPE;
     BEGIN
         SELECT * INTO s FROM src_db WHERE alias = UPPER(p_alias);
-        IF s.first_snap_id IS NULL THEN
+        IF s.last_end_time IS NULL THEN
             stop('nothing has been pulled from ' || s.alias || ' yet');
         END IF;
         RETURN s;
@@ -524,21 +537,28 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
     END pulled_source;
 
     FUNCTION lag_of(p_alias VARCHAR2) RETURN lag_t IS
-        s src_db%ROWTYPE := pulled_source(p_alias);
-        r lag_t;
-        v_next NUMBER;
+        s       src_db%ROWTYPE := pulled_source(p_alias);
+        r       lag_t;
+        v_ids   num_t;
+        v_ends  date_t;
+        v_ready DATE;
     BEGIN
-        EXECUTE IMMEDIATE 'SELECT MAX(snap_id), CAST(MAX(end_interval_time) AS DATE), COUNT(DISTINCT CASE WHEN snap_id > :1 THEN snap_id END),'
-            || ' COUNT(DISTINCT CASE WHEN snap_id > :2 AND end_interval_time <= :3 THEN snap_id END), MIN(CASE WHEN snap_id > :4 THEN snap_id END)'
-            || ' FROM dba_hist_snapshot@' || s.db_link || ' WHERE dbid = :5'
-            INTO r.newest_snap_id, r.newest_end, r.snapshots, r.closed, v_next
-            USING s.last_snap_id, s.last_snap_id, remote_now(s.db_link) - awr_admin.settle_min / 1440, s.last_snap_id, s.dbid;
+        v_ready := remote_now(s.db_link) - awr_admin.settle_min / 1440;
+        EXECUTE IMMEDIATE 'SELECT snap_id, CAST(MAX(end_interval_time) AS DATE) FROM dba_hist_snapshot@' || s.db_link
+            || ' WHERE dbid = :1 AND snap_id > :2 GROUP BY snap_id ORDER BY snap_id' BULK COLLECT INTO v_ids, v_ends USING s.dbid, s.last_snap_id;
         COMMIT;
+        r.newest_snap_id := s.last_snap_id;
+        r.newest_end := s.last_end_time;
+        r.snapshots := v_ids.COUNT;
+        r.closed := 0;
+        r.lost := 0;
+        FOR i IN 1 .. v_ids.COUNT LOOP
+            add_gap(r.newest_snap_id, v_ids(i), r.lost, r.lost_list);
+            r.newest_snap_id := v_ids(i);
+            r.newest_end := v_ends(i);
+            r.closed := r.closed + CASE WHEN v_ends(i) <= v_ready THEN 1 ELSE 0 END;
+        END LOOP;
         r.minutes := GREATEST(ROUND((r.newest_end - s.last_end_time) * 1440), 0);
-        IF v_next > s.last_snap_id + 1 THEN
-            r.lost_from := s.last_snap_id + 1;
-            r.lost_to := v_next - 1;
-        END IF;
         RETURN r;
     END lag_of;
 
@@ -575,7 +595,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
                 v_key := REGEXP_REPLACE(t.key_cols, '^DBID, ');
                 EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM (SELECT ' || v_key || ' FROM ' || t.table_name || '@' || s.db_link
                     || ' r WHERE dbid = ' || CASE t.kind WHEN 'REPORTS' THEN s.src_dbid ELSE s.dbid END
-                    || CASE t.kind WHEN 'REPORTS' THEN ' AND generation_time <= :1 AND generation_time >= (SELECT CAST(MIN(end_interval_time) AS DATE) FROM dba_hist_snapshot WHERE dbid = :2)'
+                    || CASE t.kind WHEN 'REPORTS' THEN ' AND generation_time <= :1 AND generation_time >= (SELECT CAST(MIN(begin_interval_time) AS DATE) FROM dba_hist_snapshot WHERE dbid = :2)'
                                    WHEN 'SQLTEXT' THEN ' AND :1 IS NOT NULL AND (sql_id, con_dbid) IN (SELECT sql_id, con_dbid FROM dba_hist_sqlstat WHERE dbid = :2)'
                                    ELSE ' AND :1 IS NOT NULL AND :2 IS NOT NULL' END
                     || ' MINUS SELECT ' || v_key || ' FROM ' || t.table_name || ' WHERE dbid = :3)'
