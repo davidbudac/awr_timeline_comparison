@@ -25,7 +25,9 @@ release bumps `awr_version`).
   the lag behind the source, gaps, and compares every table with the source.
   A pull that finds snapshots purged before they were pulled ends with status
   `GAP`; one whose session was killed is marked `KILLED` by the next.
-  `awr_admin.set_enabled` switches a source off and on. To upgrade, run
+  `awr_admin.set_enabled` switches a source off and on. A purge that was
+  interrupted is finished by the next one, the unused SQL texts included, and
+  `status.sql` warns of a pull that has been running for 3 hours. To upgrade, run
   `repo/install.sql` again: it makes the jobs of the sources that exist.
 - **README: `CONTAINER_DATA`.** A dedicated report user in a CDB root needs it,
   or it sees only the root's own AWR rows, without an error.

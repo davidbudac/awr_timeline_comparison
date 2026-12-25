@@ -385,6 +385,8 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
         v_keep  NUMBER;
     BEGIN
         g_pull_id := NULL;
+        -- before the first use of the link: a session that hangs there can be found
+        DBMS_APPLICATION_INFO.SET_MODULE('AWR_PULL ' || UPPER(p_alias), 'start');
         SELECT * INTO s FROM src_db WHERE alias = UPPER(p_alias);
         IF s.enabled = 'Y' THEN
             log_start(s);

@@ -35,6 +35,7 @@ DECLARE
     v_chk   awrrepo.awr_pull.checks_t;
     v_none  awrrepo.awr_pull.checks_t;
     v_up    BOOLEAN;
+    v_free  BOOLEAN;
     v_text  VARCHAR2(400);
 
     PROCEDURE say(p_msg VARCHAR2) IS
@@ -72,9 +73,14 @@ BEGIN
             || CASE WHEN s.last_snap_id IS NULL THEN '. The job waits for the first pull: EXEC awrrepo.awr_pull.pull(''' || s.alias || ''')' END);
         FOR p IN (SELECT started FROM awrrepo.pull_log WHERE alias = s.alias AND status = 'RUNNING' ORDER BY pull_id DESC FETCH FIRST 1 ROW ONLY) LOOP
             -- whoever holds the lock is alive
-            say(CASE WHEN awrrepo.awr_admin.try_lock(s.alias) THEN 'CUT OFF    the pull started ' ELSE 'running    a pull, since ' END
+            v_free := awrrepo.awr_admin.try_lock(s.alias);
+            say(CASE WHEN v_free THEN 'CUT OFF    the pull started ' ELSE 'running    a pull, since ' END
                 || TO_CHAR(p.started, 'YYYY-MM-DD HH24:MI'));
             ROLLBACK;
+            IF NOT v_free AND p.started < SYSDATE - 3 / 24 THEN
+                say('WARNING    that is ' || TRUNC((SYSDATE - p.started) * 24) || ' hours ago. Unless it is a large first pull, look at its session: MODULE = ''AWR_PULL ' || s.alias || '''.');
+                say('           It can wait for a link that hangs. Until it ends, the source is neither pulled nor purged.');
+            END IF;
         END LOOP;
         IF s.last_error IS NOT NULL THEN
             say('LAST ERROR ' || s.last_error);

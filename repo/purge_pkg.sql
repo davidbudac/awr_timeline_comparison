@@ -11,7 +11,9 @@
 --     reader sees them.
 --   * Then every table loses the rows below FIRST_SNAP_ID, in batches.  That
 --     condition does not depend on this run: after an interruption the next
---     purge removes what is left.
+--     purge removes what is left.  Only the SQL texts are looked for just when
+--     this purge removed rows or the one before did not end OK: the search reads
+--     all ASH and SQL statistics of the source.
 --   * REMOVE_OLD is the only place that knows how rows leave a table.
 --   * SQL texts that no row names any more go too.  The other names (segments,
 --     services, users) stay: they are few, and a source still has most of them.
@@ -37,7 +39,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_purge AS
         v_id NUMBER;
     BEGIN
         -- this session holds the lock of the source, so these are dead
-        UPDATE purge_log SET status = 'KILLED', message = 'the session ended before the purge did; the next one removed the rest'
+        UPDATE purge_log SET status = 'KILLED', message = 'cancelled, or its session ended first; the next purge that ends OK removes the rest'
         WHERE  alias = p_alias AND status = 'RUNNING';
         INSERT INTO purge_log (alias, started, status, cut) VALUES (p_alias, SYSDATE, 'RUNNING', p_cut) RETURNING purge_id INTO v_id;
         COMMIT;
@@ -79,12 +81,15 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_purge AS
         v_begin DATE;
         v_snaps NUMBER := 0;
         v_rows  NUMBER := 0;
+        v_last  purge_log.status%TYPE;
         v_msg   VARCHAR2(2000);
     BEGIN
         SELECT * INTO s FROM src_db WHERE alias = p_alias;
         IF s.first_snap_id IS NULL THEN
             RETURN;   -- nothing pulled yet
         END IF;
+        -- NULL: the first purge of this source.  Before log_start, which adds a row.
+        SELECT MAX(status) KEEP (DENSE_RANK LAST ORDER BY purge_id) INTO v_last FROM purge_log WHERE alias = p_alias;
         v_id := log_start(p_alias, p_cut);
         SELECT MAX(snap_id) INTO v_to FROM dba_hist_snapshot WHERE dbid = s.dbid AND end_interval_time < p_cut;
         IF v_to IS NOT NULL THEN
@@ -101,9 +106,8 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_purge AS
             DBMS_APPLICATION_INFO.SET_MODULE('AWR_PURGE ' || s.alias, t.table_name);
             remove_old(t.table_name, t.kind, s.dbid, s.first_snap_id, v_begin, v_rows);
         END LOOP;
-        IF v_rows > 0 THEN
-            -- After an interruption the texts wait for the next purge that removes
-            -- something: that is the next day.
+        IF v_rows > 0 OR v_last <> 'OK' THEN
+            -- A purge that did not end OK can have removed the rows and not the texts.
             DELETE FROM dba_hist_sqltext t WHERE dbid = s.dbid
             AND    NOT EXISTS (SELECT 1 FROM dba_hist_sqlstat x WHERE x.dbid = s.dbid AND x.sql_id = t.sql_id)
             AND    NOT EXISTS (SELECT 1 FROM dba_hist_active_sess_history x WHERE x.dbid = s.dbid AND x.sql_id = t.sql_id)

@@ -145,12 +145,19 @@ move, for example after a restart of the source.
 **When a pull fails**, the message is in `PULL_LOG` and in `SRC_DB.LAST_ERROR`, and
 the job counts as failed in the scheduler. Its next run tries again from the
 same snapshot. Nothing sends a mail: watch `LAST_ERROR` and `LAST_PULL`, or the
-scheduler's failures. A job on a link that hangs stays `running` in `status.sql`.
+scheduler's failures. A pull has no time limit. While one waits for a link that
+hangs, its source is neither pulled nor purged; `status.sql` shows `running` and,
+after 3 hours, a `WARNING`. Ending that session (`MODULE` is `AWR_PULL <ALIAS>`)
+frees the source.
 
 ```sql
 EXEC awrrepo.awr_admin.set_enabled('PROD1', 'N')     -- no pull at all, 'Y' allows it again
 EXEC DBMS_SCHEDULER.DISABLE('AWRREPO.AWR_PULL_PROD1')   -- only by hand
 ```
+
+`set_enabled` leaves the job in the scheduler: it starts as before and ends at
+once. A pull that is running stops before its next day and is logged as `FAILED`,
+"source PROD1 is disabled"; what it has stored stays.
 
 **Retention** is one number for all sources, 400 days (13 months):
 
@@ -160,9 +167,10 @@ EXEC awrrepo.awr_purge.purge                                  -- now, not tonigh
 ```
 
 A purge first takes the old snapshots away from the readers, then deletes their
-rows from each table in batches of 50,000. If it is interrupted, the next one
-removes the rest. SQL texts that no remaining row names go too; names of
-segments, services and users stay. A source is purged while no pull of it runs,
+rows from each table in batches of 50,000. SQL texts that no remaining row names
+go last, in one transaction; names of segments, services and users stay. If a
+purge fails or is killed at any point, the next one that ends `OK` in `PURGE_LOG`
+has removed the rest. A source is purged while no pull of it runs,
 and the other way round: the purge waits up to 10 minutes, the pull job skips
 that run. Rows of `PULL_LOG` live as long as the history, those of
 `PULL_LOG_TABLE` 35 days. In this version the space stays allocated to the
@@ -255,6 +263,18 @@ show one source, but a person who logs in as a reader can select from
 - **SQL texts** are fetched for the statements that the pulled SQL statistics,
   ASH rows and reports name.
 
+## Not tested
+
+All tests ran on one quiet test database: a CDB root and its PDB as sources, the
+repository in the same PDB, snapshots every 15 minutes in the root. Not tried:
+
+- a source on another host, or a link that hangs in the middle of a pull;
+- a source with hourly snapshots, or with AWR baselines (they keep single old
+  snapshots, which `status.sql` should then show between holes);
+- the time a purge takes in a large repository. The search for unused SQL texts
+  reads all ASH and SQL statistics of the source in one statement;
+- a repository in a non-CDB.
+
 ## Tests
 
 `tools/test_repo_tools.sh` tests the two scripts under `tools/` without a
@@ -263,6 +283,7 @@ database and is part of `tools/check.sh`.
 `repo/test/run_tests.sh` needs a database, so it is not part of
 `tools/check.sh`. Its header lists the stages and settings. It works on one
 test database: the CDB root as the first source, the PDB with the repository
-itself as the second. It removes and adds the second source on every run, takes
+itself as the second. It removes and adds the second source on every run (the
+run counts of its job start again at 0), takes
 two snapshots in the PDB, and adds and removes a third source made of views.
 Do not run it against a repository in use.

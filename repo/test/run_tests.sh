@@ -14,7 +14,8 @@
 #   gone      a third source GONE, made of views on the history of the PDB: it
 #             purges during a pull, and is slow (a second pull and a drop_source
 #             while a pull runs); the job is killed in the middle of a batch;
-#             snapshots it has lost; the purge of old rows, killed halfway
+#             snapshots it has lost; the purge of old rows, killed halfway and
+#             twice more when only the unused SQL texts are left
 #   jobs      the scheduler jobs, with two new snapshots of the PDB, a source
 #             that is disabled and one that does not answer (6 min)
 #   verify    repo/verify.sql and repo/status.sql for both, and the counts of
@@ -287,6 +288,14 @@ kill_session() {
 /"
 }
 
+# purge_until_lock <table>: a purge of GONE in the background, which then waits
+# for the lock this takes on the table.  PURGE is its process.
+purge_until_lock() {
+    hold 90 "LOCK TABLE awrrepo.$1 IN SHARE MODE;"
+    printf 'ALTER SESSION SET CONTAINER = %s;\nWHENEVER SQLERROR EXIT FAILURE\nEXEC awrrepo.awr_purge.purge('"'GONE'"')\nEXIT\n' "$T_PDB" > "$TMP/bg.sql"
+    sqlplus -S -L $T_DBA "@$TMP/bg.sql" > "$TMP/bg.out" 2>&1 & PURGE=$!
+}
+
 # kill_waiting <module>: kills it while it waits for a table lock, in the
 # middle of its work.
 kill_waiting() { kill_session "$1" "AND event LIKE 'enq: TM%' AND state = 'WAITING'"; }
@@ -307,10 +316,11 @@ st_gone() {
     G_DBID=$((PDB_DBID + 1))
     in_repo "SELECT COUNT(*) FROM dba_hist_snapshot WHERE dbid = $PDB_DBID;"
     if [ "$(printf '%s' "$OUT" | tr -d ' \n')" -lt 7 ]; then bad "gone: the PDB needs 7 snapshots of its own (it has these)"; return; fi
-    traces GONE                                                                          # an interrupted run
-    [ "$(printf '%s' "$OUT" | tr -d ' \n')" = 0/0/0/0 ] || in_repo '@repo/drop_source.sql GONE FORCE'
+    # an interrupted run; the account first, it can own a trigger on the texts
     in_repo "SELECT COUNT(*) FROM dba_users WHERE username = '$G';"
     [ "$(printf '%s' "$OUT" | tr -d ' \n')" = 0 ] || in_repo "DROP USER $G CASCADE;"
+    traces GONE
+    [ "$(printf '%s' "$OUT" | tr -d ' \n')" = 0/0/0/0 ] || in_repo '@repo/drop_source.sql GONE FORCE'
     ANS1=$SRC_PDB_PW; in_repo "@repo/source_user.sql $G";                 good 'gone: account for a source that purges'
     in_repo "ALTER USER $G QUOTA 1M ON $T_TABLESPACE DEFAULT TABLESPACE $T_TABLESPACE;
 @repo/test/vanish_source.sql $G $PDB_DBID $G_DBID";                       says 'gone: its views' '24 views'
@@ -340,12 +350,26 @@ COMMIT;"
     is 'purge: every stored snapshot is whole' 'whole'
     in_repo "@repo/verify.sql GONE";                                      good 'purge: verify finds the source and the repository equal'
 
+    gone_hangs
     gone_killed
     gone_hole
     gone_retention
     in_repo '@repo/drop_source.sql GONE FORCE';                           says 'gone: source removed' 'source GONE removed'
     traces GONE;                                                          is 'drop: no account, registry row, link or job is left' '0/0/0/0'
     in_repo "DROP USER $G CASCADE;";                                      good 'gone: account dropped again'
+}
+
+# A pull that hangs: its lock is held and its log row is 4 hours old.
+gone_hangs() {
+    in_repo "INSERT INTO awrrepo.pull_log (alias, dbid, started, status) VALUES ('GONE', $G_DBID, SYSDATE - 4.1/24, 'RUNNING');
+COMMIT;"
+    hold 60 "SELECT alias FROM awrrepo.src_lock WHERE alias = 'GONE' FOR UPDATE;"
+    in_repo '@repo/status.sql GONE QUICK';                                says 'hangs: status warns of a pull that has been running for hours' 'WARNING    that is 4 hours ago'
+    let_go
+    in_repo '@repo/status.sql GONE QUICK'
+    if printf '%s\n' "$OUT" | grep -q '^CUT OFF' && ! printf '%s\n' "$OUT" | grep -q '^WARNING'; then ok 'hangs: not of one whose session is gone'; else bad 'hangs: not of one whose session is gone'; fi
+    in_repo "DELETE FROM awrrepo.pull_log WHERE alias = 'GONE' AND status = 'RUNNING';
+COMMIT;"
 }
 
 # The job's session is killed while its transaction has filled 11 of 20 tables.
@@ -439,16 +463,31 @@ gone_retention() {
     if [ "$old" -eq $((2 * mine + 1)) ]; then ok "retention: $old rows, $mine of them old"; else bad "retention: $old rows, wanted twice $mine and one"; fi
     in_repo 'UPDATE awrrepo.repo_setting SET keep_days = 5;';             stops 'retention: less than 31 days is refused' 'REPO_SETTING_KEEP_CK'
 
-    hold 90 'LOCK TABLE awrrepo.dba_hist_tempstatxs IN SHARE MODE;'
-    printf 'ALTER SESSION SET CONTAINER = %s;\nEXEC awrrepo.awr_purge.purge('"'GONE'"')\nEXIT\n' "$T_PDB" > "$TMP/bg.sql"
-    sqlplus -S -L $T_DBA "@$TMP/bg.sql" > "$TMP/bg.out" 2>&1 &
+    purge_until_lock dba_hist_tempstatxs
     kill_waiting 'AWR_PURGE GONE';                                        says 'retention: a purge is killed halfway' 'killed 1'
-    wait $!
+    wait "$PURGE"
     let_go
     rows_of "$G_DBID" '>= 0'
     if [ "$ROWS" -gt $((mine + 1)) ] && [ "$ROWS" -lt "$old" ]; then ok "retention: part of the old rows is left ($ROWS)"; else bad "retention: part of the old rows is left ($ROWS)"; fi
     in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot WHERE dbid = $G_DBID AND end_interval_time < SYSDATE - 401;"
     is 'retention: but no reader sees an old snapshot' '0'
+
+    # Interrupted in its last step: no old row is left, only the texts.  Once it
+    # fails there, once it is killed.  The second one gets there only because the
+    # first did not end OK, and so does the purge after both.
+    in_repo "CREATE TRIGGER $G.keep_texts BEFORE DELETE ON awrrepo.dba_hist_sqltext FOR EACH ROW WHEN (OLD.dbid = $G_DBID)
+BEGIN RAISE_APPLICATION_ERROR(-20000, 'no text may go'); END;
+/"
+    good 'texts: a trigger that keeps them'
+    in_repo "EXEC awrrepo.awr_purge.purge('GONE')";                       stops 'texts: a purge fails when only they are left' 'no text may go'
+    in_repo "DROP TRIGGER $G.keep_texts;";                                good 'texts: trigger dropped again'
+    rows_of "$G_DBID" '>= 0';                                             is 'texts: all old rows are gone' "$((mine + 1))"
+    purge_until_lock dba_hist_sqltext
+    kill_waiting 'AWR_PURGE GONE';                                        says 'texts: the next purge looks for them again, and is killed' 'killed 1'
+    wait "$PURGE"
+    let_go
+    in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_sqltext WHERE dbid = $G_DBID AND sql_id = 'purgetest0001';"
+    is 'texts: the unused one is still there' '1'
 
     # the purge waits for a pull
     hold 8 "SELECT alias FROM awrrepo.src_lock WHERE alias = 'GONE' FOR UPDATE;"
@@ -459,7 +498,7 @@ gone_retention() {
     in_repo "SELECT (SELECT COUNT(*) FROM awrrepo.dba_hist_reports WHERE dbid = $G_DBID AND report_id < 0) || '/' || (SELECT COUNT(*) FROM awrrepo.dba_hist_sqltext WHERE dbid = $G_DBID AND sql_id = 'purgetest0001')
  || '/' || (SELECT CASE WHEN COUNT(*) BETWEEN 1 AND $txt THEN 'kept' END FROM awrrepo.dba_hist_sqltext WHERE dbid = $G_DBID)
  || '/' || (SELECT LISTAGG(status, ',') WITHIN GROUP (ORDER BY purge_id) FROM awrrepo.purge_log WHERE alias = 'GONE') FROM dual;"
-    is 'retention: old reports and unused texts too, used ones stay, the log has both runs' '0/0/kept/KILLED,OK'
+    is 'retention: old reports and unused texts too, used ones stay, the log has all runs' '0/0/kept/KILLED,FAILED,KILLED,OK'
     in_repo "SELECT COUNT(*) FROM (SELECT sql_id FROM awrrepo.dba_hist_sqlstat WHERE dbid = $G_DBID UNION SELECT sql_id FROM awrrepo.dba_hist_active_sess_history WHERE dbid = $G_DBID) q
  WHERE EXISTS (SELECT 1 FROM $G.dba_hist_sqltext t WHERE t.sql_id = q.sql_id) AND NOT EXISTS (SELECT 1 FROM awrrepo.dba_hist_sqltext t WHERE t.dbid = $G_DBID AND t.sql_id = q.sql_id);"
     is 'retention: every statement that is left has its text' '0'
