@@ -6,12 +6,6 @@
 --
 BEGIN
     DBMS_OUTPUT.PUT_LINE('<style>');
-    DBMS_OUTPUT.PUT_LINE('/* css_ix.css -- the Compare panel of the explorer report (awr_explorer.sql):');
-    DBMS_OUTPUT.PUT_LINE('   the pill in the top bar that opens it and the panel below the bar.  The');
-    DBMS_OUTPUT.PUT_LINE('   rest of the page is the classic report with its own stylesheet.  Every');
-    DBMS_OUTPUT.PUT_LINE('   class is ix- prefixed; colours come from the classic tokens.  Desktop');
-    DBMS_OUTPUT.PUT_LINE('   only, like the rest of the report. */');
-    DBMS_OUTPUT.PUT_LINE('/* ---- the "Current ..." pill of the top bar opens the panel ---- */');
     DBMS_OUTPUT.PUT_LINE('.topbar .win.ix-pill { flex:none; padding:4px 5px 4px 8px; margin-left:-9px; border:1px solid var(--rule); border-radius:999px; background:var(--panel); cursor:pointer; overflow:visible; }');
     DBMS_OUTPUT.PUT_LINE('.topbar .win.ix-pill:hover { border-color:var(--muted); }');
     DBMS_OUTPUT.PUT_LINE('.topbar .win.ix-pill.ix-on { border-color:var(--acc); background:var(--acc-soft); }');
@@ -21,7 +15,6 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('#ix-toggle[aria-expanded="true"] svg { transform:rotate(180deg); }');
     DBMS_OUTPUT.PUT_LINE('.topbar .win .ix-exn { color:var(--warn); font-weight:600; font-size:13px; }');
     DBMS_OUTPUT.PUT_LINE('@media (prefers-reduced-motion: reduce) { #ix-toggle svg { transition:none; } }');
-    DBMS_OUTPUT.PUT_LINE('/* ---- the panel ---- */');
     DBMS_OUTPUT.PUT_LINE('body > section.ix-panel { order:1; margin:16px 0 8px; padding:16px 24px 18px; border:1px solid var(--acc); border-radius:12px; background:var(--panel); box-shadow:0 8px 28px rgba(16, 24, 40, .10); }');
     DBMS_OUTPUT.PUT_LINE('body > section.ix-panel[hidden] { display:none; }');
     DBMS_OUTPUT.PUT_LINE('.ix-top { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 16px; margin:0 0 12px; }');
@@ -98,7 +91,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('.ix-chips { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 0; max-height:92px; overflow:auto; font-variant-numeric:tabular-nums; }');
     DBMS_OUTPUT.PUT_LINE('.ix-chips button[aria-pressed="true"] { background:repeating-linear-gradient(135deg,var(--skip-bg) 0 4px,var(--panel) 4px 8px); color:var(--muted); text-decoration:line-through; }');
     DBMS_OUTPUT.PUT_LINE('.ix-chips button:disabled { cursor:default; color:var(--skip); border-style:dashed; }');
-    DBMS_OUTPUT.PUT_LINE('@media print { body > section.ix-panel, #ix-toggle, #ix-boot { display:none; } .topbar .win.ix-pill { border:0; padding:0; margin:0; } }');
+    DBMS_OUTPUT.PUT_LINE('@media print { body > section.ix-panel, #ix-toggle { display:none; } .topbar .win.ix-pill { border:0; padding:0; margin:0; } }');
     DBMS_OUTPUT.PUT_LINE('</style>');
 END;
 /

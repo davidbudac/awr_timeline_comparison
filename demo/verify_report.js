@@ -5,7 +5,7 @@
  *   node demo/verify_report.js docs/examples/demo_busy_db.html [shots_dir]
  *
  * An explorer page (REPORT=explorer) is the same report and takes the same
- * test, but for the JS-off checks; its Compare panel: verify_explorer.js.
+ * test; its Compare panel: verify_explorer.js.
  *
  * Playwright is resolved portably: require('playwright') (set NODE_PATH to
  * a node_modules that has it, e.g. `T=$(mktemp -d); (cd $T && npm i
@@ -14,6 +14,8 @@
  * bundled Chromium when installed, else system Chrome (channel 'chrome').
  *
  * Checks (exit code 1 on any failure):
+ *   - the packed page opens (sql/lib/src/js_unpack.js); with JavaScript off,
+ *     and when the packed page is cut off, the file says so;
  *   - 0 page / console errors on load, in every view x theme below;
  *   - the three views (Summary / Timeline / All sections, v1.6.0): the
  *     top-bar switch flips body.vs / .vt / .va, All sections shows the
@@ -244,10 +246,18 @@ const LABEL_BAND = () => {
   };
 };
 
+// the text of the packed page, as sql/lib/src/js_unpack.js reads it
+async function unpacked(html) {
+  const m = /id="awr-page" data-n="(\d+)">([^<]*)</.exec(html);
+  if (!m) return html;                          // a report from before v1.7
+  const js = fs.readFileSync(path.join(__dirname, '..', 'sql', 'lib', 'src', 'js_unpack.js'), 'utf8'), w = globalThis;
+  const Z = new Function('window', 'document', js + '\nreturn window.AWR_Z;')(w, { addEventListener() {} });
+  return Z.unesc((await Z.open({ dataset: { n: m[1] }, textContent: m[2] })).text);
+}
+
 (async () => {
   const file = path.resolve(process.argv[2] || 'docs/examples/demo_busy_db.html');
-  /* an explorer page (REPORT=explorer): the same report, computed in the page */
-  const explorer = fs.readFileSync(file, 'latin1').includes('class="awr-part"');
+  const source = fs.readFileSync(file, 'utf8');
   const shots = process.argv[3] ? path.resolve(process.argv[3]) : null;
   if (shots) fs.mkdirSync(shots, { recursive: true });
   const browser = await launch();
@@ -263,6 +273,26 @@ const LABEL_BAND = () => {
     await page.goto('file://' + file + (hash || ''), { waitUntil: 'load' });
     await page.waitForTimeout(1200);
     return { page, errors };
+  }
+
+  // ---- 0. what the file says when it cannot open ----------------------
+  if (source.includes('id="awr-page"')) {
+    const cut = source.indexOf('\n', source.indexOf('id="awr-page"') + 60000), said = {};
+    for (const [name, html, js] of [['JavaScript off', source, false], ['cut off', source.slice(0, cut), true],
+      ['a line missing', source.slice(0, cut) + source.slice(source.indexOf('\n', cut + 1)), true]]) {
+      const ctx = await browser.newContext({ javaScriptEnabled: js }), p = await ctx.newPage();
+      await p.goto('about:blank');
+      await p.setContent(html, { waitUntil: 'load' });
+      await p.waitForTimeout(500);
+      said[name] = (await p.locator('body').innerText()).trim().split('\n').slice(-1)[0];
+      await ctx.close();
+    }
+    // schedulers read the findings from the file (README, "Machine-readable result")
+    const plain = /^<script type="application\/json" id="awr-findings">[\s\S]*?<\/script>$/m, a = plain.exec(source), b = plain.exec(await unpacked(source));
+    if (!source.includes('id="awr-part-') && (!a || !b || a[0] !== b[0])) fail('the findings in the file are not those of the page');
+    console.log('cannot open', JSON.stringify(said));
+    if (!/needs JavaScript/.test(said['JavaScript off'])) fail('JavaScript off: the page says ' + said['JavaScript off']);
+    for (const k of ['cut off', 'a line missing']) if (!/^This report cannot be shown: the file is cut off/.test(said[k])) fail(k + ': the page says ' + said[k]);
   }
 
   // ---- 1. load in the default view: inventory + link integrity --------
@@ -291,7 +321,8 @@ const LABEL_BAND = () => {
     DESIGN = await page.evaluate(() => window.AWR_DESIGN || 'classic');
     console.log('design: ' + DESIGN);
     // the default = the early view script's literal (the demo opens All sections)
-    const dm = /<script>\(function\(\)\{var v="(summary|timeline|all)"/.exec(fs.readFileSync(file, 'utf8'));
+    // (an explorer page prints it itself: Summary)
+    const dm = source.includes('id="awr-part-') ? null : /<script>\(function\(\)\{var v="(summary|timeline|all)"/.exec(await unpacked(source));
     const defView = dm ? dm[1] : 'summary';
     if (info.view !== defView) fail('default view is ' + info.view + ', expected ' + defView);
     // every href="#x" resolves to exactly one id; no duplicate ids
@@ -2402,23 +2433,9 @@ const LABEL_BAND = () => {
       }
       return out;
     }, isDemo);
-    // (d) JS off
-    if (explorer) r43.nojs = 'ok (skipped: the explorer page needs JS)';
-    else if (/^ok/.test(r43.tbl || '')) {
-      const ctx = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1440, height: 1000 } });
-      const p2 = await ctx.newPage();
-      await p2.goto('file://' + file, { waitUntil: 'load' });
-      r43.nojs = await p2.evaluate(() => {
-        const t = document.getElementById('load-time-model'), s = document.getElementById('tm-ev-src');
-        if (!t || !t.getClientRects().length) return 'FAIL the table is not shown with JS off';
-        if (s && s.getClientRects().length) return 'FAIL the card row source shows with JS off';
-        return 'ok (' + t.tBodies[0].rows.length + ' rows' + (s ? ', source hidden' : '') + ')';
-      });
-      await ctx.close();
-    }
     console.log('plan 043', JSON.stringify(r43));
-    for (const k of ['tbl', 'tree', 'card', 'nojs']) if (/^FAIL/.test(r43[k] || '')) fail('time model (plan 043) ' + k + ': ' + r43[k]);
-    if (isDemo && (!/^ok/.test(r43.tbl || '') || r43.tree !== 'ok' || !/^ok/.test(r43.nojs || '')))
+    for (const k of ['tbl', 'tree', 'card']) if (/^FAIL/.test(r43[k] || '')) fail('time model (plan 043) ' + k + ': ' + r43[k]);
+    if (isDemo && (!/^ok/.test(r43.tbl || '') || r43.tree !== 'ok'))
       fail('demo: every plan 043 part should run: ' + JSON.stringify(r43));
     if (errors.length) fail('plan 043: ' + errors.slice(0, 5).join(' | '));
     await page.close();
@@ -2529,23 +2546,9 @@ const LABEL_BAND = () => {
       out.lopen = (lo === dom || nearD) ? 'ok (' + (lo ? 'open' : 'closed') + ')' : 'FAIL lopen ' + lo + ', a value carrying half the rise: ' + dom;
       return out;
     }, isDemo);
-    // (e) JS off
-    if (explorer) r45.nojs = 'ok (skipped: the explorer page needs JS)';
-    else if (/^ok/.test(r45.sum || '')) {
-      const ctx = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1440, height: 1000 } });
-      const p2 = await ctx.newPage();
-      await p2.goto('file://' + file, { waitUntil: 'load' });
-      r45.nojs = await p2.evaluate(() => {
-        const t = document.querySelector('#who table.who-tbl'), s = document.getElementById('who-ev-src');
-        if (!t || !t.getClientRects().length) return 'FAIL the tables are not shown with JS off';
-        if (s && s.getClientRects().length) return 'FAIL the card row source shows with JS off';
-        return 'ok (' + document.querySelectorAll('#who table.who-tbl').length + ' tables' + (s ? ', source hidden' : '') + ')';
-      });
-      await ctx.close();
-    }
     console.log('plan 045', JSON.stringify(r45));
-    for (const k of ['sum', 'ash', 'card', 'lopen', 'nojs']) if (/^FAIL/.test(r45[k] || '')) fail('who added the load (plan 045) ' + k + ': ' + r45[k]);
-    if (isDemo && (!/^ok/.test(r45.sum || '') || !/^ok/.test(r45.ash || '') || !/^ok/.test(r45.card || '') || !/^ok/.test(r45.nojs || '')))
+    for (const k of ['sum', 'ash', 'card', 'lopen']) if (/^FAIL/.test(r45[k] || '')) fail('who added the load (plan 045) ' + k + ': ' + r45[k]);
+    if (isDemo && (!/^ok/.test(r45.sum || '') || !/^ok/.test(r45.ash || '') || !/^ok/.test(r45.card || '')))
       fail('demo: every plan 045 part should run: ' + JSON.stringify(r45));
     if (errors.length) fail('plan 045: ' + errors.slice(0, 5).join(' | '));
     await page.close();
@@ -2632,22 +2635,9 @@ const LABEL_BAND = () => {
         : 'FAIL lopen ' + lo + ', reasons: ' + (why.join(' ') || 'none');
       return out;
     }, isDemo);
-    if (explorer) r46.nojs = 'ok (skipped: the explorer page needs JS)';
-    else if (/^ok/.test(r46.tbl || '')) {
-      const ctx = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1440, height: 1000 } });
-      const p2 = await ctx.newPage();
-      await p2.goto('file://' + file, { waitUntil: 'load' });
-      r46.nojs = await p2.evaluate(() => {
-        const t = [...document.querySelectorAll('#host-memory table')], s = document.getElementById('hm-ev-src');
-        if (!t.length || t.some(x => !x.getClientRects().length)) return 'FAIL a table is not shown with JS off';
-        if (s && s.getClientRects().length) return 'FAIL the card row source shows with JS off';
-        return 'ok (' + t.length + ' tables' + (s ? ', source hidden' : '') + ')';
-      });
-      await ctx.close();
-    }
     console.log('plan 046', JSON.stringify(r46));
-    for (const k of ['tbl', 'card', 'lopen', 'nojs']) if (/^FAIL/.test(r46[k] || '')) fail('host and memory (plan 046) ' + k + ': ' + r46[k]);
-    if (isDemo && (!/^ok/.test(r46.tbl || '') || !/^ok/.test(r46.lopen || '') || !/^ok/.test(r46.nojs || '')))
+    for (const k of ['tbl', 'card', 'lopen']) if (/^FAIL/.test(r46[k] || '')) fail('host and memory (plan 046) ' + k + ': ' + r46[k]);
+    if (isDemo && (!/^ok/.test(r46.tbl || '') || !/^ok/.test(r46.lopen || '')))
       fail('demo: every plan 046 part should run: ' + JSON.stringify(r46));
     if (errors.length) fail('plan 046: ' + errors.slice(0, 5).join(' | '));
     await page.close();

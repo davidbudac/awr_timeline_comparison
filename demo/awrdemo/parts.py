@@ -1,10 +1,11 @@
 """
 The data parts of the explorer report (sql/explorer/00_meta.sql ..
-50_sqlmon.sql) for the demo world: the same tables in the same text format
-(sql/lib/ix_put.plsql), one row per AWR snapshot, no windows and no scoring.
+50_sqlmon.sql) for the demo world: the same tables (sql/lib/ix_put.plsql), one
+row per AWR snapshot, no windows and no scoring.
 
     Parts(w, hours)            the loaded history: the last `hours` hours
-    .text(part)                the text of one part (snap, counters, ...)
+    .text(part)                the tables of one part (snap, counters, ...) as
+                               text, a line per row; pack.py packs them
     .element(name)             what SQL*Plus prints for sql/explorer/<name>.sql
 
 exact=True writes the model's numbers unrounded, so that the page can be held
@@ -18,17 +19,17 @@ window of the classic demo page use that window's seed, so both pages agree.
 """
 from __future__ import annotations
 
-import base64
 import calendar
-import gzip
 import json
 import math
 import re
 from datetime import timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 
 from . import chrome
 from . import model as M
+from . import pack
 from .sections import s02_load_profile as S02
 from .sections import s03_sysmetric as S03
 from .sections import s06_top_sql as S06
@@ -41,7 +42,7 @@ from .helpers import ora_round, ts_min
 H = timedelta(hours=1)
 DI = 1001                # 1000 * rank of the DBID + instance number
 CELL = 60                # minutes of an ASH cell: ix_cell
-FILE = {"00_meta": "snap", "10_counters": "counters", "20_activity": "activity", "30_sql": "sql",
+FILE = {"05_snap": "snap", "10_counters": "counters", "20_activity": "activity", "30_sql": "sql",
         "35_io": "io", "40_params": "params", "45_host": "host", "50_sqlmon": "sqlmon"}
 # 10_counters.sql v_stat / v_met: read by sections 16, 17, 20 and 25 whatever the template says
 MORE_STATS = ("user calls", "execute count", "session logical reads", "physical reads", "physical writes",
@@ -86,11 +87,11 @@ class Parts:
     def num(self, v) -> str:
         """a counter"""
         if self.exact and v != int(v):
-            return repr(float(v))
+            return format(Decimal(repr(float(v))), "f")
         return str(int(ora_round(v, 0)))
 
     def avg(self, v) -> str:
-        return repr(float(v)) if self.exact else "%.6g" % v
+        return format(Decimal(repr(float(v)) if self.exact else "%.6g" % v), "f")
 
     @staticmethod
     def table(name, cols, rows) -> str:
@@ -150,7 +151,7 @@ class Parts:
              "load": [r[0] for r in _template(w, "sysstat_load_targets")],
              "metric": [list(r[:2]) for r in _template(w, "sysmetric_targets")],
              "wait": [r[0] for r in _template(w, "wait_event_targets")], "open": o}
-        return "<script>window.AWR_META=" + json.dumps(d, separators=(",", ":")).replace("<", "\\u003c") + ";</script>"
+        return "window.AWR_META=" + json.dumps(d, separators=(",", ":")).replace("<", "\\u003c") + ";"
 
     def snap(self) -> str:
         return self.table("snap", "end,exact,begin,startup", [
@@ -331,14 +332,4 @@ class Parts:
         return getattr(self, part)()
 
     def element(self, name: str) -> str:
-        part = FILE[name]
-        z = base64.b64encode(gzip.compress(self.text(part).encode("ascii"), 9, mtime=0)).decode()
-        lines = [z[i:i + 31680] for i in range(0, len(z), 31680)]
-        el = "\n".join([f'<script type="text/plain" class="awr-part" id="awr-part-{part}">', *lines, "</script>"])
-        return self.meta() + "\n" + el if name == "00_meta" else el
-
-
-def unpack(html: str) -> str:
-    """The page with its data parts as text: two zlib builds pack differently."""
-    return re.sub(r'(<script type="text/plain" class="awr-part"[^>]*>)([^<]*)(</script>)',
-                  lambda m: m[1] + gzip.decompress(base64.b64decode(m[2])).decode("ascii") + m[3], html)
+        return self.meta() if name == "00_meta" else pack.data(FILE[name], self.text(FILE[name]))

@@ -14,21 +14,23 @@ database and opens on the defaults, like REPORT=explorer without arguments.
     python3 demo/gen_demo_explorer.py --check      # write nothing, exit 1 if the page is stale
     python3 demo/gen_demo_explorer.py --fixture=weekly DIR
                                                    # for tools/js_explorer_tests.js: the data
-                                                   # parts as text and the sections as the
-                                                   # Python twins print them (or =daily)
+                                                   # parts packed and as text, and the sections
+                                                   # as the Python twins print them (or =daily)
 """
 from __future__ import annotations
 
 import importlib
 import json
+import multiprocessing
 import os
 import sys
+from concurrent.futures import ProcessPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import gen_demo_report as classic               # noqa: E402
-from awrdemo import chrome, model, parts, shell  # noqa: E402
+from awrdemo import chrome, model, pack, parts, shell  # noqa: E402
 
 OUT = os.path.join(chrome.ROOT, "docs", "examples", "demo_busy_db_explorer.html")
 HISTORY_DAYS = 58       # sql/defaults.sql: 8 weeks and 2 days
@@ -45,11 +47,20 @@ def markers(w) -> str:
     return "\n".join(out)
 
 
+def each(fn, names) -> dict:
+    """name -> fn(name), one process per name where the system can fork"""
+    if "fork" not in multiprocessing.get_all_start_methods():
+        return {n: fn(n) for n in names}
+    with ProcessPoolExecutor(mp_context=multiprocessing.get_context("fork")) as ex:
+        return dict(zip(names, ex.map(fn, names)))
+
+
 def render(design: str = "classic", cdn: bool = False) -> str:
     w = model.world()
     # REPORT=explorer ./run_awr_trend.sh <connect>, no other argument
     p = parts.Parts(w, HISTORY_DAYS * 24, opens={"n": 4, "plain": 1})
-    html = shell.render(p.element, w.run_id, w.awr_version, design, "" if cdn else w.echarts, markers(w))
+    got = each(p.element, ["00_meta", *parts.FILE])
+    html = shell.render(got.__getitem__, w.run_id, w.awr_version, design, "" if cdn else w.echarts, markers(w))
     return html if cdn else classic.inline_echarts(html, w.echarts)
 
 
@@ -58,7 +69,8 @@ def fixture(name: str, out: str) -> None:
     w = model.World()
     p = parts.Parts(w, hours or len(w.snaps) - 1, exact=True)
     os.makedirs(out, exist_ok=True)
-    files = {part + ".part": p.text(part) for part in parts.FILE.values()}
+    files = {part + ".tsv": text for part, text in each(p.text, list(parts.FILE.values())).items()}
+    files.update({f"{part}.part": pack.data(part, files[part + ".tsv"]) for part in parts.FILE.values()})
     files["meta.json"] = p.meta().split("window.AWR_META=", 1)[1].rsplit(";", 1)[0]
     files["want.json"] = json.dumps({mod: importlib.import_module("awrdemo.sections." + mod).emit(w)
                                      for mod, _tag in classic.SECTIONS})
@@ -78,10 +90,10 @@ def main(argv) -> int:
     if "--check" in flags:
         try:
             with open(path, encoding="utf-8") as fh:
-                current = parts.unpack(fh.read())
+                current = pack.unpack(fh.read())
         except OSError:
             current = None
-        if current != parts.unpack(html):
+        if current != pack.unpack(html):
             print(f"STALE: {path} is not what the generator produces now. "
                   "Run: python3 demo/gen_demo_explorer.py  and commit the result.")
             return 1

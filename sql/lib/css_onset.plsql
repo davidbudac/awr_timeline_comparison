@@ -12,9 +12,6 @@
 --
 BEGIN
     DBMS_OUTPUT.PUT_LINE('<style>');
-    DBMS_OUTPUT.PUT_LINE('/* css_onset: styles of section 25_onset (Onset).  Every selector is');
-    DBMS_OUTPUT.PUT_LINE('   scoped to #onset; colours are the report''s tokens, so the theme toggle');
-    DBMS_OUTPUT.PUT_LINE('   and the quiet / dashboard designs restyle it with no listener. */');
     DBMS_OUTPUT.PUT_LINE('#onset .onset-viz[hidden] { display:none; }');
     DBMS_OUTPUT.PUT_LINE('#onset .onset-pick { display:grid; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:6px; margin:2px 0 8px; }');
     DBMS_OUTPUT.PUT_LINE('#onset .onset-b { display:flex; flex-direction:column; gap:3px; min-width:0; text-align:left; border:1px solid var(--line-2); background:var(--panel); border-radius:8px; padding:6px 9px; font:inherit; font-size:12px; line-height:1.3; color:var(--ink-2); cursor:pointer; }');

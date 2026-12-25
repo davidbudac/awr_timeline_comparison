@@ -36,6 +36,8 @@ var SHOTS = [
     var page = await ctx.newPage();
     await page.addInitScript(function (t) { localStorage.setItem('awr-theme', t); }, theme);
     await page.goto(URL);
+    /* the file unpacks its page first */
+    await page.waitForFunction(function () { return window.AWR_setView && document.readyState === 'complete'; });
     await page.addStyleTag({ content: '#to-top,.to-top,.totop{display:none!important}' });
     await page.waitForTimeout(1200);
     for (var i = 0; i < SHOTS.length; i++) {

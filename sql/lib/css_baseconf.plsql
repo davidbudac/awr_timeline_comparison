@@ -12,9 +12,6 @@
 --
 BEGIN
     DBMS_OUTPUT.PUT_LINE('<style>');
-    DBMS_OUTPUT.PUT_LINE('/* css_baseconf: plan 039, the "n = 4" qualifier on the finding cards (single-DB only).');
-    DBMS_OUTPUT.PUT_LINE('   data-n is generated content, never text: Copy summary and the dashboard read the');
-    DBMS_OUTPUT.PUT_LINE('   .nrm / .fc-sum text, and the title on .nrm gives the two rates for that n. */');
     DBMS_OUTPUT.PUT_LINE('.fc .big .nrm[data-n]::after,.fc .fc-sum[data-n]::after{content:" \00b7  n = " attr(data-n);color:var(--ink-4);font-size:12px}');
     DBMS_OUTPUT.PUT_LINE('</style>');
 END;

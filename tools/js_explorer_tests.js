@@ -2,6 +2,8 @@
 /* tools/js_explorer_tests.js -- the explorer report's page script
  * (sql/explorer/src/*.js), run with plain node.
  *
+ * 0. The packed data parts (awrdemo/pack.py, the twin of sql/lib/ix_put.plsql):
+ *    WORLD.read must give back every value of the text they were made from.
  * 1. Parity: from the data parts of the demo database (awrdemo/parts.py) every
  *    section must print what its Python twin (awrdemo/sections, the twin of
  *    sql/NN_*.sql) prints for the same comparison: 12 prior weeks and 7 prior
@@ -18,11 +20,80 @@ const fs = require('fs'), os = require('os'), path = require('path'), vm = requi
 const ROOT = path.join(__dirname, '..'), SRC = path.join(ROOT, 'sql/explorer/src');
 /* everything but the two files that need a document (90, 91) */
 const code = fs.readdirSync(SRC).filter(f => /^[0-8].*\.js$/.test(f)).sort().map(f => fs.readFileSync(path.join(SRC, f), 'utf8')).join('\n');
+global.window = globalThis; global.document = { getElementById: () => null, addEventListener() {} };
+vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'sql/lib/src/js_unpack.js'), 'utf8'));
+const AWR_Z = global.AWR_Z;
 const { RT, HL, WORLD, mods } = vm.runInThisContext('(function () {' + code + '\nreturn { RT, HL, WORLD, mods };})')();
 
 let passed = 0, failed = 0;
 function test(name, fn) {
   try { fn(); passed++; console.log('ok - ' + name); } catch (e) { failed++; console.log('FAIL - ' + name + '\n  ' + String(e && (e.code ? e.message : e.stack) || e).split('\n').slice(0, 12).join('\n  ')); }
+}
+
+/* ---- 0. tables as text, and packed ---- */
+/* the text form (Parts.table in parts.py): "#name TAB columns", "=group", "@di",
+   "t TAB values" (no t: the last one + 1), "!error" */
+const TEXT = { param: 1, env: 1, sqli: 1, text: 1, svc: 1, usr: 1, con: 1 };
+const TEXT_COL = { undo: { mqs: 1 }, resize: { op: 1, mode: 1, status: 1 }, mon: { status: 1, user: 1, module: 1 }, sqlp: { first: 1, last: 1 } };
+function parse(text, T = {}) {
+  const val = s => s === undefined || s === '' ? null : AWR_Z.unesc(s);
+  for (const b of text.split(/^#/m).slice(1)) {
+    const lines = b.split('\n'), [name, spec] = lines.shift().split('\t'), cols = spec.split(','), str = c => TEXT[name] || (TEXT_COL[name] || {})[c];
+    const t = { name, cols, t: [], groups: [], segs: [], err: null }, v = cols.map(() => []);
+    let g = -1, di = 0, last = 0, seg = null;
+    for (const l of lines) {
+      if (!l) continue;
+      if (l[0] === '=') { t.groups.push(l.slice(1).split('\t').map(val)); g++; }
+      else if (l[0] === '@') { di = +l.slice(1); t.segs.push(seg = { g, di, lo: t.t.length, hi: t.t.length }); }
+      else if (l[0] === '!') t.err = val(l.slice(1));
+      else {
+        const f = l.split('\t');
+        t.t.push(last = f[0] === '' ? last + 1 : +f[0]);
+        cols.forEach((c, i) => { const s = val(f[i + 1]); v[i].push(str(c) ? s : s === null ? NaN : +s); });
+        seg.hi++;
+      }
+    }
+    t.n = t.t.length;
+    cols.forEach((c, i) => { t[c] = v[i]; });
+    t.v0 = v[0];
+    T[name] = t;
+  }
+  return T;
+}
+const packed = async (html, T) => {
+  const m = /<script type="text\/plain" class="awr-z" id="awr-part-\w+" data-n="(\d+)">([^<]*)</.exec(html);
+  return WORLD.read(await AWR_Z.open({ dataset: { n: m[1] }, textContent: m[2] }), T);
+};
+function same(name, A, B) {
+  for (const n of Object.keys(B)) test(name + ': table ' + n, () => {
+    const a = A[n], b = B[n];
+    if (n === 'text') {                         /* one row per statement here, in another order */
+      const of = (t, len) => t.segs.map((s) => { const x = t.piece.slice(s.lo, s.hi).join(''); return t.groups[s.g][0] + ' ' + (len ? t.len[s.lo] || x.length : t.groups[s.g][1]) + ' ' + x; }).sort();
+      return assert.deepStrictEqual(of(a, 1), of(b));
+    }
+    assert.deepStrictEqual([a.cols, a.groups, a.segs, a.err], [b.cols, b.groups, b.segs, b.err]);
+    for (const c of ['t', ...b.cols]) for (let i = 0; i < Math.max(a.t.length, b.t.length); i++) if (!Object.is(a[c][i], b[c][i])) assert.fail(c + ' of row ' + i + ': ' + a[c][i] + ', not ' + b[c][i]);
+  });
+}
+/* values the demo database does not have: NULL, negative, huge, broken, many
+   digits, escapes, a bg and a histogram with and without their event */
+const ODD = '#stat\td\n=x\\003Cb\\005C\\20AC\n@1001\n5\t1\n\t\n9\t-3\n@1002\n5\t123456789012345678901234567890\n\t0.5\n=y\n@1001\n9007199254740993\t9007199254740991\n\t99999999999999999999\n'
+  + '#metric\tavg,max\n=m\tu\n@1001\n1\t0.1\t0.123456789012345678901234567\n\t\t33.3333333333333\n\t-1.5\t.0009765625\n\t12345678.9012345\t0\n\t.00000000000000000001234\t100\n'
+  + '#ev\tn,us,nfg,usfg\n=e\tUser I/O\n@1001\n1\t5\t900\t5\t900\n\t\t\t\t\n\t7\t800\t6\t700\n9\t-1\t-2\t-3\t-4\n\t2.5\t1\t1\t1\n\t8\t1\t1\t1\n#bg\tn,us\n=e\tUser I/O\n@1001\n1\t0\t0\n3\t1\t100\n4\t8\t9\n=z\tOther\n@1001\n2\t\t4\n'
+  + '#hist\tn\n=e\t1\n@1001\n1\t2\n3\t4\n=e\t2\n@1001\n1\t3\n3\t4\n7\t1\n'
+  + '#os\tv\n!ORA-00942: \\003Cno\\003E\n#undo\tend,ub,tx,mq,mqs,mc,e1555,enos,tr\n=\n@1001\n600\t1200\t1\t2\t3\tabc\t4\t0\t0\t900\n1200\t1800\t\t\t\t\t\t\t\t\n'
+  + '#sqli\tfirst,last,plans,execs,snaps,modules,schema,module,action,opt,sig,profile\n=q1\n@0\n0\t2026-01-02 03:04\t2025-12-31 23:59\t1\t2\t3\t1\tS\\003C\t\ta b\tALL_ROWS\t18446744073709551615\t\n'
+  + '#sqlp\tfirst,last,snaps,execs,ela,gets\n=q1\n@0\n4294967295\t2026-01-02 03:04\t2026-01-02 03:05\t1\t2\t3\t4\n0\t2026-01-02 03:04\t2026-01-02 03:05\t1\t\t3\t4\n'
+  + '#env\tschema,module,action\n=\n@0\n1\tS\t\tx\\000Ay\n#text\tpiece\n=q1\t9000\n@0\n0\tselect 1,\\000A 0000012345678901234567 from dual where a = 1234\n=q2\t10\n@0\n0\tselect 1,\\000A\n'
+  + '#sql\tplan,env,execs,ela,cpu,io,app,cc,cl,gets,reads,rows\n=q1\n@1001\n7\t4294967295\t1\t0\t5\t1\t2\t0\t0\t0\t10\t1\t3\n\t0\t1\t4\t900\t100\t2\t3\t4\t5\t77\t0\t9\n\t4294967295\t1\t10\t5\t9\t2\t1\t0\t0\t103\t\t30\n\t77\t9\t10\t8\t9\t2\t1\t0\t0\t103\t\t30\n\t0\t1\t10\t8.5\t-9\t2\t1\t0\t0\t103\t1\t30\n';
+async function roundtrip() {
+  const html = cp.execFileSync('python3', ['-c', 'import sys; sys.path.insert(0, "demo"); from awrdemo import pack; print(pack.data("odd", sys.stdin.read()))'], { cwd: ROOT, input: ODD, encoding: 'utf8' });
+  same('odd values', await packed(html, {}), parse(ODD));
+  /* the page's own text: repeats near and far, numbers with and without leading zeros, line ends */
+  const page = [...Array(3000)].map((_, i) => '<td id="r' + i % 700 + '">0' + (i * 7919 % 100003) + ' caf\u00e9 \\ ' + 'x'.repeat(i % 90) + (i % 5 ? '' : '  ')).join('\n') + '\n';
+  const z = cp.execFileSync('python3', ['-c', 'import sys; sys.path.insert(0, "demo"); from awrdemo import pack; e = pack.page(sys.stdin.read()); assert pack.page(pack.read(e)) == e; print(e)'], { cwd: ROOT, input: page, encoding: 'utf8' });
+  const m = /data-n="(\d+)">([^<]*)</.exec(z), got = AWR_Z.unesc((await AWR_Z.open({ dataset: { n: m[1] }, textContent: m[2] })).text);
+  test('a page comes out as it went in, without blanks at line ends', () => assert.ok(got === page.replace(/ +$/gm, '')));
 }
 
 /* ---- 1. the demo database ---- */
@@ -52,9 +123,10 @@ const FIX = {
   /* a class is rounded once here, event by event there; no minutes in the fixture */
   s09_ash_timeline: { of: no_fine, tol: 0.02 }
 };
-function parity(name, dir) {
-  const T = {}, read = f => fs.readFileSync(path.join(dir, f), 'utf8');
-  for (const f of fs.readdirSync(dir)) if (f.endsWith('.part')) WORLD.parse(read(f), T);
+async function parity(name, dir) {
+  const T = {}, plain = {}, read = f => fs.readFileSync(path.join(dir, f), 'utf8');
+  for (const f of fs.readdirSync(dir)) if (f.endsWith('.part')) { await packed(read(f), T); parse(read(f.replace('.part', '.tsv')), plain); }
+  same(name, T, plain);
   const meta = JSON.parse(read('meta.json')), want = JSON.parse(read('want.json')), o = meta.open;
   const w = new WORLD.World(meta, T, { end: o.end, requested: o.req, win_hours: o.win_h, step_hours: o.step_h, weeks_back: o.n });
   for (const n of Object.keys(want)) test(name + ': ' + n, () => {
@@ -108,12 +180,12 @@ function small(o = {}) {
   /* every hour the same, but the last one: three times the load */
   const x = i => i === N + 1 ? 3 : 1, blank = f => (g, i, k, first) => first ? '' : f(g, i, k);
   const T = {};
-  WORLD.parse(snap + tab('stat', 'd', ['physical reads', 'user calls'], blank((g, i) => 36000 * x(i)))
+  parse(snap + tab('stat', 'd', ['physical reads', 'user calls'], blank((g, i) => 36000 * x(i)))
     + tab('tm', 'us', ['DB CPU', 'DB time'], blank((g, i) => (g === 'DB time' ? 7.2e9 : 3.6e9) * x(i)))
     + tab('metric', 'avg,max', ['Average Active Sessions\tActive Sessions', 'Host CPU Utilization (%)\t% Busy/(Idle+Busy)'], (g, i) => (g[0] === 'A' ? 2 : 40) * x(i) + '\t' + (g[0] === 'A' ? 5 : 60) * x(i))
     + tab('ev', 'n,us,nfg,usfg', ['db file sequential read\tUser I/O'], blank((g, i) => [3.6e6 * x(i), 3.6e9 * x(i), 3.6e6 * x(i), 3.6e9 * x(i)].join('\t')))
     + '#bg\tn,us\n#hist\tn\n#ashm\tn\n#ashw\tn\n#ashq\ttemp,pga\n#svc\tname\n#usr\tname\n#con\tname\n#sql\tplan,env,execs,ela,cpu,io,app,cc,cl,gets,reads,rows\n#env\tschema,module,action\n'
-    + '#sqli\tfirst,last,plans,execs,snaps,modules,schema,module,action,opt,sig,profile\n#sqlp\tfirst,last,snaps,execs,ela,gets\n#ashs\tn\n#text\tpiece\n#seg\tpr,pw,rr,wr\n#file\trd,wr,brd,bwr\n#ftype\trmb,wmb,rr,wr\n'
+    + '#sqli\tfirst,last,plans,execs,snaps,modules,schema,module,action,opt,sig,profile\n#sqlp\tfirst,last,snaps,execs,ela,gets\n#ashs\tn\n#text\tlen,piece\n#seg\tpr,pw,rr,wr\n#file\trd,wr,brd,bwr\n#ftype\trmb,wmb,rr,wr\n'
     + '#param\tvalue\n#cpus\tn\n' + (o.nogrant || '#os\tv\n#pga\tv\n#mem\tv\n') + '#undo\tend,ub,tx,mq,mqs,mc,e1555,enos,tr\n#resize\top,mode,ini,tgt,fin,status,end\n', T);
   return T;
 }
@@ -123,16 +195,6 @@ const why = w => w.windows.map(x => x.skip_reason);
 const finding = (w, name) => { const h = mods.s07_summary.emit(w), m = h.match(new RegExp('<tr id="[^"]*" data-metric="' + name + '"[\\s\\S]*?</tr>')); return m && m[0]; };
 
 function units() {
-  test('tables: groups, runs of snapshots, empty values, escapes', () => {
-    const t = WORLD.parse('#a\tn,m\n=x\t\\003Cb\n@1001\n5\t1\t2\n\t\t4\n9\t3\t\n@1002\n5\t7\t8\n#b\tname\n!G\n#text\tpiece\n=q\t3\n@0\n0\ta\\000Ab\n').a;
-    assert.deepStrictEqual([[...t.t], t.groups[0], t.segs.map(s => [s.di, s.lo, s.hi])], [[5, 6, 9, 5], ['x', '<b'], [[1001, 0, 3], [1002, 3, 4]]]);
-    assert.ok(Number.isNaN(t.n && t.v0[1]) && Number.isNaN(t.m[2]));
-  });
-  test('a view without a grant keeps its error, a text its line break', () => {
-    const T = WORLD.parse('#hist\tn\n!G\n#text\tpiece\n=q\t3\n@0\n0\ta\\000Ab\n');
-    assert.strictEqual(T.hist.err, 'G');
-    assert.strictEqual(T.text.piece[0], 'a\nb');
-  });
   test('every hour alike: all windows pair, the last hour stands out', () => {
     const w = world(small());
     assert.deepStrictEqual(why(w), Array(8).fill(null));
@@ -198,11 +260,12 @@ function units() {
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ix-fixture-')), cases = ['weekly', 'daily'];
   try {
+    await roundtrip();
     units();
     if (process.argv[2] === '--units') return process.exit(failed ? 1 : 0);
     await Promise.all(cases.map(c => new Promise((ok, no) => cp.execFile('python3', [path.join(ROOT, 'demo/gen_demo_explorer.py'), '--fixture=' + c, path.join(tmp, c)],
       e => e ? no(e) : ok()))));
-    for (const c of cases) parity(c, path.join(tmp, c));
+    for (const c of cases) await parity(c, path.join(tmp, c));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

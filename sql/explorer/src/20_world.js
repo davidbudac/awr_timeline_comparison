@@ -1,54 +1,121 @@
 /* The data of the page and the windows cut out of it.
 
    A data part (sql/explorer/*.sql, format in sql/lib/ix_put.plsql) holds
-   tables of rows per AWR snapshot.  WORLD.load() unpacks them, new
+   tables of rows per AWR snapshot.  WORLD.read() decodes them, new
    WORLD.World(meta, tables, sel) pairs the selection's windows with
    snapshots exactly as sql/lib/windows_cte.sql does and answers what the
    section queries answer: each method names the CTE it stands for.
 
    Times are seconds since 1970 of the database's own clock. */
 const WORLD = (function () {
-  /* columns that hold text; every other one is a number */
-  const TEXT = { param: 1, env: 1, sqli: 1, text: 1, svc: 1, usr: 1, con: 1 };
-  const TEXT_COL = { undo: { mqs: 1 }, resize: { op: 1, mode: 1, status: 1 }, mon: { status: 1, user: 1, module: 1 }, sqlp: { first: 1, last: 1 }, sqli: {} };
-  const unesc = (s) => s.indexOf('\\') < 0 ? s : s.replace(/\\([0-9A-F]{4})/g, (m, h) => String.fromCharCode(parseInt(h, 16)));
-
-  /* One table: rows in the extractor's order (group, di, t); seg = the
-     stretches of rows of one group and di. */
-  function table(name, cols, lines) {
-    let n = 0;
-    for (const l of lines) { const c = l.charCodeAt(0); if (l && c !== 61 && c !== 64 && c !== 33) n++; }
-    const t = { name, cols, n, t: new Float64Array(n), groups: [], segs: [], err: null };
-    const text = cols.map((c) => !!TEXT[name] || !!(TEXT_COL[name] && TEXT_COL[name][c]));
-    const v = cols.map((c, i) => text[i] ? new Array(n) : new Float64Array(n));
-    let r = 0, g = -1, last = 0, seg = null, di = 0;
-    for (const l of lines) {
-      if (!l) continue;
-      const c = l.charCodeAt(0);
-      if (c === 61) { t.groups.push(l.slice(1).split('\t').map((x) => x === '' ? null : unesc(x))); g++; seg = null; continue; }
-      if (c === 64) { di = +l.slice(1); seg = { g, di, lo: r, hi: r }; t.segs.push(seg); continue; }
-      if (c === 33) { t.err = unesc(l.slice(1)); continue; }
-      let a = l.indexOf('\t');
-      last = t.t[r] = a === 0 ? last + 1 : +l.slice(0, a);
-      for (let i = 0; i < cols.length; i++) {
-        let s = null;
-        if (a >= 0) { const b = i === cols.length - 1 ? -1 : l.indexOf('\t', a + 1); s = b < 0 ? l.slice(a + 1) : l.slice(a + 1, b); a = b; }
-        v[i][r] = text[i] ? (s === null || s === '' ? null : unesc(s)) : s === null || s === '' ? NaN : +s;
-      }
-      seg.hi = ++r;
-    }
-    if (t.err !== null) { t.n = 0; t.groups = []; t.segs = []; }
-    cols.forEach((c, i) => { t[c] = v[i]; });
-    t.v0 = v[0];
-    return t;
+  /* 0, 1, 2, 3, 4 .. as 0, -1, 1, -2, 2 .. */
+  const zz = (n) => n % 2 ? -(n + 1) / 2 : n / 2;
+  /* n / 10 ** k, the double closest to it */
+  const dec = (n, k) => typeof n === 'number' && k < 23 ? n / 10 ** k : Number(n + 'e-' + k);
+  /* n / q rounded as the view and 10_counters.sql do: to 11 places, to 11
+     digits below 1 and to 15 digits */
+  function ratio(n, q) {
+    let d = 11, a = n, b = q;
+    if (a < b) while (a * 10 <= b) { a *= 10; d++; } else while (a >= 10000 * b) { b *= 10; d--; }
+    const p = 10n ** BigInt(d);
+    return dec((BigInt(n) * p * 2n + BigInt(q)) / (2n * BigInt(q)), d);
   }
-  function parse(text, into) {
-    const T = into || {};
-    for (const b of text.split(/^#/m)) {
-      if (!b) continue;
-      const lines = b.split('\n'), h = lines.shift().split('\t');
-      T[h[0]] = table(h[0], (h[1] || '').split(','), lines);
+  /* v * a / b, rounded */
+  function share(v, a, b) {
+    if (v * a + b >= 2 ** 53) return Number((BigInt(v) * BigInt(a) + (BigInt(b) >> 1n)) / BigInt(b));
+    const x = v * a + Math.floor(b / 2), q = Math.floor(x / b);
+    return q * b > x ? q - 1 : q;
+  }
+  const p2 = (x) => String(x).padStart(2, '0');
+  const minute = (m) => { const d = new Date(m * 60000); return d.getUTCFullYear() + '-' + p2(d.getUTCMonth() + 1) + '-' + p2(d.getUTCDate()) + ' ' + p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()); };
+
+  /* The tables of an unpacked data part, into T.  A table: rows in the
+     extractor's order (group, di, t); seg = the stretches of rows of one
+     group and di; one array per column, NaN or null where there is no value.
+     How a column is packed is told by its kind: ix_put.plsql, "Kinds". */
+  function read(part, T) {
+    const text = part.text, late = [];
+    let at = 0, used = 0;
+    const line = () => { const e = text.indexOf('\n', at), s = text.slice(at, e); at = e + 1; return s; };
+    const field = (x) => x === '' ? null : AWR_Z.unesc(x);
+    while (at < text.length) {
+      const [id, spec, groups, excs, qs, err, note] = line().slice(1).split('\t'), [name, tk] = id.split(':'), q = qs.split(',').map(Number);
+      const names = RT.range(+groups).map(line), exc = new Map();
+      for (let i = 0; i < +excs; i++) { const [c, v] = line().split('\t'); if (!exc.has(+c)) exc.set(+c, []); exc.get(+c).push(v); }
+      /* the reader of the next packed column: a number, null, or text for a value no packed form fits */
+      const reader = () => {
+        const c = part.cols[used++], x = exc.get(used + 4);
+        let i = 0;
+        return (big) => { const v = c.next(big); return v === AWR_Z.EXC ? x[i++] : v; };
+      };
+      const [r_segs, r_di, r_rows, r_abs, r_gap, r_ref] = RT.range(6).map(reader);
+      const cols = spec.split(',').map((x) => {
+        const [c, k] = x.split(':'), o = { c, k: k ? k[0] : 'n', a: k ? +k.slice(1) : 0 };
+        if (o.k !== 'x') o.get = reader();
+        if (o.k === 'f' || o.k === 'p') o.digits = reader();
+        return o;
+      });
+      const t = T[name] = { name, cols: cols.map((x) => x.c), n: 0, t: null, groups: [], segs: [], err: field(err), note };
+      let id0 = 0;
+      for (const l of names) {
+        let own = '';
+        if (tk && tk[1] === 'r') { const k = r_ref(); if (k) own = T.sqli.groups[(id0 += zz(k - 1)) - 1][0]; }
+        const g = t.groups.push((own + l).split('\t').map(field)) - 1;
+        for (let k = r_segs(); k; k--) { const lo = t.n; t.n += r_rows(); t.segs.push({ g, di: r_di(), lo, hi: t.n }); }
+      }
+      const n = t.n, ts = t.t = new Float64Array(n), ev = tk === 'v' ? T.ev : null, row = ev && (t.$ev = new Int32Array(n).fill(-1));
+      if (ev && !ev.$lo) ev.$lo = new Map(ev.segs.map((s) => [ev.groups[s.g][0] + '\t' + s.di, s.lo]));
+      for (const s of t.segs) {
+        let last = 0, p = ev && ev.$lo.get(t.groups[s.g][0] + '\t' + s.di) - 1;
+        for (let r = s.lo; r < s.hi; r++) {
+          const k = tk && tk[0] === 'a' || !ev && r === s.lo ? 0 : r_gap();
+          if (ev && k) last = ev.t[row[r] = p += k];
+          else if (ev) last += r_abs();
+          else last = tk && tk[0] === 'a' || r === s.lo ? r_abs() : last + k;
+          ts[r] = last;
+        }
+      }
+      for (const { c, k, a, get, digits } of cols) {
+        const v = t[c] = k === 'x' || k === 'm' || k === '"' ? new Array(n) : new Float64Array(n), o = a ? t[cols[a - 1].c] : k === 'z' ? ts : v;
+        /* fn(packed value, row, seg) gives the value */
+        const each = (fn) => { for (const s of t.segs) for (let r = s.lo; r < s.hi; r++) { const y = get(); v[r] = y === null ? NaN : typeof y === 'string' ? +y : fn(y, r, s); } };
+        let last = 0, m;
+        if (k === 'x') for (let r = 0; r < n; r++) v[r] = field(line());
+        else if (k === '"') for (let r = 0; r < n; r++) { const y = get(1); v[r] = y === null ? null : String(y); }
+        else if (k === 'm') for (let r = 0; r < n; r++) { const y = get(); v[r] = y === null ? null : minute(last += zz(y)); }
+        else if (k === 'n') each((y) => y);
+        else if (k === 'z') each((y, r) => o[r] + zz(y));
+        else if (k === 'd') for (let r = 0; r < n; r++) { if (r && Number.isInteger(o[r - 1]) && Math.abs(o[r - 1]) <= 1e14) last = o[r - 1]; const y = get(); v[r] = y === null ? NaN : typeof y === 'string' ? +y : last + zz(y); }
+        else if (k === 'f') each((y, r) => { const x = zz(digits()); return y ? dec(BigInt(o[r]) * 10n ** BigInt(y) + BigInt(x), y) : o[r] + x; });
+        else if (k === 'p') each((y) => { const x = digits(1); return y < 16 ? dec(x, y) : y === 16 ? Number(x) / 1024 : y === 17 ? ratio(Number(x), 60) : y < 32 ? dec(x, y - 2) : ratio(Number(x) * 100, q[y - 32]); });
+        else if (k === 'k') each((y) => T.env.t[y]);
+        else if (k === 's') { m = T.$sp || (T.$sp = new Map(T.sqlp.segs.map((s) => [T.sqlp.groups[s.g][0], s.lo]))); each((y, r, s) => T.sqlp.t[m.get(t.groups[s.g][0]) + y]); }
+        else if (k === 'r') {
+          /* o[r] times the rate of the last row with the same first column */
+          const id = t[t.cols[0]];
+          for (const s of t.segs) {
+            m = new Map();
+            for (let r = s.lo; r < s.hi; r++) {
+              const p = m.get(id[r]), y = get();
+              v[r] = y === null ? NaN : typeof y === 'string' ? +y : p === undefined || !o[p] || !o[r] || Number.isNaN(v[p]) ? y : share(v[p], o[r], o[p]) + zz(y);
+              if (!Number.isNaN(id[r])) m.set(id[r], r);
+            }
+          }
+        } else late.push(() => {
+          const E = T.ev;
+          if (k === 'e') each((y, r) => y ? y - 1 : o[r]);
+          else if (k === 'c') each((y, r) => t.ela[r] - t.io[r] - t.app[r] - t.cc[r] - t.cl[r] - zz(y));
+          else if (k === 'b') each((y, r) => row[r] < 0 ? y : zz(y) + ((a === 1 ? E.n[row[r]] - E.nfg[row[r]] : E.us[row[r]] - E.usfg[row[r]]) || 0));
+          else {                                     /* h: the sum of the event's histogram */
+            const sum = new Float64Array(n), H = T.hist;
+            for (let r = 0; r < H.t.length; r++) if (H.$ev[r] >= 0 && H.n[r] >= 0 && H.n[r] <= 1e14 && Number.isInteger(H.n[r])) sum[H.$ev[r]] += H.n[r];
+            each((y, r) => sum[r] ? sum[r] + zz(y) : y);
+          }
+        });
+      }
+      t.v0 = t[t.cols[0]];
     }
+    for (const fn of late) fn();
     return T;
   }
 
@@ -457,7 +524,7 @@ const WORLD = (function () {
     /* the SQL text as the database holds it, null when unknown */
     sql_text(id) {
       const T = this.T;
-      if (!T.$text) { T.$text = new Map(); T.$len = new Map(); for (const s of T.text.segs) { const g = T.text.groups[s.g]; T.$text.set(g[0], T.text.piece.slice(s.lo, s.hi).join('')); if (g[1]) T.$len.set(g[0], +g[1]); } }
+      if (!T.$text) { T.$text = new Map(); T.$len = new Map(); for (const s of T.text.segs) { const id = T.text.groups[s.g][0]; T.$text.set(id, T.text.piece[s.lo] || ''); if (T.text.len[s.lo]) T.$len.set(id, T.text.len[s.lo]); } }
       return T.$text.has(id) ? T.$text.get(id) : null;
     }
     /* its full length: the page carries the first 8,000 characters */
@@ -474,5 +541,5 @@ const WORLD = (function () {
     if (whole(h)) return Math.round(h) + 'h';
     return String(HL.ora_round(h, 2)).replace(/^0(?=\.)/, '') + 'h';
   }
-  return { parse, World, after, LEFT_OUT, fmt_one, group: RT_group };
+  return { read, World, after, LEFT_OUT, fmt_one, group: RT_group };
 })();
