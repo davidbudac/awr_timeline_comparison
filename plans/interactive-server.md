@@ -1,7 +1,11 @@
 # Interactive server + AWR repository
 
-Status: plan only, nothing built. Branch `feature/interactive-server` (worktree).
-Written 2026-12-24.
+Status (2026-12-25): Part A built, reviewed and committed (A-1 `08911d2`,
+A-2 `df20571`, A-3 `14f72d0`, A-4 `64c67f2` + fixes `d45be6b`, `e078db8`).
+B-0 spike done (`409a2ad`, `ac37a9d`): the design holds, with the changes
+in "B-0 result" below, which override the older text of Part B where they
+differ. B-1 to B-4 not built yet. Branch `feature/interactive-server`
+(worktree). Written 2026-12-24.
 
 ## Decisions taken (owner, 2026-12-24)
 
@@ -289,6 +293,63 @@ B-0 is the gate: it proves or kills the same-name trick, the pull of
 CLOB columns over a link, and SQL Monitor against a pulled history.
 
 ---
+
+## B-0 result: what binds B-1 to B-4
+
+Record and measurements: `repo/spike/RESULT.md`. The unchanged report, run
+as a reader that owns only same-named views, equals the report on the
+source while both hold the same history (hourly, daily, weekly, SQL
+Monitor, day profile, fleet). These points replace the older text above:
+
+1. **Source grants.** A common user on a CDB root needs `CONTAINER_DATA =
+   ALL` or it sees only the root's rows (38% of ASH on dbmint). `add_source`
+   checks it and stops; the README's grant list says so (it also holds for
+   a normal report run with a dedicated user).
+2. **Pull bounds.** One upper bound for all tables per pull = the newest
+   CLOSED snapshot; the lower bound comes from the registry, never from
+   the rows already stored. ASH rows are flushed under the number of the
+   snapshot that is still open.
+3. **Reader views are generated with explicit column lists**, not
+   `SELECT *`:
+   - `DBA_HIST_ACTIVE_SESS_HISTORY`, `DBA_HIST_PDB_INSTANCE`: the source's
+     own `CON_ID` swapped with the session's (section 29 user names).
+   - `DBA_HIST_SEG_STAT`, `DBA_HIST_SEG_STAT_OBJ`: the container folded
+     into `TS#`, so a segment key shared by two containers keeps two
+     names. (The report itself adds such segments up under one name on any
+     CDB root; `repo/spike/con_dbid_report.patch` would fix the report and
+     is NOT applied: the owner decides, the repository does not depend on
+     it.)
+   - `DBA_HIST_REPORTS` for a source reached as a PDB: rows shown under
+     the registered DBID. To be proven with a real PDB source in B-1.
+4. **No `DBA_HIST_DATABASE_INSTANCE`.** The `V$DATABASE` / `V$INSTANCE`
+   views are filled from the source's own `V$` views over the link at
+   `add_source` and at each pull.
+5. **Keys carry `CON_DBID`.** 349 `sql_id`s exist in two containers on
+   dbmint. `DBA_HIST_SEG_STAT_OBJ` is merged: a real name replaces
+   `** MISSING`, never the reverse.
+6. **Size is driven by snapshots, not by load** on a quiet database:
+   `SYSSTAT` and `EVENT_HISTOGRAM` were 68% of the space, ASH 1.5%; about
+   0.86 MB per snapshot without LOBs, so about 8 GB per source for 13
+   months of hourly snapshots and 32 GB at 15 minutes. The large
+   snapshot-keyed tables are partitioned by month too (a repository-only
+   date column filled at pull time, hidden by the reader views), old
+   partitions compressed, purge by dropping partitions. B4's "ASH
+   dominates" holds only for a busy source.
+7. **After the source purges**, the repository holds more history than the
+   source, so section 06 ("first seen", plans, counts), 14 and 16 rightly
+   differ from a run on the source. The acceptance test "same as on the
+   source" compares a trial reader cut to the source's current history.
+8. **`status` compares with the source** between the source's oldest
+   snapshot and the last pull bound; lookup tables by missing keys.
+9. **Schedule** the pull a few minutes after each snapshot, and more often
+   than the source's purge.
+10. **Reader limits to document:** `AUTO` ends at the last pulled
+    snapshot; the report's copyable commands (`AWR_REPORT_HTML`,
+    `DISPLAY_AWR`) must be run on the source; the file name of a
+    repository report equals the source's pattern, so the server shows
+    the pull lag.
+11. **Database link name:** it gets the `db_domain` suffix, and with
+    `global_names = TRUE` must equal the source's global name.
 
 ## Risks
 
