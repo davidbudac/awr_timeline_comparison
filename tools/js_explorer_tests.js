@@ -6,8 +6,8 @@
  *    WORLD.read must give back every value of the text they were made from.
  * 1. Parity: from the data parts of the demo database (awrdemo/parts.py) every
  *    section must print what its Python twin (awrdemo/sections, the twin of
- *    sql/NN_*.sql) prints for the same comparison: 12 prior weeks and 7 prior
- *    days.
+ *    sql/NN_*.sql) prints for the same comparison: 4 prior weeks
+ *    (the default) and 7 prior days.
  * 2. Pairing windows with snapshots, and what no demo page shows: restarts,
  *    a missing snapshot, a DBID change, two instances, left-out windows,
  *    views without a grant, a file without optional data.
@@ -117,9 +117,7 @@ const FIX = {
   s00_params: { of: s => s.replace('var v="all"', 'var v="summary"').replace(/(data-v="(?:summary|all)" aria-pressed=)"\w+"/g, '$1""') },
   /* rows that tie have no order of their own */
   s05_waits_bg: { ties: true }, s07_summary: { ties: true },
-  /* chart points: the page holds the loaded history, the twin the whole one */
-  s06_top_sql: { of: s => s.replace('class="expander"', 'class="expander vw in-a"'),
-    part: s => s.replace(/<script>AWR_DATA\.sqlDetails\["\w+"\]=[\s\S]*?<\/script>/g, '') },
+  s06_top_sql: { of: s => s.replace('class="expander"', 'class="expander vw in-a"') },
   /* a class is rounded once here, event by event there; no minutes in the fixture */
   s09_ash_timeline: { of: no_fine, tol: 0.02 }
 };
@@ -130,7 +128,7 @@ async function parity(name, dir) {
   const meta = JSON.parse(read('meta.json')), want = JSON.parse(read('want.json')), o = meta.open;
   const w = new WORLD.World(meta, T, { end: o.end, requested: o.req, win_hours: o.win_h, step_hours: o.step_h, weeks_back: o.n });
   for (const n of Object.keys(want)) test(name + ': ' + n, () => {
-    const x = FIX[n] || {}, prep = s => { if (x.of) s = x.of(s); if (x.part && name !== 'weekly') s = x.part(s); const l = lines(s); return x.ties ? l.sort() : l; };
+    const x = FIX[n] || {}, prep = s => { if (x.of) s = x.of(s); const l = lines(s); return x.ties ? l.sort() : l; };
     const a = prep(mods[n].emit(w)), b = prep(want[n]);
     b.forEach((l, i) => {
       if (a[i] === l || (a[i] !== undefined && near(a[i], l, x.tol || 1e-3))) return;

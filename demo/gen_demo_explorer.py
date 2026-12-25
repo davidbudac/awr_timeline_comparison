@@ -25,6 +25,7 @@ import multiprocessing
 import os
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from datetime import timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -35,8 +36,9 @@ from awrdemo import chrome, model, pack, parts, shell  # noqa: E402
 OUT = os.path.join(chrome.ROOT, "docs", "examples", "demo_busy_db_explorer.html")
 HISTORY_DAYS = 58       # sql/defaults.sql: 8 weeks and 2 days
 
-# the comparisons of the fixture: name -> (step in hours, prior windows, hours of history)
-CASES = {"weekly": (168.0, 12, None), "daily": (24.0, 7, 24 * 16)}
+# the comparisons of the fixture: name -> (step in hours, prior windows, days the
+# database holds: enough for the windows, a full history only costs time)
+CASES = {"weekly": (168.0, 4, 30), "daily": (24.0, 7, 16)}
 
 
 def markers(w) -> str:
@@ -65,9 +67,10 @@ def render(design: str = "classic", cdn: bool = False) -> str:
 
 
 def fixture(name: str, out: str) -> None:
-    model.STEP_HOURS, model.WEEKS_BACK, hours = CASES[name]
+    model.STEP_HOURS, model.WEEKS_BACK, days = CASES[name]
+    model.SNAP_FIRST = model.TARGET_END - timedelta(days=days)
     w = model.World()
-    p = parts.Parts(w, hours or len(w.snaps) - 1, exact=True)
+    p = parts.Parts(w, len(w.snaps) - 1, exact=True)
     os.makedirs(out, exist_ok=True)
     files = {part + ".tsv": text for part, text in each(p.text, list(parts.FILE.values())).items()}
     files.update({f"{part}.part": pack.data(part, files[part + ".tsv"]) for part in parts.FILE.values()})

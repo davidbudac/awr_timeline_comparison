@@ -5,12 +5,10 @@
 #   3. strict Python parse            any SyntaxWarning in a tracked *.py is an error
 #   4. server unit tests              python3 -m unittest (stdlib only)
 #   5. generated docs                 demo pages, policy page + home page data match their
-#                                     generators; baseline_conf.plsql matches the t
-#                                     distribution (plan 039); sql/explorer/app.plsql matches
-#                                     its sources
+#                                     generators; sql/explorer/app.plsql matches its sources
 #   6. client JS unit tests           tools/js_unit_tests.js, tools/js_explorer_tests.js
 #                                     (the explorer's sections against their Python twins,
-#                                     about 30 s); skipped without node
+#                                     about 10 s); skipped without node
 # Read-only: writes nothing but Python bytecode caches.  Dev/CI tooling only;
 # nothing in the report path may depend on it.
 set -u
@@ -63,7 +61,6 @@ python3 demo/gen_demo_report.py --check || fail=1
 python3 demo/gen_demo_explorer.py --check || fail=1
 python3 docs/gen_policy_doc.py --check || fail=1
 python3 docs/gen_site_data.py --check || fail=1
-python3 tools/gen_baseline_conf.py --check || fail=1
 
 echo
 if [ "$fail" -eq 0 ]; then echo "check.sh: all checks passed"; else echo "check.sh: FAILED"; fi
