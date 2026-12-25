@@ -13,13 +13,20 @@ release bumps `awr_version`).
 - **AWR repository, first version** (`repo/`, optional). One 19c database keeps
   the AWR history of several databases, copied over links; the unchanged report
   runs against a reader account per source. Install, add and remove a source,
-  a manual restartable pull, `status` and `verify`; no scheduler job and no
-  purge yet. New: `tools/list_awr_views.sh`, `tools/gen_repo_ddl.sh`, lint
+  a restartable pull, `status` and `verify`. New: `tools/list_awr_views.sh`, `tools/gen_repo_ddl.sh`, lint
   check 36 (the repository carries every view the report reads). A pull stops
   when the source purges a snapshot of the batch it is reading, and says when
   the source purged snapshots before they were pulled. One pull per source at
   a time, and `drop_source` is refused while one runs. `source_user.sql` must
   run `AS SYSDBA` and says so.
+- **AWR repository: jobs, purge and a real `status`.** A scheduler job per source
+  pulls each snapshot 6 minutes after it ended, a daily one removes history
+  older than 400 days (one value for all sources). `repo/status.sql` shows the jobs,
+  the lag behind the source, gaps, and compares every table with the source.
+  A pull that finds snapshots purged before they were pulled ends with status
+  `GAP`; one whose session was killed is marked `KILLED` by the next.
+  `awr_admin.set_enabled` switches a source off and on. To upgrade, run
+  `repo/install.sql` again: it makes the jobs of the sources that exist.
 - **README: `CONTAINER_DATA`.** A dedicated report user in a CDB root needs it,
   or it sees only the root's own AWR rows, without an error.
 - **Server: a toolbar above the report.** `/view/<run>` shows a single-database

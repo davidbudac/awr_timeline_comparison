@@ -10,10 +10,15 @@
 #   negative  every refusal of add_source and drop_source; nothing is left behind
 #   big       source 1 (a CDB root): added when missing, then pulled to date
 #   small     source 2 (a PDB): dropped, added, pulled in steps, with a pull
-#             that fails halfway, and segment names.  Before that, the same PDB
-#             as source GONE, which purges during a pull, and is slow: a second
-#             pull and a drop_source while a pull runs
-#   verify    repo/verify.sql and repo/status.sql for both
+#             that fails halfway, and segment names
+#   gone      a third source GONE, made of views on the history of the PDB: it
+#             purges during a pull, and is slow (a second pull and a drop_source
+#             while a pull runs); the job is killed in the middle of a batch;
+#             snapshots it has lost; the purge of old rows, killed halfway
+#   jobs      the scheduler jobs, with two new snapshots of the PDB, a source
+#             that is disabled and one that does not answer (6 min)
+#   verify    repo/verify.sql and repo/status.sql for both, and the counts of
+#             status against counts made on the source
 #   isolation each reader sees its own rows only, one name per segment key
 #   report    source 1: a pull, then the report on the source against the
 #             reader's (10 min)
@@ -93,9 +98,10 @@ add() {
     in_repo "${PRE:-}
 @repo/add_source.sql \"$1\" \"$2\" \"$3\" \"${5:-}\" \"${6:-}\""
 }
-# what a source leaves in the repository: account + registry rows + links
+# what a source leaves in the repository: account / registry rows / links / jobs
 traces() { in_repo "SELECT (SELECT COUNT(*) FROM dba_users WHERE username = 'AWR_$1') || '/' || (SELECT COUNT(*) FROM awrrepo.src_db WHERE alias = '$1')
- || '/' || (SELECT COUNT(*) FROM dba_db_links WHERE owner = 'AWRREPO' AND db_link LIKE '%AWR\\_SRC\\_$1%' ESCAPE '\\') FROM dual;"; }
+ || '/' || (SELECT COUNT(*) FROM dba_db_links WHERE owner = 'AWRREPO' AND db_link LIKE '%AWR\\_SRC\\_$1%' ESCAPE '\\')
+ || '/' || (SELECT COUNT(*) FROM dba_scheduler_jobs WHERE owner = 'AWRREPO' AND job_name = 'AWR_PULL_$1') FROM dual;"; }
 dbid_of_pdb() { in_repo "SELECT SYS_CONTEXT('USERENV', 'CON_DBID') FROM dual;"; PDB_DBID=$(printf '%s' "$OUT" | tr -d ' \n'); }
 
 st_fresh() {
@@ -115,7 +121,7 @@ st_install() {
     in_repo "@repo/install.sql $T_TABLESPACE $T_QUOTA";   says 'install: runs' 'repository installed'
     in_repo "@repo/install.sql $T_TABLESPACE $T_QUOTA";   says 'install: runs again, nothing created twice' 'created, 70 already there'
     in_repo "SELECT authentication_type || (SELECT COUNT(*) FROM dba_sys_privs WHERE grantee = 'AWRREPO') FROM dba_users WHERE username = 'AWRREPO';"
-    is 'install: AWRREPO has no login and one system privilege' 'NONE1'
+    is 'install: AWRREPO has no login and two system privileges' 'NONE2'
     in_repo "SELECT COUNT(*) FROM dba_dependencies WHERE owner = 'AWRREPO' AND referenced_owner = 'SYS' AND referenced_name LIKE 'DBA\\_HIST\\_%' ESCAPE '\\';"
     is 'install: no object of AWRREPO depends on the AWR of this database' '0'
 }
@@ -174,7 +180,7 @@ st_negative() {
     add NEG1 "$T_PDB_SVC" AWRREPO_SRC "$SRC_PDB_PW" "$PDB_DBID";          stops 'add: a column only the source has' 'DBA_HIST_SERVICE_NAME.SERVICE_NAME: only on the source'
     if printf '%s\n' "$OUT" | grep -q 'SERVICE_NAME_T: only in the repository'; then ok 'add: a column only the repository has'; else bad 'add: a column only the repository has'; fi
     in_repo 'ALTER TABLE awrrepo.dba_hist_service_name RENAME COLUMN service_name_t TO service_name;'; good 'add: column renamed back'
-    traces NEG1; is 'add: no refusal left anything behind' '0/0/0'
+    traces NEG1; is 'add: no refusal left anything behind' '0/0/0/0'
 
     in_repo "DECLARE d DATE := SYSDATE; BEGIN
  DBMS_OUTPUT.PUT_LINE(NVL(awrrepo.awr_admin.clock_warning(d, d + 2/1440), 'none') || ';' || awrrepo.awr_admin.clock_warning(d, d - 1/24)); END;
@@ -187,7 +193,7 @@ DECLARE v VARCHAR2(261); BEGIN v := awrrepo.awr_admin.create_link('NEG1', 'C##AW
  awrrepo.awr_admin.drop_link(v); DBMS_OUTPUT.PUT_LINE('link ' || v); END;
 /"
     says 'link: GLOBAL_NAMES = TRUE in a German session' '@AWR_SRC_NEG1'
-    traces NEG1; is 'link: dropped again' '0/0/0'
+    traces NEG1; is 'link: dropped again' '0/0/0/0'
 
     in_repo '@repo/drop_source.sql NO_SUCH FORCE';                        stops 'drop: unknown alias' 'there is no source NO_SUCH'
     in_repo "EXEC awrrepo.awr_pull.pull('NO_SUCH')";                      stops 'pull: unknown alias' 'there is no source NO_SUCH'
@@ -229,57 +235,302 @@ COMMIT;"
     [ "$left" = 0 ] || bad "busy: the pull never read $1"
     in_repo '@repo/drop_source.sql GONE FORCE';                           stops "busy ($1): drop_source is refused while a pull runs" 'a pull of GONE is running'
     in_repo "EXEC awrrepo.awr_pull.pull('GONE')";                         stops "busy ($1): so is a second pull" 'another pull of GONE is running'
-    traces GONE;                                                          is "busy ($1): account, registry row and link are still there" '1/1/1'
+    traces GONE;                                                          is "busy ($1): account, registry row, link and job are still there" '1/1/1/1'
     if kill -0 "$pid" 2>/dev/null; then ok "busy ($1): the pull was running all that time"; else bad "busy ($1): the pull ended too early to test this"; fi
     wait "$pid"; RC=$?
     OUT=$(sed '/^ *$/d' "$TMP/bg.out")
 }
 
-# A source that loses a snapshot between two reads of one pull: the batch must
-# not be stored.  Uses the history of the PDB while PDB1 is not registered.
-vanish() {
-    local g=AWRREPO_GONE keep
-    in_repo "SELECT COUNT(*) FROM dba_users WHERE username = '$g';"
-    [ "$(printf '%s' "$OUT" | tr -d ' \n')" = 0 ] || in_repo "DROP USER $g CASCADE;"     # an interrupted run
-    traces GONE
-    [ "$(printf '%s' "$OUT" | tr -d ' \n')" = 0/0/0 ] || in_repo '@repo/drop_source.sql GONE FORCE'
-    ANS1=$SRC_PDB_PW; in_repo "@repo/source_user.sql $g";                 good 'purge: account for a source that purges'
-    in_repo "ALTER USER $g QUOTA 1M ON $T_TABLESPACE DEFAULT TABLESPACE $T_TABLESPACE;
-@repo/test/vanish_source.sql $g";                                         says 'purge: its views' '24 views'
-    add GONE "$T_PDB_SVC" $g "$SRC_PDB_PW" "$PDB_DBID";                   says 'purge: source added' 'source GONE added'
-    in_repo "SELECT CASE WHEN (SELECT COUNT(*) FROM awrrepo.src_instance WHERE dbid = $PDB_DBID) = 1 AND (SELECT COUNT(*) FROM awrrepo.src_users WHERE dbid = $PDB_DBID) > 0 THEN 'filled' END FROM dual;"
+# The scheduler job of a source must not step into a stage that counts pulls.
+job_off() { in_repo "EXEC DBMS_SCHEDULER.DISABLE('AWRREPO.AWR_PULL_$1')"; }
+job_on()  { in_repo "EXEC DBMS_SCHEDULER.ENABLE('AWRREPO.AWR_PULL_$1')"; }
+# run_job <alias>: the job, in a session of the scheduler; then waits for the
+# pull it makes.  OUT is "status/message/last_error" of that pull.
+run_job() {
+    local id i
+    in_repo "SELECT NVL(MAX(pull_id), 0) FROM awrrepo.pull_log;"; id=$(printf '%s' "$OUT" | tr -d ' \n')
+    in_repo "EXEC DBMS_SCHEDULER.RUN_JOB('AWRREPO.AWR_PULL_$1', FALSE)"
+    [ "$RC" -eq 0 ] || { bad "job of $1 started"; return; }
+    for i in $(seq "${2:-60}"); do
+        in_repo "SELECT p.status || '/' || p.message || '/' || d.last_error FROM awrrepo.pull_log p JOIN awrrepo.src_db d ON d.alias = p.alias
+ WHERE p.alias = '$1' AND p.pull_id > $id AND p.status <> 'RUNNING' ORDER BY p.pull_id FETCH FIRST 1 ROW ONLY;"
+        [ -z "$OUT" ] || return
+        sleep 1
+    done
+    OUT='no pull was logged'
+}
+
+# hold <seconds> <SQL>: a session that runs the SQL and keeps its transaction
+# open.  let_go ends it (the server process outlives its sqlplus).
+hold() {
+    printf 'ALTER SESSION SET CONTAINER = %s;\nSET SERVEROUTPUT ON\nWHENEVER SQLERROR EXIT FAILURE\nEXEC DBMS_APPLICATION_INFO.SET_MODULE('"'AWRREPO_TEST_HOLD', NULL"')\n%s\nPROMPT held\nEXEC DBMS_SESSION.SLEEP(%s)\nROLLBACK;\nEXIT\n' "$T_PDB" "$2" "$1" > "$TMP/hold.sql"
+    sqlplus -S -L $T_DBA "@$TMP/hold.sql" > "$TMP/hold.out" 2>&1 & HOLD=$!
+    local i
+    for i in $(seq 30); do ! grep -q held "$TMP/hold.out" || return 0; sleep 1; done
+    OUT=$(cat "$TMP/hold.out"); bad "test: a session that holds a lock"
+}
+let_go() { kill_session AWRREPO_TEST_HOLD; wait "$HOLD" 2>/dev/null; }
+
+# kill_session <module> [condition]: waits for that session, kills it, and
+# waits until it is gone.  ORA-00031: marked for kill, it dies a moment later.
+kill_session() {
+    in_repo "DECLARE v_n PLS_INTEGER := 0; marked EXCEPTION; PRAGMA EXCEPTION_INIT(marked, -31); BEGIN
+ FOR i IN 1 .. 60 LOOP
+  FOR x IN (SELECT sid, serial# FROM v\$session WHERE module = '$1' ${2:-}) LOOP
+   v_n := v_n + 1;
+   BEGIN EXECUTE IMMEDIATE 'ALTER SYSTEM KILL SESSION ''' || x.sid || ',' || x.serial# || ''' IMMEDIATE'; EXCEPTION WHEN marked THEN NULL; END;
+  END LOOP;
+  EXIT WHEN v_n > 0; DBMS_SESSION.SLEEP(1);
+ END LOOP; DBMS_OUTPUT.PUT_LINE('killed ' || v_n);
+ FOR i IN 1 .. 60 LOOP SELECT COUNT(*) INTO v_n FROM v\$session WHERE module = '$1'; EXIT WHEN v_n = 0; DBMS_SESSION.SLEEP(1); END LOOP;
+ IF v_n > 0 THEN RAISE_APPLICATION_ERROR(-20000, 'session still there'); END IF; END;
+/"
+}
+
+# kill_waiting <module>: kills it while it waits for a table lock, in the
+# middle of its work.
+kill_waiting() { kill_session "$1" "AND event LIKE 'enq: TM%' AND state = 'WAITING'"; }
+
+# rows_of <dbid> <condition on SNAP_ID>: rows in all tables that carry snapshots
+rows_of() {
+    in_repo "DECLARE n NUMBER; t NUMBER := 0; BEGIN FOR x IN (SELECT table_name FROM awrrepo.repo_tables WHERE kind IN ('SNAPSHOT', 'STAT', 'ASH')) LOOP
+ EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM awrrepo.' || x.table_name || ' WHERE dbid = $1 AND snap_id $2' INTO n; t := t + n; END LOOP; DBMS_OUTPUT.PUT_LINE(t); END;
+/"
+    ROWS=$(printf '%s' "$OUT" | tr -d ' \n')
+}
+
+# A source that is not the PDB itself but views on its history (see
+# repo/test/vanish_source.sql): it can lose snapshots, and be slow.
+G=AWRREPO_GONE
+st_gone() {
+    dbid_of_pdb
+    G_DBID=$((PDB_DBID + 1))
+    in_repo "SELECT COUNT(*) FROM dba_hist_snapshot WHERE dbid = $PDB_DBID;"
+    if [ "$(printf '%s' "$OUT" | tr -d ' \n')" -lt 7 ]; then bad "gone: the PDB needs 7 snapshots of its own (it has these)"; return; fi
+    traces GONE                                                                          # an interrupted run
+    [ "$(printf '%s' "$OUT" | tr -d ' \n')" = 0/0/0/0 ] || in_repo '@repo/drop_source.sql GONE FORCE'
+    in_repo "SELECT COUNT(*) FROM dba_users WHERE username = '$G';"
+    [ "$(printf '%s' "$OUT" | tr -d ' \n')" = 0 ] || in_repo "DROP USER $G CASCADE;"
+    ANS1=$SRC_PDB_PW; in_repo "@repo/source_user.sql $G";                 good 'gone: account for a source that purges'
+    in_repo "ALTER USER $G QUOTA 1M ON $T_TABLESPACE DEFAULT TABLESPACE $T_TABLESPACE;
+@repo/test/vanish_source.sql $G $PDB_DBID $G_DBID";                       says 'gone: its views' '24 views'
+    add GONE "$T_PDB_SVC" $G "$SRC_PDB_PW" "$G_DBID";                     says 'gone: source added' 'source GONE added'
+    traces GONE;                                                          is 'add: account, registry row, link and job are there' '1/1/1/1'
+    in_repo "SELECT CASE WHEN (SELECT COUNT(*) FROM awrrepo.src_instance WHERE dbid = $G_DBID) = 1 AND (SELECT COUNT(*) FROM awrrepo.src_users WHERE dbid = $G_DBID) > 0 THEN 'filled' END FROM dual;"
     is 'add: V$INSTANCE and ALL_USERS are filled before the first pull' 'filled'
-    in_repo "INSERT INTO $g.doomed SELECT MAX(snap_id) KEEP (DENSE_RANK FIRST ORDER BY TRUNC(CAST(end_interval_time AS DATE))) FROM sys.dba_hist_snapshot WHERE dbid = $PDB_DBID;
+    in_repo "EXEC DBMS_SCHEDULER.RUN_JOB('AWRREPO.AWR_PULL_GONE', TRUE)"; good 'job: runs before the first pull'
+    in_repo "SELECT COUNT(*) FROM awrrepo.pull_log WHERE alias = 'GONE';"; is 'job: and leaves the first pull to the DBA' '0'
+    in_repo '@repo/status.sql GONE QUICK';                                says 'status: says that the job waits' 'The job waits for the first pull'
+    job_off GONE
+
+    # --- a purge on the source during a pull: the batch must not be stored
+    in_repo "INSERT INTO $G.doomed SELECT MAX(snap_id) KEEP (DENSE_RANK FIRST ORDER BY TRUNC(CAST(end_interval_time AS DATE))) FROM sys.dba_hist_snapshot WHERE dbid = $PDB_DBID;
 COMMIT;"
     pull_slowly DBA_HIST_SYS_TIME_MODEL "EXEC awrrepo.awr_pull.pull('GONE', 1)";  stops 'purge: a snapshot that vanishes during the pull stops it' 'changed on the source during the pull'
-    in_repo "SELECT (SELECT COUNT(*) FROM $g.gone) || '/' || (SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot WHERE dbid = $PDB_DBID) || '/' || (SELECT COUNT(*) FROM awrrepo.dba_hist_sysstat WHERE dbid = $PDB_DBID)
+    in_repo "SELECT (SELECT COUNT(*) FROM $G.gone) || '/' || (SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot WHERE dbid = $G_DBID) || '/' || (SELECT COUNT(*) FROM awrrepo.dba_hist_sysstat WHERE dbid = $G_DBID)
  || '/' || (SELECT MAX(status) KEEP (DENSE_RANK LAST ORDER BY pull_id) FROM awrrepo.pull_log WHERE alias = 'GONE') FROM dual;"
     is 'purge: nothing of the batch is stored' '1/0/0/FAILED'
     # the next pull finds two snapshots, the later ones are hidden for now
-    in_repo "INSERT INTO $g.gone SELECT snap_id FROM (SELECT snap_id, ROW_NUMBER() OVER (ORDER BY snap_id) AS rn FROM $g.dba_hist_snapshot WHERE dbid = $PDB_DBID) WHERE rn > 2;
+    in_repo "INSERT INTO $G.gone SELECT snap_id FROM (SELECT snap_id, ROW_NUMBER() OVER (ORDER BY snap_id) AS rn FROM $G.dba_hist_snapshot) WHERE rn > 2;
 COMMIT;"
     pull_slowly DBA_HIST_SQLTEXT "EXEC awrrepo.awr_pull.pull('GONE')";    says 'purge: the next pull goes on with what is left' 'GONE: '
     in_repo "SELECT CASE WHEN COUNT(*) > 0 AND COUNT(*) = COUNT(CASE WHEN EXISTS (SELECT 1 FROM awrrepo.dba_hist_sysstat a WHERE a.dbid = x.dbid AND a.snap_id = x.snap_id)
  AND EXISTS (SELECT 1 FROM awrrepo.dba_hist_system_event a WHERE a.dbid = x.dbid AND a.snap_id = x.snap_id)
- AND EXISTS (SELECT 1 FROM awrrepo.dba_hist_pgastat a WHERE a.dbid = x.dbid AND a.snap_id = x.snap_id) THEN 1 END) THEN 'whole' END FROM awrrepo.dba_hist_snapshot x WHERE dbid = $PDB_DBID;"
+ AND EXISTS (SELECT 1 FROM awrrepo.dba_hist_pgastat a WHERE a.dbid = x.dbid AND a.snap_id = x.snap_id) THEN 1 END) THEN 'whole' END FROM awrrepo.dba_hist_snapshot x WHERE dbid = $G_DBID;"
     is 'purge: every stored snapshot is whole' 'whole'
     in_repo "@repo/verify.sql GONE";                                      good 'purge: verify finds the source and the repository equal'
 
+    gone_killed
+    gone_hole
+    gone_retention
+    in_repo '@repo/drop_source.sql GONE FORCE';                           says 'gone: source removed' 'source GONE removed'
+    traces GONE;                                                          is 'drop: no account, registry row, link or job is left' '0/0/0/0'
+    in_repo "DROP USER $G CASCADE;";                                      good 'gone: account dropped again'
+}
+
+# The job's session is killed while its transaction has filled 11 of 20 tables.
+gone_killed() {
+    local last
+    in_repo "DELETE FROM $G.gone WHERE snap_id = (SELECT MIN(snap_id) FROM $G.gone WHERE snap_id > (SELECT last_snap_id FROM awrrepo.src_db WHERE alias = 'GONE'));
+COMMIT;"
+    in_repo "SELECT last_snap_id FROM awrrepo.src_db WHERE alias = 'GONE';"; last=$(printf '%s' "$OUT" | tr -d ' \n')
+    hold 90 'LOCK TABLE awrrepo.dba_hist_tempstatxs IN ROW EXCLUSIVE MODE;'
+    in_repo "EXEC DBMS_SCHEDULER.RUN_JOB('AWRREPO.AWR_PULL_GONE', FALSE)"; good 'killed: the job starts'
+    kill_waiting 'AWR_PULL GONE';                                         says 'killed: its session, in the middle of the batch' 'killed 1'
+    in_repo "SELECT action_ FROM (SELECT status AS action_ FROM awrrepo.pull_log WHERE alias = 'GONE' ORDER BY pull_id DESC) WHERE ROWNUM = 1;"
+    is 'killed: the log still says RUNNING' 'RUNNING'
+    in_repo '@repo/status.sql GONE QUICK';                                says 'killed: status knows better' 'CUT OFF    the pull started'
+    let_go
+    rows_of "$G_DBID" "> $last";                                          is 'killed: no row of the batch is there' '0'
+    in_repo "SELECT last_snap_id FROM awrrepo.src_db WHERE alias = 'GONE';"; is 'killed: the bound has not moved' "$last"
+    run_job GONE;                                                         is 'killed: the next run of the job works' 'OK//'
+    in_repo "SELECT (SELECT COUNT(DISTINCT snap_id) FROM awrrepo.dba_hist_snapshot WHERE dbid = $G_DBID AND snap_id > $last) || '/' || (SELECT COUNT(*) FROM awrrepo.pull_log WHERE alias = 'GONE' AND status = 'KILLED') FROM dual;"
+    is 'killed: it took the snapshot, and the log has the kill' '1/1'
+    in_repo "@repo/verify.sql GONE";                                      good 'killed: no row is missing'
+    no_doubles "$G_DBID" GONE
+}
+
+# no_doubles <dbid> <alias>: looks at the rows, not at the unique indexes
+no_doubles() {
+    in_repo "DECLARE n NUMBER; t NUMBER := 0; BEGIN FOR x IN (SELECT table_name, key_cols FROM awrrepo.repo_tables) LOOP
+ EXECUTE IMMEDIATE 'SELECT /*+ FULL(r) */ COUNT(*) FROM (SELECT /*+ FULL(r) */ 1 FROM awrrepo.' || x.table_name || ' r WHERE dbid = $1 GROUP BY ' || x.key_cols || ' HAVING COUNT(*) > 1)' INTO n; t := t + n; END LOOP; DBMS_OUTPUT.PUT_LINE(t); END;
+/"
+    is "$2: no key is there twice" '0'
+}
+
+gone_hole() {
     # the newest one comes back, those between are purged and were never pulled
-    in_repo "DELETE FROM $g.gone WHERE snap_id = (SELECT MAX(snap_id) FROM $g.gone);
+    in_repo "DELETE FROM $G.gone WHERE snap_id = (SELECT MAX(snap_id) FROM $G.gone);
 COMMIT;"
-    in_repo "SELECT CASE WHEN last_snap_id > first_snap_id AND (SELECT MAX(snap_id) FROM $g.dba_hist_snapshot WHERE dbid = $PDB_DBID) > last_snap_id + 1 THEN 'hole' END FROM awrrepo.src_db WHERE alias = 'GONE';"
-    is 'hole: the source has purged snapshots that were not pulled (it needs 5 or more)' 'hole'
-    in_repo "EXEC awrrepo.awr_pull.pull('GONE')";                         says 'hole: the pull says so' 'WARNING: the source no longer has the snapshots'
-    in_repo "SELECT CASE WHEN message LIKE 'the source no longer has%' THEN status END FROM awrrepo.pull_log WHERE pull_id = (SELECT MAX(pull_id) FROM awrrepo.pull_log WHERE alias = 'GONE');"
-    is 'hole: the log says so' 'OK'
+    in_repo "SELECT CASE WHEN (SELECT MAX(snap_id) FROM $G.dba_hist_snapshot) > last_snap_id + 1 THEN 'hole' END FROM awrrepo.src_db WHERE alias = 'GONE';"
+    is 'hole: the source has purged snapshots that were not pulled' 'hole'
+    in_repo '@repo/status.sql GONE QUICK';                                says 'hole: status warns before the next pull' 'GAP        the source has purged the snapshots'
+    in_repo "EXEC awrrepo.awr_pull.pull('GONE')";                         says 'hole: the pull says so' 'WARNING: GAP: the source no longer has'
+    in_repo "SELECT CASE WHEN message LIKE 'GAP: the source no longer has%' THEN status END FROM awrrepo.pull_log WHERE pull_id = (SELECT MAX(pull_id) FROM awrrepo.pull_log WHERE alias = 'GONE');"
+    is 'hole: the log says so' 'GAP'
     in_repo '@repo/status.sql GONE';                                      says 'hole: status shows it' 'HOLE       snapshots '
-    # the source loses the last pulled snapshot: more rows here than there
-    in_repo "INSERT INTO $g.gone SELECT snap_id FROM (SELECT snap_id, ROW_NUMBER() OVER (ORDER BY snap_id DESC) AS rn FROM awrrepo.dba_hist_snapshot WHERE dbid = $PDB_DBID) WHERE rn = 1;
+    # the source loses the last pulled snapshot: that is no difference
+    in_repo "INSERT INTO $G.gone SELECT MAX(snap_id) FROM awrrepo.dba_hist_snapshot WHERE dbid = $G_DBID;
 COMMIT;"
-    in_repo "@repo/verify.sql GONE";                                      stops 'verify: more rows here than on the source is reported too' 'differ from the source'
-    in_repo '@repo/drop_source.sql GONE FORCE';                           says 'purge: source removed' 'source GONE removed'
-    in_repo "DROP USER $g CASCADE;";                                      good 'purge: account dropped again'
+    in_repo "@repo/verify.sql GONE";                                      good 'verify: a snapshot the source has dropped since is no difference'
+    # a row too many, a row too few
+    in_repo "INSERT INTO awrrepo.dba_hist_osstat (snap_id, dbid, instance_number, stat_id, stat_name, value, con_dbid, con_id, repo_date)
+ SELECT first_snap_id, dbid, 1, -1, 'TEST', 0, 0, 0, TRUNC(last_end_time) FROM awrrepo.src_db WHERE alias = 'GONE';
+COMMIT;"
+    in_repo "@repo/verify.sql GONE";                                      stops 'verify: a row too many is reported' 'differ from the source'
+    in_repo '@repo/status.sql GONE';                                      says 'status: too' '1 TABLES DIFFER FROM THE SOURCE'
+    in_repo "DELETE FROM awrrepo.dba_hist_osstat WHERE dbid = $G_DBID AND stat_id = -1;
+DELETE FROM awrrepo.dba_hist_pgastat WHERE dbid = $G_DBID AND snap_id = (SELECT first_snap_id FROM awrrepo.src_db WHERE alias = 'GONE') AND ROWNUM = 1;
+COMMIT;"
+    in_repo "@repo/verify.sql GONE";                                      stops 'verify: a row too few is reported' 'differ from the source'
+}
+
+# Rows of GONE copied 60 snapshots and 420 days back must go, a snapshot of 300
+# days ago and everything else must stay.  The purge is killed halfway first.
+gone_retention() {
+    local mine old others last txt
+    rows_of "$G_DBID" '>= 0'; mine=$ROWS
+    in_repo "SELECT dbid || ' ' || last_snap_id FROM awrrepo.src_db WHERE alias = 'CDB1';"; read -r others last <<< "$OUT"
+    rows_of "${others:-0}" "<= ${last:-0}"; others="$others $last $ROWS"
+    in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_sqltext WHERE dbid = $G_DBID;"; txt=$(printf '%s' "$OUT" | tr -d ' \n')
+    in_repo "DECLARE v_c VARCHAR2(32000); v_e VARCHAR2(32000); BEGIN
+ FOR x IN (SELECT table_name, kind FROM awrrepo.repo_tables WHERE kind IN ('SNAPSHOT', 'STAT', 'ASH', 'REPORTS')) LOOP
+  v_c := NULL; v_e := NULL;
+  FOR c IN (SELECT column_name AS n FROM dba_tab_columns WHERE owner = 'AWRREPO' AND table_name = x.table_name ORDER BY column_id) LOOP
+   v_c := v_c || ', ' || c.n;
+   v_e := v_e || ', ' || CASE WHEN c.n = 'SNAP_ID' THEN 'snap_id - 60' WHEN c.n = 'REPORT_ID' THEN '-report_id'
+    WHEN c.n IN ('REPO_DATE', 'GENERATION_TIME') THEN c.n || ' - 420'
+    WHEN c.n IN ('SAMPLE_TIME', 'BEGIN_INTERVAL_TIME', 'END_INTERVAL_TIME') THEN c.n || ' - INTERVAL ''420'' DAY(3)' ELSE c.n END;
+  END LOOP;
+  EXECUTE IMMEDIATE 'INSERT INTO awrrepo.' || x.table_name || ' (' || SUBSTR(v_c, 3) || ') SELECT ' || SUBSTR(v_e, 3) || ' FROM awrrepo.' || x.table_name || ' WHERE dbid = $G_DBID';
+  COMMIT;
+ END LOOP;
+ -- one snapshot of 300 days ago, between the old and the real ones
+ INSERT INTO awrrepo.dba_hist_snapshot (snap_id, dbid, instance_number, startup_time, begin_interval_time, end_interval_time)
+  SELECT MIN(snap_id) - 1, dbid, 1, SYSTIMESTAMP, SYSTIMESTAMP - INTERVAL '301' DAY(3), SYSTIMESTAMP - INTERVAL '300' DAY(3) FROM awrrepo.dba_hist_snapshot
+  WHERE dbid = $G_DBID AND end_interval_time > SYSDATE - 100 GROUP BY dbid;
+ -- a text that nothing names
+ INSERT INTO awrrepo.dba_hist_sqltext (dbid, sql_id, sql_text, con_dbid) VALUES ($G_DBID, 'purgetest0001', 'x', 0);
+ UPDATE awrrepo.src_db SET first_snap_id = (SELECT MIN(snap_id) FROM awrrepo.dba_hist_snapshot WHERE dbid = $G_DBID) WHERE alias = 'GONE';
+ COMMIT; END;
+/"
+    good 'retention: rows 420 days old'
+    rows_of "$G_DBID" '>= 0'; old=$ROWS
+    if [ "$old" -eq $((2 * mine + 1)) ]; then ok "retention: $old rows, $mine of them old"; else bad "retention: $old rows, wanted twice $mine and one"; fi
+    in_repo 'UPDATE awrrepo.repo_setting SET keep_days = 5;';             stops 'retention: less than 31 days is refused' 'REPO_SETTING_KEEP_CK'
+
+    hold 90 'LOCK TABLE awrrepo.dba_hist_tempstatxs IN SHARE MODE;'
+    printf 'ALTER SESSION SET CONTAINER = %s;\nEXEC awrrepo.awr_purge.purge('"'GONE'"')\nEXIT\n' "$T_PDB" > "$TMP/bg.sql"
+    sqlplus -S -L $T_DBA "@$TMP/bg.sql" > "$TMP/bg.out" 2>&1 &
+    kill_waiting 'AWR_PURGE GONE';                                        says 'retention: a purge is killed halfway' 'killed 1'
+    wait $!
+    let_go
+    rows_of "$G_DBID" '>= 0'
+    if [ "$ROWS" -gt $((mine + 1)) ] && [ "$ROWS" -lt "$old" ]; then ok "retention: part of the old rows is left ($ROWS)"; else bad "retention: part of the old rows is left ($ROWS)"; fi
+    in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot WHERE dbid = $G_DBID AND end_interval_time < SYSDATE - 401;"
+    is 'retention: but no reader sees an old snapshot' '0'
+
+    # the purge waits for a pull
+    hold 8 "SELECT alias FROM awrrepo.src_lock WHERE alias = 'GONE' FOR UPDATE;"
+    in_repo "EXEC awrrepo.awr_pull.job_pull('GONE')";                     good 'busy: the job of a source that is being worked on just ends'
+    in_repo "EXEC awrrepo.awr_purge.purge('GONE')";                       says 'retention: the next purge waits for the lock, then finishes' 'GONE: 0 snapshots before'
+    let_go
+    rows_of "$G_DBID" '>= 0';                                             is 'retention: all old rows are gone, no other one' "$((mine + 1))"
+    in_repo "SELECT (SELECT COUNT(*) FROM awrrepo.dba_hist_reports WHERE dbid = $G_DBID AND report_id < 0) || '/' || (SELECT COUNT(*) FROM awrrepo.dba_hist_sqltext WHERE dbid = $G_DBID AND sql_id = 'purgetest0001')
+ || '/' || (SELECT CASE WHEN COUNT(*) BETWEEN 1 AND $txt THEN 'kept' END FROM awrrepo.dba_hist_sqltext WHERE dbid = $G_DBID)
+ || '/' || (SELECT LISTAGG(status, ',') WITHIN GROUP (ORDER BY purge_id) FROM awrrepo.purge_log WHERE alias = 'GONE') FROM dual;"
+    is 'retention: old reports and unused texts too, used ones stay, the log has both runs' '0/0/kept/KILLED,OK'
+    in_repo "SELECT COUNT(*) FROM (SELECT sql_id FROM awrrepo.dba_hist_sqlstat WHERE dbid = $G_DBID UNION SELECT sql_id FROM awrrepo.dba_hist_active_sess_history WHERE dbid = $G_DBID) q
+ WHERE EXISTS (SELECT 1 FROM $G.dba_hist_sqltext t WHERE t.sql_id = q.sql_id) AND NOT EXISTS (SELECT 1 FROM awrrepo.dba_hist_sqltext t WHERE t.dbid = $G_DBID AND t.sql_id = q.sql_id);"
+    is 'retention: every statement that is left has its text' '0'
+    in_repo "EXEC awrrepo.awr_purge.purge('GONE')";                       says 'retention: nothing more to do' '0 snapshots before'
+    set -- $others
+    rows_of "${1:-0}" "<= ${2:-0}";                                       is 'retention: the other source has all its rows' "${3:-0}"
+    # the months that only this test has filled
+    in_repo "ALTER SESSION SET ddl_lock_timeout = 60;
+DECLARE v_n NUMBER; BEGIN
+ FOR x IN (SELECT p.table_name, p.partition_name, p.high_value FROM dba_tab_partitions p WHERE p.table_owner = 'AWRREPO' AND p.partition_name <> 'P_FIRST') LOOP
+  IF TO_DATE(SUBSTR(x.high_value, INSTR(x.high_value, '20'), 10), 'YYYY-MM-DD') < SYSDATE - 370 THEN
+   EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM awrrepo.' || x.table_name || ' PARTITION (' || x.partition_name || ')' INTO v_n;
+   IF v_n = 0 THEN EXECUTE IMMEDIATE 'ALTER TABLE awrrepo.' || x.table_name || ' DROP PARTITION ' || x.partition_name; END IF;
+  END IF;
+ END LOOP; END;
+/"
+    good 'retention: empty partitions of the test dropped'
+}
+
+# The scheduler jobs, with real snapshots of the PDB.  Takes 6 minutes: a
+# snapshot is pulled 5 minutes after its end.
+st_jobs() {
+    local last i
+    dbid_of_pdb
+    in_repo "SELECT LISTAGG(job_name || ' ' || enabled, ', ') WITHIN GROUP (ORDER BY job_name) FROM dba_scheduler_jobs WHERE owner = 'AWRREPO';"
+    says 'jobs: one per source and the purge' 'AWR_PULL_CDB1 TRUE, AWR_PULL_PDB1 TRUE, AWR_PURGE_JOB TRUE'
+    in_repo "WITH x AS (SELECT snap_id, CAST(end_interval_time AS DATE) AS e FROM awrrepo.dba_hist_snapshot WHERE dbid = (SELECT dbid FROM awrrepo.src_db WHERE alias = 'CDB1')),
+ g AS (SELECT ROUND(MEDIAN(d) * 1440) AS step FROM (SELECT e - LAG(e) OVER (ORDER BY snap_id) AS d FROM x) WHERE d IS NOT NULL),
+ n AS (SELECT CAST(awrrepo.awr_admin.next_run('CDB1') AS DATE) AS t FROM dual)
+ SELECT CASE WHEN t > SYSDATE AND t < SYSDATE + 2 * step / 1440 AND MOD(ROUND((t - (SELECT MAX(e) FROM x)) * 1440) - 6, step) = 0 THEN 'fits' ELSE 'step ' || step || ' next ' || TO_CHAR(t, 'HH24:MI:SS') END FROM g, n;"
+    is 'jobs: the next run is 6 minutes after an expected snapshot' 'fits'
+
+    in_repo "SELECT last_snap_id FROM awrrepo.src_db WHERE alias = 'PDB1';"; last=$(printf '%s' "$OUT" | tr -d ' \n')
+    job_off PDB1
+    in_repo "EXEC DBMS_WORKLOAD_REPOSITORY.CREATE_SNAPSHOT
+EXEC DBMS_SESSION.SLEEP(15)
+EXEC DBMS_WORKLOAD_REPOSITORY.CREATE_SNAPSHOT";                           good 'jobs: two new snapshots of the PDB'
+    in_repo '@repo/status.sql PDB1 QUICK';                                says 'status: shows the lag' 'lag        2 snapshots, '
+    printf '%s\n' "$OUT" | grep '^lag' | sed 's/^/      /'
+    run_job PDB1;                                                         is 'jobs: a snapshot that has just ended is not pulled yet' 'OK//'
+    in_repo "SELECT last_snap_id FROM awrrepo.src_db WHERE alias = 'PDB1';"; is 'jobs: so nothing new is there' "$last"
+    echo '      waiting for the two snapshots to settle'
+    for i in $(seq 40); do
+        in_repo '@repo/status.sql PDB1 QUICK'
+        ! printf '%s\n' "$OUT" | grep -q '2 of them ready' || break
+        sleep 10
+    done
+    in_repo "EXEC awrrepo.awr_admin.set_enabled('PDB1', 'N')
+EXEC DBMS_SCHEDULER.RUN_JOB('AWRREPO.AWR_PULL_PDB1', TRUE)";              good 'disabled: the job runs'
+    in_repo "SELECT last_snap_id FROM awrrepo.src_db WHERE alias = 'PDB1';"; is 'disabled: and does nothing' "$last"
+    in_repo "EXEC awrrepo.awr_pull.pull('PDB1')";                         stops 'disabled: a pull by hand says so' 'source PDB1 is disabled'
+    in_repo '@repo/status.sql PDB1 QUICK';                                says 'disabled: status says so' 'DISABLED: it is not pulled'
+    in_repo "EXEC awrrepo.awr_admin.set_enabled('PDB1', 'Y')";            good 'disabled: enabled again'
+    in_repo "EXEC awrrepo.awr_admin.set_enabled('PDB1', 'maybe')";        stops 'disabled: only Y and N' 'enabled is Y or N'
+
+    in_repo 'ALTER USER awrrepo_src ACCOUNT LOCK;'
+    run_job PDB1
+    if printf '%s\n' "$OUT" | grep -q '^FAILED/.*ORA-28000.*/.*ORA-28000'; then ok 'error: a source that refuses the link is in the log and the registry'; else bad 'error: a source that refuses the link is in the log and the registry'; fi
+    in_repo '@repo/status.sql PDB1';                                      says 'error: status shows it' 'LAST ERROR '
+    if printf '%s\n' "$OUT" | grep -q 'NOT CHECKED, the source does not answer.*ORA-28000' && printf '%s\n' "$OUT" | grep -q '^total'; then ok 'error: and all it knows without the source'; else bad 'error: and all it knows without the source'; fi
+    in_repo 'ALTER USER awrrepo_src ACCOUNT UNLOCK;';                     good 'error: the source is back'
+    run_job PDB1                                                          # GAP: somebody has dropped a snapshot of the PDB
+    if printf '%s\n' "$OUT" | grep -q '^OK//$\|^GAP/.*/$'; then ok 'error: the next run of the job works and clears it'; else bad 'error: the next run of the job works and clears it'; fi
+    in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot WHERE dbid = $PDB_DBID AND snap_id > $last;"; is 'jobs: the two snapshots are there' '2'
+    in_repo '@repo/verify.sql PDB1';                                      good 'jobs: no row is missing'
+    no_doubles "$PDB_DBID" PDB1
+    job_on PDB1;                                                          good 'jobs: the job of PDB1 is on again'
+
+    in_repo "EXEC DBMS_SCHEDULER.RUN_JOB('AWRREPO.AWR_PURGE_JOB', TRUE)"; good 'purge job: runs'
+    in_repo "SELECT COUNT(*) || '/' || SUM(snapshots) || '/' || MAX(status) FROM (SELECT p.*, ROW_NUMBER() OVER (PARTITION BY alias ORDER BY purge_id DESC) AS rn FROM awrrepo.purge_log p WHERE alias IN ('CDB1', 'PDB1')) WHERE rn = 1;"
+    is 'purge job: both sources, nothing is old enough' '2/0/OK'
 }
 
 st_small() {
@@ -294,7 +545,7 @@ st_small() {
         in_repo '@repo/drop_source.sql PDB1 PDB1';                        stops 'drop: refused while a reader is connected' 'are connected'
         wait "$lock_pid"
         in_repo '@repo/drop_source.sql PDB1 PDB1';                        says 'drop: PDB source removed' 'source PDB1 removed'
-        traces PDB1; is 'drop: no account, registry row or link is left' '0/0/0'
+        traces PDB1; is 'drop: no account, registry row, link or job is left' '0/0/0/0'
         in_repo "DECLARE n NUMBER; t NUMBER := 0; BEGIN FOR x IN (SELECT table_name FROM awrrepo.repo_tables) LOOP
  EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM awrrepo.' || x.table_name || ' WHERE dbid = $PDB_DBID' INTO n; t := t + n; END LOOP; DBMS_OUTPUT.PUT_LINE(t); END;
 /"
@@ -303,8 +554,8 @@ st_small() {
     PRE='ALTER SESSION SET GLOBAL_NAMES = TRUE;' add PDB1 "$T_PDB_SVC" AWRREPO_SRC "$SRC_PDB_PW" "$PDB_DBID"
     says 'add with GLOBAL_NAMES = TRUE: link named after the source' '@AWR_SRC_PDB1'
     in_repo '@repo/drop_source.sql PDB1 FORCE';                           says 'drop with FORCE' 'source PDB1 removed'
-    vanish
     add PDB1 "$T_PDB_SVC" AWRREPO_SRC "$SRC_PDB_PW" "$PDB_DBID";          says 'PDB source: added' 'source PDB1 added'
+    job_off PDB1
 
     in_repo "EXEC awrrepo.awr_pull.pull('PDB1', 1)";                      says 'PDB source: first day pulled' 'PDB1: '
     small_state; before=$OUT
@@ -346,6 +597,7 @@ COMMIT;"
  EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM awrrepo.' || x.table_name || ' WHERE dbid NOT IN (SELECT dbid FROM awrrepo.src_db)' INTO n; t := t + n; END LOOP; DBMS_OUTPUT.PUT_LINE(t); END;
 /"
     is 'no row in any table without a registered source' '0'
+    job_on PDB1;                                                          good 'PDB source: its job is on'
 }
 
 st_verify() {
@@ -366,6 +618,22 @@ DBMS_OUTPUT.PUT_LINE('n=' || SQL%ROWCOUNT); COMMIT; END;
     in_repo '@repo/status.sql';      says 'status: both sources' '=== PDB1'
     printf '%s\n' "$OUT" | grep '^===\|^snapshots\|^total\|WARNING' | sed 's/^/      /'
     if printf '%s\n' "$OUT" | grep -q WARNING; then bad 'status: no warning'; else ok 'status: no warning'; fi
+    # the numbers of status against the views of SYS, without the link
+    local a id lo hi there
+    for a in CDB1 PDB1; do
+        in_repo "@repo/status.sql $a"; printf '%s\n' "$OUT" | awk '$4 == "equal" { print $1, $2, $5, $6 }' > "$TMP/status.txt"
+        in_repo "SELECT dbid || ' ' || first_snap_id || ' ' || last_snap_id FROM awrrepo.src_db WHERE alias = '$a';"; read -r id lo hi <<< "$OUT"
+        there=in_root; [ "$a" = CDB1 ] || there=in_repo
+        $there "DECLARE n NUMBER; v NUMBER; BEGIN SELECT GREATEST(MIN(snap_id), $lo) INTO v FROM sys.dba_hist_snapshot WHERE dbid = $id;
+$(while read -r t _; do echo " SELECT COUNT(*) INTO n FROM sys.$t WHERE dbid = $id AND snap_id BETWEEN v AND $hi; DBMS_OUTPUT.PUT_LINE('$t ' || n);"; done < "$TMP/status.txt")
+END;
+/"
+        printf '%s\n' "$OUT" | sort > "$TMP/there.txt"
+        cut -d' ' -f1,4 "$TMP/status.txt" | sort > "$TMP/said.txt"
+        OUT=$(diff "$TMP/said.txt" "$TMP/there.txt")
+        if [ -z "$OUT" ] && [ "$(wc -l < "$TMP/said.txt")" = 19 ]; then ok "status $a: 19 tables, the source's rows as counted on the source"; else bad "status $a: the source's rows as counted on the source"; fi
+        no_doubles "$id" "$a"
+    done
     in_repo '@repo/status.sql NO_SUCH';  stops 'status: unknown alias' 'there is no source NO_SUCH'
 }
 
@@ -460,11 +728,11 @@ st_report_pdb() {
 sqlmon_points() { sed -n '/AWR-SECTION: 18_sqlmon BEGIN/,/AWR-SECTION: 18_sqlmon END/p' "$T_OUT/pdb_sqlmon.$1.html" | tr -d '\n' | grep -o '{"t":"' | wc -l; }
 
 stages=("$@")
-[ $# -gt 0 ] || stages=(install users negative big small verify isolation)
+[ $# -gt 0 ] || stages=(install users negative big small gone jobs verify isolation)
 for s in "${stages[@]}"; do
     case $s in
-        fresh|install|users|negative|big|small|verify|isolation|report|report_pdb) echo "== $s"; "st_$s" ;;
-        *) sed -n '3,40p' "$0"; exit 2 ;;
+        fresh|install|users|negative|big|small|gone|jobs|verify|isolation|report|report_pdb) echo "== $s"; "st_$s" ;;
+        *) sed -n '3,46p' "$0"; exit 2 ;;
     esac
 done
 echo

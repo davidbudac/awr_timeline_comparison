@@ -19,8 +19,9 @@
 -- Creates, in this database only: the private link AWR_SRC_<ALIAS> of AWRREPO,
 -- a row in SRC_DB and SRC_LOCK, the names V$INSTANCE and ALL_USERS show, and
 -- the account AWR_<ALIAS> with CREATE SESSION, SELECT on the repository tables,
--- and the views the report reads.
--- Pulls nothing: run  EXEC awrrepo.awr_pull.pull('<ALIAS>')  next.
+-- and the views the report reads; the scheduler job AWR_PULL_<ALIAS>.
+-- Pulls nothing: run  EXEC awrrepo.awr_pull.pull('<ALIAS>')  next.  The job
+-- waits for that first pull, and does all later ones.
 SET VERIFY OFF FEEDBACK OFF ECHO OFF SERVEROUTPUT ON SIZE UNLIMITED FORMAT WRAPPED LINESIZE 200 DEFINE '&'
 WHENEVER SQLERROR EXIT FAILURE ROLLBACK
 WHENEVER OSERROR EXIT FAILURE ROLLBACK
@@ -98,6 +99,7 @@ BEGIN
             EXECUTE IMMEDIATE 'CREATE VIEW ' || v_reader || '.' || t.n || ' AS ' || awrrepo.awr_admin.view_text(v_alias, t.n);
             v_n := v_n + 1;
         END LOOP;
+        awrrepo.awr_admin.make_job(v_alias);
     EXCEPTION
         WHEN OTHERS THEN
             v_msg := SQLERRM;
@@ -110,7 +112,7 @@ BEGIN
             stop(REGEXP_REPLACE(v_msg, '^ORA-201[0-9]{2}: ') || CHR(10) || 'Nothing was stored.');
     END;
     DBMS_OUTPUT.PUT_LINE('source ' || v_alias || ' added: link ' || v_link || ', reader ' || v_reader || ' with ' || v_n || ' views');
-    DBMS_OUTPUT.PUT_LINE('next: EXEC awrrepo.awr_pull.pull(''' || v_alias || ''')');
+    DBMS_OUTPUT.PUT_LINE('next: EXEC awrrepo.awr_pull.pull(''' || v_alias || ''')   the job AWR_PULL_' || v_alias || ' goes on from there');
 END;
 /
 EXIT

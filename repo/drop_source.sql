@@ -4,10 +4,10 @@
 -- Run it from the project root.  Give the alias twice, or FORCE.  With one
 -- argument the script asks for the alias again.  Drops the account
 -- AWR_<ALIAS> with its views, deletes the source's rows from every repository
--- table, its log and its registry row, and drops its database link.
+-- table, its log and its registry row, and drops its job and database link.
 -- THE HISTORY IS GONE: what the source has purged cannot be pulled again.
 -- The source itself is not touched.
--- Removes nothing and says so while a pull of the source is running or a
+-- Removes nothing and says so while a pull or purge of the source runs or a
 -- session of the reader is connected.  No pull can start before it has ended.
 -- Can be run again after an interruption.
 SET VERIFY OFF FEEDBACK OFF ECHO OFF SERVEROUTPUT ON SIZE UNLIMITED FORMAT WRAPPED LINESIZE 200 DEFINE '&'
@@ -44,7 +44,7 @@ BEGIN
     END IF;
     IF NOT awrrepo.awr_admin.try_lock(v_alias) THEN
         RAISE_APPLICATION_ERROR(-20100, 'a pull of ' || v_alias
-            || ' is running (or another drop_source). Nothing was removed, try again when it has ended.');
+            || ' is running (or a purge, or another drop_source). Nothing was removed, try again when it has ended.');
     END IF;
     SELECT COUNT(*) INTO v_n FROM v$session WHERE username = v_reader;
     IF v_n > 0 THEN

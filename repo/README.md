@@ -14,7 +14,8 @@ reader account whose views have the names the report reads.
 A source is only read. All tables, code and jobs live in the repository.
 Diagnostic Pack is needed on every source, as for the report itself.
 
-This version pulls by hand. The hourly job and the purge follow.
+A scheduler job per source copies each new snapshot a few minutes after it
+ended; another one removes what is older than 13 months.
 
 ## Install
 
@@ -30,8 +31,10 @@ sqlplus dba@repo @repo/install.sql AWRREPO_TS        # [quota], default UNLIMITE
 ```
 
 It creates the account `AWRREPO` (without a password: nobody logs in as it),
-the registry, the tables and two packages. It reads no AWR of this database.
-Running it again replaces the packages and leaves tables and data alone.
+the registry, the tables, three packages and the daily purge job. `AWRREPO` gets
+two system privileges, `CREATE DATABASE LINK` and `CREATE JOB`. It reads no AWR
+of this database. Running it again replaces the packages, leaves tables and data
+alone, and makes the pull jobs of sources that have none yet.
 
 ## Add a source
 
@@ -91,26 +94,31 @@ can be registered only once.
 With `GLOBAL_NAMES = TRUE` Oracle wants the source's global name there, so it
 becomes `PROD1.EXAMPLE.COM@AWR_SRC_PROD1`. The script does that by itself.
 
-**3. Pull:**
+**3. Pull once by hand:**
 
 ```sql
 EXEC awrrepo.awr_pull.pull('PROD1')        -- all closed snapshots since the last pull
-EXEC awrrepo.awr_pull.pull('PROD1', 3)     -- at most 3 more days of history
 ```
 
-The first pull goes day by day from the oldest snapshot. Each day is one
-transaction, so a pull that fails or is killed leaves whole days only, and the
-next one goes on after the last. A snapshot is taken 5 minutes after it ended
-at the earliest.
+This first pull is the large one, so you choose when. `add_source` has already
+made the job `AWR_PULL_PROD1`; it does nothing until the first pull has been
+started and does all later ones. If the first pull fails or is stopped
+(`pull('PROD1', 3)` stops after 3 days of history), the job goes on with the rest.
+
+The pull goes day by day from the oldest snapshot, or from the oldest one inside
+the retention. Each day is one transaction, so a pull that fails or is killed
+leaves whole days only, and the next one goes on after the last.
 
 When the source purges snapshots while a pull is reading them, the pull stops
 with "changed on the source during the pull" and stores nothing of that day.
 Start it again: it goes on with the snapshots that are left.
 
-Pull more often than the source purges, otherwise the history has a hole. The
-next pull then prints a warning and writes it to `PULL_LOG`, and `status.sql`
-lists the missing snapshot numbers as `HOLE`. (A snapshot that was dropped on
-the source by hand looks the same.)
+**A gap.** When the source purges snapshots before they were pulled (the job was
+off for weeks, or the source keeps very little), they are lost. `status.sql`
+shows this as `GAP` as soon as it has happened. The next pull goes on with the
+oldest snapshot that is left, ends with status `GAP` instead of `OK`, and lists the
+numbers in `PULL_LOG`; from then on `status.sql` shows them as `HOLE`. A snapshot
+that was dropped on the source by hand looks the same.
 
 **4. Run the report** as the reader, as on any database:
 
@@ -120,19 +128,67 @@ the source by hand looks the same.)
 
 In `fleet.conf`: `prod1_repo|awr_prod1/password@repo`. `DBIDS` is not needed.
 
+## The jobs
+
+| Job of `AWRREPO` | Runs | Does |
+|---|---|---|
+| `AWR_PULL_<ALIAS>` | 6 minutes after each expected snapshot, at least hourly | pulls every closed snapshot since the last pull |
+| `AWR_PURGE_JOB` | daily, 02:50 | removes history older than the retention |
+
+**When a snapshot is closed.** 5 minutes after it ended, for every table and
+source (`SETTLE_MIN` in `admin_pkg.sql`). `DBA_HIST_SNAPSHOT` shows a snapshot
+only once it is written completely, so the margin covers what is written around
+it, such as the persisted reports of its last minute. The job adds one minute.
+It takes the interval from the last snapshots pulled and follows them when they
+move, for example after a restart of the source.
+
+**When a pull fails**, the message is in `PULL_LOG` and in `SRC_DB.LAST_ERROR`, and
+the job counts as failed in the scheduler. Its next run tries again from the
+same snapshot. Nothing sends a mail: watch `LAST_ERROR` and `LAST_PULL`, or the
+scheduler's failures. A job on a link that hangs stays `running` in `status.sql`.
+
+```sql
+EXEC awrrepo.awr_admin.set_enabled('PROD1', 'N')     -- no pull at all, 'Y' allows it again
+EXEC DBMS_SCHEDULER.DISABLE('AWRREPO.AWR_PULL_PROD1')   -- only by hand
+```
+
+**Retention** is one number for all sources, 400 days (13 months):
+
+```sql
+UPDATE awrrepo.repo_setting SET keep_days = 760;  COMMIT;     -- 31 at least
+EXEC awrrepo.awr_purge.purge                                  -- now, not tonight
+```
+
+A purge first takes the old snapshots away from the readers, then deletes their
+rows from each table in batches of 50,000. If it is interrupted, the next one
+removes the rest. SQL texts that no remaining row names go too; names of
+segments, services and users stay. A source is purged while no pull of it runs,
+and the other way round: the purge waits up to 10 minutes, the pull job skips
+that run. Rows of `PULL_LOG` live as long as the history, those of
+`PULL_LOG_TABLE` 35 days. In this version the space stays allocated to the
+emptied monthly partitions.
+
 ## Look after it
 
 | | |
 |---|---|
-| `@repo/status.sql [alias]` | last pull, last error, period, holes, rows and MB per table. Counts all rows |
-| `@repo/verify.sql <alias>` | compares row counts and keys with the source; exit code 1 when a count differs in either direction or keys are missing |
+| `@repo/status.sql [alias] [QUICK]` | jobs, last pull, last error, lag, holes; rows and MB per table and the comparison with the source. Counts all rows; `QUICK` leaves the tables out |
+| `@repo/verify.sql <alias>` | only the comparison, for scripts; exit code 1 when a count differs in either direction or keys are missing |
 | `@repo/drop_source.sql <alias>` | asks for the alias again, then removes the reader, link and **all history** of that source. `<alias> <alias>` or `<alias> FORCE` does not ask. Refused while a pull of it runs or its reader is connected |
 | `AWRREPO.PULL_LOG`, `PULL_LOG_TABLE` | one row per pull; rows and seconds per table |
+| `AWRREPO.PURGE_LOG` | one row per purge and source |
 
-Only one pull of a source runs at a time; a second one stops with "another pull
-of PROD1 is running". The lock is a row of `AWRREPO.SRC_LOCK` and goes with the
-session. A pull that was killed leaves its `PULL_LOG` row at `RUNNING`. That
-blocks nothing.
+**How the comparison works.** Tables with snapshots: the rows of the snapshots the
+source still has, between the first and the last pulled one, counted on both
+sides. What the source has purged since is no difference. Names, SQL texts and
+reports: the keys the source has and the repository lacks. `new` is a name that
+came up after the last pull, not an error.
+
+Only one pull of a source runs at a time; a second one by hand stops with
+"another pull of PROD1 is running", the job just ends. The lock is a row of
+`AWRREPO.SRC_LOCK` and goes with the session. After a pull was killed `status.sql`
+says `CUT OFF`, and the next pull sets its `PULL_LOG` row from `RUNNING` to `KILLED`.
+That blocks nothing.
 
 **Columns differ.** A release update can add a column to a `DBA_HIST_*` view.
 `add_source` then names it and stops. A source that is already registered keeps
@@ -207,5 +263,6 @@ database and is part of `tools/check.sh`.
 `repo/test/run_tests.sh` needs a database, so it is not part of
 `tools/check.sh`. Its header lists the stages and settings. It works on one
 test database: the CDB root as the first source, the PDB with the repository
-itself as the second. It removes and adds the second source on every run.
+itself as the second. It removes and adds the second source on every run, takes
+two snapshots in the PDB, and adds and removes a third source made of views.
 Do not run it against a repository in use.

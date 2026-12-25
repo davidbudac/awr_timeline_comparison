@@ -1,9 +1,19 @@
 -- repo/admin_pkg.sql -- package AWRREPO.AWR_ADMIN.  Called by repo/install.sql.
 -- What add_source.sql and drop_source.sql need from the owner of the
 -- repository: the database link of a source, the checks of a source, the
--- text of the reader views, and the removal of a source's rows.
+-- text of the reader views, its scheduler job, and the removal of its rows.
+-- A DBA calls SET_ENABLED directly:
+--   EXEC awrrepo.awr_admin.set_enabled('PROD1', 'N')    no pull until 'Y'
 -- It reads a source only with SELECT, over the source's link.
 CREATE OR REPLACE PACKAGE awrrepo.awr_admin AUTHID DEFINER AS
+    -- A snapshot is closed, and may be pulled, this many minutes after it ended.
+    -- The one margin for every table and every source.  DBA_HIST_SNAPSHOT shows
+    -- a snapshot only when its flush is over, so the margin is for what is
+    -- written around it: persisted reports of its last minute, and a clock that
+    -- is a little off.  5 is also more than the longest flush seen on the test
+    -- database (2.6 minutes in 2,800 snapshots).
+    settle_min CONSTANT PLS_INTEGER := 5;
+
     -- What check_source found out about a source.
     TYPE source_t IS RECORD (
         dbid     NUMBER,          -- the history to pull
@@ -42,10 +52,20 @@ CREATE OR REPLACE PACKAGE awrrepo.awr_admin AUTHID DEFINER AS
     -- date.  Raises ORA-20101 when the link leads to another database now.
     PROCEDURE refresh_identity(p_alias VARCHAR2);
 
+    -- The scheduler job AWR_PULL_<ALIAS>.  make_job leaves an existing one alone.
+    PROCEDURE make_job(p_alias VARCHAR2);
+    PROCEDURE drop_job(p_alias VARCHAR2);
+    -- When the job runs next: settle_min + 1 minutes after the next expected
+    -- snapshot.  The repeat interval of the job; the scheduler asks at each start.
+    FUNCTION next_run(p_alias VARCHAR2) RETURN TIMESTAMP WITH TIME ZONE;
+    -- 'N': no pull of the source, by the job or by hand, until 'Y'.  A pull that
+    -- is running stops before its next batch.
+    PROCEDURE set_enabled(p_alias VARCHAR2, p_enabled VARCHAR2);
+
     -- SELECT text of a reader view.
     FUNCTION view_text(p_alias VARCHAR2, p_view VARCHAR2) RETURN VARCHAR2;
 
-    -- Removes the rows of a source, its registry row and its link.  Raises
+    -- Removes the job, the rows, the registry row and the link of a source.  Raises
     -- ORA-20101 when a pull of it is running.  Commits.
     PROCEDURE delete_source(p_alias VARCHAR2);
 END awr_admin;
@@ -343,8 +363,78 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_admin AS
         refresh_identity(p_alias);
     END register;
 
+    PROCEDURE drop_job(p_alias VARCHAR2) IS
+        v_n PLS_INTEGER;
+    BEGIN
+        SELECT COUNT(*) INTO v_n FROM user_scheduler_jobs WHERE job_name = 'AWR_PULL_' || UPPER(p_alias);
+        IF v_n > 0 THEN
+            DBMS_SCHEDULER.DROP_JOB('AWRREPO.AWR_PULL_' || UPPER(p_alias), force => TRUE);
+        END IF;
+    END drop_job;
+
+    FUNCTION next_run(p_alias VARCHAR2) RETURN TIMESTAMP WITH TIME ZONE IS
+        v_last DATE;
+        v_step NUMBER;   -- minutes between two snapshots
+        v_next DATE;
+    BEGIN
+        SELECT last_end_time INTO v_last FROM src_db WHERE alias = UPPER(p_alias);
+        SELECT MEDIAN(ended - prev) * 1440 INTO v_step
+        FROM  (SELECT ended, LAG(ended) OVER (ORDER BY snap_id) AS prev
+               FROM  (SELECT x.snap_id, CAST(MAX(x.end_interval_time) AS DATE) AS ended
+                      FROM   dba_hist_snapshot x JOIN src_db d ON d.dbid = x.dbid
+                      WHERE  d.alias = UPPER(p_alias) AND x.snap_id > d.last_snap_id - 10
+                      GROUP  BY x.snap_id));
+        -- never less often than hourly, so that a source without a schedule of
+        -- its own, or one that was changed to a shorter one, is not left behind
+        v_step := LEAST(GREATEST(ROUND(NVL(v_step, 60)), 10), 60) / 1440;
+        v_next := NVL(v_last, SYSDATE) + (settle_min + 1) / 1440;
+        -- not the slot that this very run serves: snapshots drift by seconds
+        v_next := v_next + GREATEST(CEIL((SYSDATE + v_step / 3 - v_next) / v_step), 0) * v_step;
+        RETURN SYSTIMESTAMP + NUMTODSINTERVAL(v_next - SYSDATE, 'DAY');
+    EXCEPTION
+        WHEN OTHERS THEN
+            -- an error here would end the job for good
+            RETURN SYSTIMESTAMP + INTERVAL '1' HOUR;
+    END next_run;
+
+    PROCEDURE make_job(p_alias VARCHAR2) IS
+        v_job VARCHAR2(128) := 'AWR_PULL_' || UPPER(p_alias);
+        v_n   PLS_INTEGER;
+    BEGIN
+        SELECT COUNT(*) INTO v_n FROM user_scheduler_jobs WHERE job_name = v_job;
+        IF v_n > 0 THEN
+            RETURN;
+        END IF;
+        DBMS_SCHEDULER.CREATE_JOB(
+            job_name            => 'AWRREPO.' || v_job,
+            job_type            => 'STORED_PROCEDURE',
+            job_action          => 'AWRREPO.AWR_PULL.JOB_PULL',
+            number_of_arguments => 1,
+            start_date          => next_run(p_alias),
+            repeat_interval     => 'awrrepo.awr_admin.next_run(''' || UPPER(p_alias) || ''')',
+            enabled             => FALSE,
+            comments            => 'AWR repository: pull of source ' || UPPER(p_alias));
+        DBMS_SCHEDULER.SET_JOB_ARGUMENT_VALUE('AWRREPO.' || v_job, 1, UPPER(p_alias));
+        DBMS_SCHEDULER.ENABLE('AWRREPO.' || v_job);
+    END make_job;
+
+    PROCEDURE set_enabled(p_alias VARCHAR2, p_enabled VARCHAR2) IS
+        PRAGMA AUTONOMOUS_TRANSACTION;
+    BEGIN
+        IF p_enabled IS NULL OR UPPER(p_enabled) NOT IN ('Y', 'N') THEN
+            stop('enabled is Y or N');
+        END IF;
+        UPDATE src_db SET enabled = UPPER(p_enabled) WHERE alias = UPPER(p_alias) AND NVL(last_error, 'x') <> 'being dropped';
+        IF SQL%ROWCOUNT = 0 THEN
+            ROLLBACK;
+            stop('there is no source ' || UPPER(p_alias) || ' in SRC_DB, or it is being dropped');
+        END IF;
+        COMMIT;
+    END set_enabled;
+
     PROCEDURE unregister(p_alias VARCHAR2) IS
     BEGIN
+        drop_job(p_alias);
         DELETE FROM src_instance WHERE dbid IN (SELECT dbid FROM src_db WHERE alias = UPPER(p_alias));
         DELETE FROM src_users WHERE dbid IN (SELECT dbid FROM src_db WHERE alias = UPPER(p_alias));
         DELETE FROM src_db WHERE alias = UPPER(p_alias);
@@ -436,6 +526,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_admin AS
         -- if this is interrupted, no pull may go on with what is left
         UPDATE src_db SET enabled = 'N', last_error = 'being dropped' WHERE alias = s.alias;
         COMMIT;
+        drop_job(s.alias);
         -- The snapshots go first: a reader never sees one without its rows.
         FOR t IN (SELECT table_name, kind FROM repo_tables ORDER BY load_no) LOOP
             v_rows := 0;
@@ -454,6 +545,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_admin AS
         del('src_users');
         DELETE FROM pull_log_table WHERE pull_id IN (SELECT pull_id FROM pull_log WHERE dbid = s.dbid);
         DELETE FROM pull_log WHERE dbid = s.dbid;
+        DELETE FROM purge_log WHERE alias = s.alias;
         COMMIT;
         drop_link(s.db_link);
         COMMIT;

@@ -9,13 +9,16 @@
 --
 -- Creates
 --   * the account AWRREPO, without a password: nobody logs in as AWRREPO
---   * the registry SRC_DB, SRC_LOCK, SRC_INSTANCE, SRC_USERS, the list REPO_TABLES and
---     the pull log PULL_LOG, PULL_LOG_TABLE
+--   * the registry SRC_DB, SRC_LOCK, SRC_INSTANCE, SRC_USERS, the list REPO_TABLES,
+--     the retention REPO_SETTING, the logs PULL_LOG, PULL_LOG_TABLE, PURGE_LOG
 --   * one table per AWR view the report reads, with staging tables
 --     (repo/ddl/tables.sql, generated)
---   * the packages AWR_ADMIN and AWR_PULL
+--   * the packages AWR_ADMIN, AWR_PULL and AWR_PURGE
+--   * the scheduler job AWR_PURGE_JOB (daily, 02:50), and AWR_PULL_<ALIAS> for a
+--     source that was registered before there were jobs
 -- It reads no AWR data and touches no source.  Repeatable: what exists stays,
--- the packages are replaced.
+-- the packages are replaced.  A pull that runs is waited for; if that takes
+-- too long (ORA-04021), run it again later.
 SET VERIFY OFF FEEDBACK OFF ECHO OFF SERVEROUTPUT ON SIZE UNLIMITED FORMAT WRAPPED LINESIZE 200 DEFINE '&'
 WHENEVER SQLERROR EXIT FAILURE ROLLBACK
 WHENEVER OSERROR EXIT FAILURE ROLLBACK
@@ -67,8 +70,15 @@ BEGIN
     IF v_n = 0 THEN
         EXECUTE IMMEDIATE 'CREATE USER awrrepo NO AUTHENTICATION DEFAULT TABLESPACE "' || v_ts || '" QUOTA ' || v_quota || ' ON "' || v_ts || '"';
     END IF;
-    -- the only system privilege: private links are created by their owner
-    EXECUTE IMMEDIATE 'GRANT CREATE DATABASE LINK TO awrrepo';
+    -- the only system privileges: the packages create the links and the jobs
+    EXECUTE IMMEDIATE 'GRANT CREATE DATABASE LINK, CREATE JOB TO awrrepo';
+
+    -- one row: how long history is kept, for every source
+    mk('REPO_SETTING', q'[CREATE TABLE awrrepo.repo_setting (
+        one       NUMBER DEFAULT 1   NOT NULL CONSTRAINT repo_setting_pk PRIMARY KEY CONSTRAINT repo_setting_one_ck CHECK (one = 1),
+        keep_days NUMBER DEFAULT 400 NOT NULL CONSTRAINT repo_setting_keep_ck CHECK (keep_days >= 31))]');
+    EXECUTE IMMEDIATE 'INSERT INTO awrrepo.repo_setting (one) SELECT 1 FROM dual WHERE NOT EXISTS (SELECT 1 FROM awrrepo.repo_setting)';
+    COMMIT;
 
     -- one row per source database
     mk('SRC_DB', q'[CREATE TABLE awrrepo.src_db (
@@ -137,7 +147,7 @@ BEGIN
         snapshots    NUMBER DEFAULT 0 NOT NULL,
         batches      NUMBER DEFAULT 0 NOT NULL,
         message      VARCHAR2(4000))]');
-    EXECUTE IMMEDIATE q'[COMMENT ON COLUMN awrrepo.pull_log.status IS 'RUNNING, OK or FAILED']';
+    EXECUTE IMMEDIATE q'[COMMENT ON COLUMN awrrepo.pull_log.status IS 'RUNNING, OK, GAP (worked, but the source had purged snapshots before they were pulled), FAILED, or KILLED (the session ended first; set by the next pull)']';
     EXECUTE IMMEDIATE q'[COMMENT ON COLUMN awrrepo.pull_log.to_snap_id IS 'Last snapshot committed; a failed pull keeps its finished batches']';
     mk('PULL_LOG_TABLE', q'[CREATE TABLE awrrepo.pull_log_table (
         pull_id    NUMBER        NOT NULL,
@@ -146,6 +156,18 @@ BEGIN
         read_s     NUMBER        NOT NULL,
         write_s    NUMBER        NOT NULL,
         CONSTRAINT pull_log_table_pk PRIMARY KEY (pull_id, table_name))]');
+    mk('PURGE_LOG', q'[CREATE TABLE awrrepo.purge_log (
+        purge_id  NUMBER GENERATED ALWAYS AS IDENTITY CONSTRAINT purge_log_pk PRIMARY KEY,
+        alias     VARCHAR2(20) NOT NULL,
+        started   DATE         NOT NULL,
+        ended     DATE,
+        status    VARCHAR2(10) NOT NULL,
+        cut       DATE         NOT NULL,
+        snapshots NUMBER DEFAULT 0 NOT NULL,
+        n_rows    NUMBER DEFAULT 0 NOT NULL,
+        message   VARCHAR2(4000))]');
+    EXECUTE IMMEDIATE q'[COMMENT ON COLUMN awrrepo.purge_log.status IS 'RUNNING, OK, FAILED or KILLED, as in PULL_LOG']';
+    EXECUTE IMMEDIATE q'[COMMENT ON COLUMN awrrepo.purge_log.cut IS 'Snapshots that ended before this were removed']';
     DBMS_OUTPUT.PUT_LINE('schema AWRREPO in tablespace ' || v_ts);
 END;
 /
@@ -153,6 +175,7 @@ END;
 SET DEFINE '&'
 @@repo/admin_pkg.sql
 @@repo/pull_pkg.sql
+@@repo/purge_pkg.sql
 
 DECLARE
     v_bad PLS_INTEGER := 0;
@@ -164,6 +187,10 @@ BEGIN
     IF v_bad > 0 THEN
         RAISE_APPLICATION_ERROR(-20100, 'the packages do not compile');
     END IF;
+    FOR s IN (SELECT alias FROM awrrepo.src_db) LOOP
+        awrrepo.awr_admin.make_job(s.alias);
+    END LOOP;
+    awrrepo.awr_purge.make_job;
     DBMS_OUTPUT.PUT_LINE('repository installed. Next: repo/source_user.sql on a source, then repo/add_source.sql here.');
 END;
 /

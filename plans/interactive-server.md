@@ -6,7 +6,11 @@ B-0 spike done (`409a2ad`, `ac37a9d`): the design holds, with the changes
 in "B-0 result" below, which override the older text of Part B where they
 differ. B-1 built (`repo/README.md`): install, sources, manual pull, status,
 verify; tested on dbmint with 8 days of history, the CDB root and `PDB1` as
-two sources; the fixes of its two reviews are in. B-2 to B-4 not built yet.
+two sources; the fixes of its two reviews are in. B-2 built: a pull job per
+source, gaps, lag and comparison in `status`, daily purge by batched deletes
+(`awr_purge.remove_old` is where B-3 puts the partition drops); both dbmint
+jobs ran unattended for 95 minutes, 12 pulls, no difference to the source.
+B-3 and B-4 not built yet.
 Branch `feature/interactive-server` (worktree). Written 2026-12-24.
 
 ## Decisions taken (owner, 2026-12-24)

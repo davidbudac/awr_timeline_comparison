@@ -1,17 +1,27 @@
--- repo/status.sql -- the sources of the repository: last pull, content, size.
---   sqlplus <dba>@<repository PDB> @repo/status.sql [alias]
--- Read-only, and reads only the repository, no source.  Counts every row, so
--- it takes a while in a large repository.  MB of a source is its share, by
--- rows, of the table, index and LOB segments.  repo/verify.sql compares a
--- source with the repository.
+-- repo/status.sql -- the sources of the repository: jobs, lag, check, size.
+--   sqlplus <dba>@<repository PDB> @repo/status.sql [alias] [QUICK]
+-- from the project root.  Use "" for the alias to see every source.
+--
+-- Read-only.  Per source: the last pull and its error, the job, how far the
+-- source is ahead, holes in the history, and a line per table: rows and MB
+-- here, and the comparison with the source over its link (row counts of the
+-- snapshots the source still has, up to the last pull; for names, SQL texts
+-- and reports the keys that are missing here).  A source that does not answer
+-- is reported, the rest still shows.
+-- Counts every row, here and there, so it takes a while in a large
+-- repository; QUICK leaves the table lines out.  MB of a source is its share,
+-- by rows, of the table, index and LOB segments.
+-- For scripts: repo/verify.sql has the same comparison and an exit code.
 SET VERIFY OFF FEEDBACK OFF ECHO OFF SERVEROUTPUT ON SIZE UNLIMITED FORMAT WRAPPED LINESIZE 200 PAGESIZE 200 TAB OFF DEFINE '&'
 WHENEVER SQLERROR EXIT FAILURE ROLLBACK
 SET TERMOUT OFF
 COLUMN c1 NEW_VALUE 1 NOPRINT
-SELECT '' AS c1 FROM dual WHERE 1 = 0;
+COLUMN c2 NEW_VALUE 2 NOPRINT
+SELECT '' AS c1, '' AS c2 FROM dual WHERE 1 = 0;
 SET TERMOUT ON
 DECLARE
     v_alias VARCHAR2(200) := UPPER(TRIM('&1'));
+    v_quick BOOLEAN := UPPER(NVL(TRIM('&2'), 'x')) = 'QUICK';
     v_n     NUMBER;
     v_all   NUMBER;
     v_mb    NUMBER;
@@ -20,31 +30,93 @@ DECLARE
     v_size  NUMBER;
     v_dup   NUMBER;
     v_src   PLS_INTEGER := 0;
+    v_bad   PLS_INTEGER;
+    v_lag   awrrepo.awr_pull.lag_t;
+    v_chk   awrrepo.awr_pull.checks_t;
+    v_none  awrrepo.awr_pull.checks_t;
+    v_up    BOOLEAN;
+    v_text  VARCHAR2(400);
+
+    PROCEDURE say(p_msg VARCHAR2) IS
+    BEGIN
+        DBMS_OUTPUT.PUT_LINE(p_msg);
+    END say;
+
+    -- state, next and last run of a job of the repository
+    PROCEDURE say_job(p_label VARCHAR2, p_job VARCHAR2) IS
+        v_out VARCHAR2(400) := 'THERE IS NO JOB ' || p_job || ', run repo/install.sql again';
+    BEGIN
+        FOR j IN (SELECT enabled, state, next_run_date, last_start_date, run_count, failure_count FROM dba_scheduler_jobs WHERE owner = 'AWRREPO' AND job_name = p_job) LOOP
+            v_out := p_job || CASE WHEN j.enabled = 'TRUE' THEN ', ' || LOWER(j.state) || ', next run ' || TO_CHAR(j.next_run_date, 'YYYY-MM-DD HH24:MI')
+                                   ELSE ' IS DISABLED in the scheduler' END
+                || ', ' || j.run_count || ' runs, ' || j.failure_count || ' failed';
+        END LOOP;
+        say(p_label || v_out);
+    END say_job;
 BEGIN
+    IF v_alias IS NULL THEN
+        SELECT keep_days INTO v_n FROM awrrepo.repo_setting;
+        say('retention  ' || v_n || ' days, for every source');
+        say_job('purge job  ', 'AWR_PURGE_JOB');
+        say('.');
+    END IF;
     FOR s IN (SELECT d.*, (SELECT COUNT(DISTINCT snap_id) FROM awrrepo.dba_hist_snapshot x WHERE x.dbid = d.dbid) AS snaps,
                      (SELECT CAST(MIN(end_interval_time) AS DATE) FROM awrrepo.dba_hist_snapshot x WHERE x.dbid = d.dbid) AS first_end
               FROM awrrepo.src_db d WHERE v_alias IS NULL OR d.alias = v_alias ORDER BY d.alias) LOOP
         v_src := v_src + 1;
-        DBMS_OUTPUT.PUT_LINE('=== ' || s.alias || CASE s.enabled WHEN 'N' THEN '  DISABLED' END);
-        DBMS_OUTPUT.PUT_LINE('database   ' || s.db_name || ', container ' || s.src_con_name || ', DBID ' || s.dbid || ', reader ' || s.reader);
-        DBMS_OUTPUT.PUT_LINE('last pull  ' || CASE WHEN s.last_pull IS NULL THEN 'never' ELSE TO_CHAR(s.last_pull, 'YYYY-MM-DD HH24:MI') || ', ' || ROUND((SYSDATE - s.last_pull) * 1440) || ' minutes ago' END);
+        v_up := TRUE;
+        v_chk := v_none;
+        say('=== ' || s.alias || CASE s.enabled WHEN 'N' THEN '  DISABLED: it is not pulled' END);
+        say('database   ' || s.db_name || ', container ' || s.src_con_name || ', DBID ' || s.dbid || ', reader ' || s.reader);
+        say('last pull  ' || CASE WHEN s.last_pull IS NULL THEN 'never' ELSE TO_CHAR(s.last_pull, 'YYYY-MM-DD HH24:MI') || ', ' || ROUND((SYSDATE - s.last_pull) * 1440) || ' minutes ago' END
+            || CASE WHEN s.last_snap_id IS NULL THEN '. The job waits for the first pull: EXEC awrrepo.awr_pull.pull(''' || s.alias || ''')' END);
+        FOR p IN (SELECT started FROM awrrepo.pull_log WHERE alias = s.alias AND status = 'RUNNING' ORDER BY pull_id DESC FETCH FIRST 1 ROW ONLY) LOOP
+            -- whoever holds the lock is alive
+            say(CASE WHEN awrrepo.awr_admin.try_lock(s.alias) THEN 'CUT OFF    the pull started ' ELSE 'running    a pull, since ' END
+                || TO_CHAR(p.started, 'YYYY-MM-DD HH24:MI'));
+            ROLLBACK;
+        END LOOP;
         IF s.last_error IS NOT NULL THEN
-            DBMS_OUTPUT.PUT_LINE('LAST ERROR ' || s.last_error);
+            say('LAST ERROR ' || s.last_error);
         END IF;
-        DBMS_OUTPUT.PUT_LINE('snapshots  ' || s.snaps || CASE WHEN s.snaps > 0 THEN ', ' || s.first_snap_id || ' to ' || s.last_snap_id || ', '
+        say_job('job        ', 'AWR_PULL_' || s.alias);
+        FOR p IN (SELECT started, status, snapshots, cut, message FROM awrrepo.purge_log WHERE alias = s.alias ORDER BY purge_id DESC FETCH FIRST 1 ROW ONLY) LOOP
+            say('last purge ' || TO_CHAR(p.started, 'YYYY-MM-DD HH24:MI') || ', ' || p.status || ', ' || p.snapshots || ' snapshots before ' || TO_CHAR(p.cut, 'YYYY-MM-DD')
+                || CASE WHEN p.message IS NOT NULL THEN ', ' || p.message END);
+        END LOOP;
+        say('snapshots  ' || s.snaps || CASE WHEN s.snaps > 0 THEN ', ' || s.first_snap_id || ' to ' || s.last_snap_id || ', '
             || TO_CHAR(s.first_end, 'YYYY-MM-DD HH24:MI') || ' to ' || TO_CHAR(s.last_end_time, 'YYYY-MM-DD HH24:MI') END);
         FOR g IN (SELECT prev + 1 AS lo, snap_id - 1 AS hi
                   FROM   (SELECT snap_id, LAG(snap_id) OVER (ORDER BY snap_id) AS prev
                           FROM   (SELECT DISTINCT snap_id FROM awrrepo.dba_hist_snapshot WHERE dbid = s.dbid))
                   WHERE  snap_id > prev + 1 ORDER BY snap_id) LOOP
             -- a purge that was faster than the pull, or dropped on the source
-            DBMS_OUTPUT.PUT_LINE('HOLE       snapshots ' || g.lo || ' to ' || g.hi || ' are not in the repository');
+            say('HOLE       snapshots ' || g.lo || ' to ' || g.hi || ' are not in the repository');
         END LOOP;
-        IF s.snaps > 0 THEN
-            DBMS_OUTPUT.PUT_LINE(RPAD('table', 32) || LPAD('rows', 14) || LPAD('MB', 10));
+        IF s.first_snap_id IS NOT NULL THEN
+            BEGIN
+                v_lag := awrrepo.awr_pull.lag_of(s.alias);
+                say('lag        ' || v_lag.snapshots || ' snapshots, ' || v_lag.minutes || ' minutes; ' || v_lag.closed || ' of them ready to be pulled. Newest on the source: '
+                    || v_lag.newest_snap_id || ', ' || TO_CHAR(v_lag.newest_end, 'YYYY-MM-DD HH24:MI'));
+                IF v_lag.lost_from IS NOT NULL THEN
+                    say('GAP        the source has purged the snapshots ' || v_lag.lost_from || ' to ' || v_lag.lost_to || ' before they were pulled');
+                END IF;
+                IF NOT v_quick THEN
+                    v_chk := awrrepo.awr_pull.compare(s.alias);
+                END IF;
+            EXCEPTION
+                WHEN OTHERS THEN
+                    say('NOT CHECKED, the source does not answer: ' || SQLERRM);
+                    v_up := FALSE;
+                    ROLLBACK;
+            END;
+        END IF;
+        IF s.snaps > 0 AND NOT v_quick THEN
+            say(RPAD('table', 30) || LPAD('rows', 12) || LPAD('MB', 9) || CASE WHEN v_up THEN '   compared: ' || LPAD('here', 10) || LPAD('source', 11) END);
             v_rows := 0;
             v_size := 0;
-            FOR t IN (SELECT table_name FROM awrrepo.repo_tables ORDER BY table_name) LOOP
+            v_bad := 0;
+            FOR t IN (SELECT table_name, ROW_NUMBER() OVER (ORDER BY load_no) AS i FROM awrrepo.repo_tables ORDER BY load_no) LOOP
                 EXECUTE IMMEDIATE 'SELECT COUNT(CASE WHEN dbid = :1 THEN 1 END), COUNT(*) FROM awrrepo.' || t.table_name INTO v_n, v_all USING s.dbid;
                 SELECT NVL(SUM(g.bytes), 0) / 1048576 INTO v_mb FROM dba_segments g
                 WHERE  g.owner = 'AWRREPO'
@@ -54,18 +126,30 @@ BEGIN
                 v_share := v_mb * CASE WHEN v_all > 0 THEN v_n / v_all ELSE 0 END;
                 v_rows := v_rows + v_n;
                 v_size := v_size + v_share;
-                DBMS_OUTPUT.PUT_LINE(RPAD(t.table_name, 32) || LPAD(v_n, 14) || LPAD(TO_CHAR(v_share, 'FM9999990.0'), 10));
+                v_text := NULL;
+                IF v_chk.EXISTS(t.i) THEN
+                    v_text := '   ' || RPAD(v_chk(t.i).result, 10) || CASE WHEN v_chk(t.i).n_missing IS NULL
+                        THEN LPAD(v_chk(t.i).n_here, 10) || LPAD(v_chk(t.i).n_there, 11)
+                        ELSE '  ' || v_chk(t.i).n_missing || ' keys only on the source' END;
+                    IF v_chk(t.i).result IN ('DIFFERS', 'MISSING') THEN
+                        v_bad := v_bad + 1;
+                    END IF;
+                END IF;
+                say(RPAD(t.table_name, 30) || LPAD(v_n, 12) || LPAD(TO_CHAR(v_share, 'FM9999990.0'), 9) || v_text);
             END LOOP;
-            DBMS_OUTPUT.PUT_LINE(RPAD('total', 32) || LPAD(v_rows, 14) || LPAD(TO_CHAR(v_size, 'FM9999990.0'), 10));
+            say(RPAD('total', 30) || LPAD(v_rows, 12) || LPAD(TO_CHAR(v_size, 'FM9999990.0'), 9));
+            IF v_up THEN
+                say(CASE v_bad WHEN 0 THEN 'check      no difference to the source' ELSE 'CHECK      ' || v_bad || ' TABLES DIFFER FROM THE SOURCE' END);
+            END IF;
             -- the report would pick one of several names at random
             SELECT COUNT(*) INTO v_dup FROM (
                 SELECT 1 FROM awrrepo.dba_hist_seg_stat_obj WHERE dbid = s.dbid
                 GROUP BY ts# + con_dbid * 100000, obj#, dataobj# HAVING COUNT(*) > 1);
             IF v_dup > 0 THEN
-                DBMS_OUTPUT.PUT_LINE('WARNING: ' || v_dup || ' segment keys have more than one name');
+                say('WARNING: ' || v_dup || ' segment keys have more than one name');
             END IF;
         END IF;
-        DBMS_OUTPUT.PUT_LINE('.');
+        say('.');
     END LOOP;
     IF v_src = 0 THEN
         RAISE_APPLICATION_ERROR(-20100, CASE WHEN v_alias IS NULL THEN 'the repository has no source yet' ELSE 'there is no source ' || v_alias || ' in the repository' END);
