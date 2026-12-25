@@ -13,13 +13,12 @@
 -- sql/lib/ix_put.plsql.
 --
 SET DEFINE '~'
-SET SERVEROUTPUT ON SIZE UNLIMITED
 
 DECLARE
     @@sql/lib/ix_put.plsql
 BEGIN
     ix_open;
-    ix_tab('mon', 'report,ela,io,plan,req,got,status,user,module', q'{
+    ix_tab('mon', 'report:d,ela,io,plan:d,req,got,status:x,user:x,module:x', q'{
         , lim AS (SELECT MIN(end_interval_time) AS lo, MAX(end_interval_time) AS hi FROM ix_s),
         e AS (
             SELECT /*+ NO_MERGE */ r.report_id, r.key1 AS sql_id, r.instance_number AS inst,
@@ -49,7 +48,7 @@ BEGIN
                            read_bytes  NUMBER        PATH 'stats[@type="monitor"]/stat[@name="read_bytes"]',
                            write_bytes NUMBER        PATH 'stats[@type="monitor"]/stat[@name="write_bytes"]') x
         WHERE  e.started IS NOT NULL AND e.started < (SELECT CAST(hi AS DATE) + 1/24 FROM lim)
-        ORDER BY e.sql_id, e.inst, e.started, e.report_id}', FALSE, TRUE);
+        ORDER BY e.sql_id, e.inst, e.started, e.report_id}');
     ix_close('sqlmon');
 END;
 /

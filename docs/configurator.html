@@ -876,7 +876,7 @@ function validate(cfg){
       info.push('Needs AWR history back to <b>'+esc(fmtDay(back))+' '+fmtHM(back)+'</b> ('+fmtHours(spanH,true)+'). The default AWR retention is 8 days: check <code>DBA_HIST_WR_CONTROL.RETENTION</code>. Windows without snapshots are skipped, not failed.');
     }
     if(wb+1 > 52 && !explorer) info.push((wb+1)+' windows is a big grid: the Timeline scrolls horizontally and section 09 scans the whole span of ASH. Expect a run of a few minutes on a busy database.');
-    if(explorer) tips.push('The history travels in the file: expect about 5 to 15 MB for 8 weeks.');
+    if(explorer) tips.push('The history travels in the file: expect about 2 to 7 MB for 8 weeks.');
     if(cfg.echarts && /^https?:\/\//i.test(cfg.echarts)) tips.push('Charts load from <code>'+esc(cfg.echarts)+'</code> instead of the public CDN.');
     else if(cfg.echarts) tips.push('The shell wrapper inlines <code>'+esc(cfg.echarts)+'</code> into the report: one fully offline file. The SQL*Plus path leaves it as a relative script path.');
     if(cfg.archive) tips.push('The wrapper archives the finished report as <code>reports/&lt;report&gt;.'+(cfg.archive==='zip'?'zip':cfg.archive==='tar'?'tar':cfg.archive==='tgz'?'tar.gz':'zip or tar.gz')+'</code>; the SQL*Plus path has no archive step.');

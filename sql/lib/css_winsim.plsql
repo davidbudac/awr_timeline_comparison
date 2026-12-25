@@ -10,9 +10,6 @@
 --
 BEGIN
     DBMS_OUTPUT.PUT_LINE('<style>');
-    DBMS_OUTPUT.PUT_LINE('/* css_winsim: styles of section 26_window_similarity (Window similarity).');
-    DBMS_OUTPUT.PUT_LINE('   Every selector starts with #win-sim or a winsim- class; colours from the');
-    DBMS_OUTPUT.PUT_LINE('   report''s tokens only (the theme toggle and the designs restyle it). */');
     DBMS_OUTPUT.PUT_LINE('#win-sim .winsim-rd{margin:var(--s2) 0 var(--s3);max-width:72em;color:var(--ink-2)}');
     DBMS_OUTPUT.PUT_LINE('#win-sim .winsim-rd b{color:var(--ink)}');
     DBMS_OUTPUT.PUT_LINE('#win-sim .winsim-app[hidden],#win-sim .winsim-nojs[hidden]{display:none}');

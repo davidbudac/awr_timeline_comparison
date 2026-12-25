@@ -387,19 +387,14 @@ const COMPARE = (function () {
   }
 
   async function start() {
-    const msg = $('ix-boot');
     try {
-      if (!window.DecompressionStream) throw new Error('this browser cannot unpack the data; it needs Chrome or Edge 80, Firefox 113 or Safari 16.4 or newer');
       await PAGE.load();
       w = new WORLD.World(meta, T, { end: meta.open.end, win_hours: 1, step_hours: 1, weeks_back: 1 });
       if (!w.sn.size) throw new Error('AWR holds no snapshots for this database');
       history_of(); presets();
       sel = norm(read_url(first()));
       render();
-    } catch (e) {
-      if (window.console) console.error(e);
-      if (msg) { msg.className = 'ix-fail'; msg.textContent = 'This report cannot be shown: ' + (e && e.message || e) + '.'; }
-    }
+    } catch (e) { AWR_Z.fail(e); }
   }
   return { start, change, get state() { return { sel, w, open: is_open }; } };
 })();

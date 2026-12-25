@@ -13,9 +13,6 @@
 --
 BEGIN
     DBMS_OUTPUT.PUT_LINE('<style>');
-    DBMS_OUTPUT.PUT_LINE('/* css_who: plan 045, section 29_who (Who added the load).  One small table');
-    DBMS_OUTPUT.PUT_LINE('   per dimension in a grid (one column below about 1600 px of content), a share-of-the-rise bar');
-    DBMS_OUTPUT.PUT_LINE('   in the accent, the notes in the muted text colour. */');
     DBMS_OUTPUT.PUT_LINE('#who{min-width:0}');
     DBMS_OUTPUT.PUT_LINE('#who .who-tot,#who .who-rd{margin:var(--s2) 0;max-width:80em}');
     DBMS_OUTPUT.PUT_LINE('#who .who-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,780px),1fr));gap:var(--s3) var(--s5);margin:var(--s3) 0}');

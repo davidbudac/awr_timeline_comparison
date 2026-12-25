@@ -642,6 +642,24 @@ for k in req opt; do
     [ -n "$d" ] && [ "$d" = "$c" ] || finding grant-lists "sql/check/main.sql" "the $k grant list differs from REFERENCE.md 'Grants': $(printf '%s\n%s\n' "$d" "$c" | sort | uniq -u | tr '\n' ' ')"
 done
 
+# ----------------------------------------------------------------------
+# 37. The packed page.  Between sql/lib/page_open.sql and
+#     sql/lib/pack_page.sql the output collects in the session's memory, so
+#     no file included there may SET SERVEROUTPUT: SQL*Plus would print what
+#     is there, unpacked and before its place.  Only those two set it (and
+#     the drivers, once, before the page).
+# ----------------------------------------------------------------------
+while IFS= read -r line; do
+    finding serveroutput "$(cut -d: -f1,2 <<<"$line")" "SET SERVEROUTPUT inside the packed page (see sql/lib/page_open.sql)"
+done < <(find sql -type f \( -name '*.sql' -o -name '*.plsql' \) ! -path 'sql/fleet/*' ! -path 'sql/check/*' ! -name page_open.sql ! -name pack_page.sql -print \
+    | sort | xargs grep -n -i -E '^[[:space:]]*SET[[:space:]].*SERVEROUT' /dev/null 2>/dev/null)
+for f in awr_trend.sql awr_explorer.sql; do
+    [ "$(grep -c -i -E '^[[:space:]]*SET[[:space:]]+SERVEROUT' "$f")" = 1 ] || finding serveroutput "$f" "one SET SERVEROUTPUT, before the page"
+    for inc in page_head pack_page; do
+        grep -q "^@@sql/lib/$inc.sql" "$f" || finding packed-page "$f" "does not include sql/lib/$inc.sql"
+    done
+done
+
 [ -s "$failflag" ] && fail=1
 if [ "$fail" -eq 0 ]; then
     echo "lint: clean ($(sql_files | wc -l | tr -d ' ') files checked)"

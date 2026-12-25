@@ -13,13 +13,12 @@
 -- Consumed substitution variables: those of sql/lib/ix_put.plsql.
 --
 SET DEFINE '~'
-SET SERVEROUTPUT ON SIZE UNLIMITED
 
 DECLARE
     @@sql/lib/ix_put.plsql
 BEGIN
     ix_open;
-    ix_tab('param', 'value', q'[
+    ix_tab('param', 'value:x', q'[
         , s AS (
             SELECT x.* FROM ix_s x
             JOIN  (SELECT dbid, MIN(instance_number) AS inst FROM ix_s GROUP BY dbid) i
@@ -49,7 +48,7 @@ BEGIN
         SELECT nm, di, snap_id, val FROM (
             SELECT g.*, LAG(val) OVER (PARTITION BY nm, di ORDER BY snap_id) AS lv,
                    COUNT(DISTINCT val) OVER (PARTITION BY nm) AS nv FROM g)
-        WHERE  nv > 1 AND (lv IS NULL OR lv <> val) ORDER BY nm, di, snap_id]', FALSE, TRUE);
+        WHERE  nv > 1 AND (lv IS NULL OR lv <> val) ORDER BY nm, di, snap_id]');
     ix_tab('cpus', 'n', q'[
         , p AS (
             SELECT s.di, s.snap_id, MAX(v.value) KEEP (DENSE_RANK FIRST ORDER BY v.con_id, v.con_dbid) AS val
@@ -60,7 +59,7 @@ BEGIN
         )
         SELECT NULL, di, snap_id, val FROM (
             SELECT p.*, LAG(val) OVER (PARTITION BY di ORDER BY snap_id) AS lv FROM p)
-        WHERE  lv IS NULL OR lv <> val ORDER BY di, snap_id]', FALSE, TRUE);
+        WHERE  lv IS NULL OR lv <> val ORDER BY di, snap_id]');
     ix_close('params');
 END;
 /

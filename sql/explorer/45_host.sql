@@ -17,14 +17,13 @@
 -- Consumed substitution variables: those of sql/lib/ix_put.plsql.
 --
 SET DEFINE '~'
-SET SERVEROUTPUT ON SIZE UNLIMITED
 
 DECLARE
     @@sql/lib/ix_put.plsql
 
     PROCEDURE gauge(p_name VARCHAR2, p_view VARCHAR2, p_grp VARCHAR2, p_val VARCHAR2, p_in VARCHAR2) IS
     BEGIN
-        ix_tab(p_name, 'v', ', n AS (SELECT s.*, LEAD(snap_id) OVER (PARTITION BY di ORDER BY snap_id) AS nx FROM ix_s s),'
+        ix_tab(p_name, 'v:d', ', n AS (SELECT s.*, LEAD(snap_id) OVER (PARTITION BY di ORDER BY snap_id) AS nx FROM ix_s s),'
             || ' p AS (SELECT s.di, s.snap_id, s.nx, ' || p_grp || ' AS g, MAX(' || p_val
             || ') KEEP (DENSE_RANK FIRST ORDER BY NVL(v.con_id, 0)) AS val FROM n s JOIN ' || p_view
             || ' v ON v.dbid = s.dbid AND v.snap_id = s.snap_id AND v.instance_number = s.instance_number'
@@ -43,7 +42,7 @@ BEGIN
         q'['total PGA allocated','total PGA inuse','aggregate PGA target parameter','over allocation count']');
     gauge('mem', 'dba_hist_mem_dynamic_comp', 'LOWER(v.component)', 'v.current_size',
         q'['default buffer cache','shared pool','large pool','sga target','pga target']');
-    ix_tab('undo', 'end,ub,tx,mq,mqs,mc,e1555,enos,tr', q'[
+    ix_tab('undo', 'end:z0,ub,tx,mq:d,mqs:x,mc,e1555,enos,tr:d', q'[
         , d AS (SELECT dbid, instance_number, di FROM ix_s GROUP BY dbid, instance_number, di)
         SELECT NULL, d.di, ROUND((v.begin_time - DATE '1970-01-01') * 86400),
                ROUND((MAX(v.end_time) - DATE '1970-01-01') * 86400) || CHR(9) || MAX(v.undoblks) || CHR(9) || MAX(v.txncount)
@@ -54,14 +53,14 @@ BEGIN
         WHERE  v.end_time >= TO_DATE('~ix_from', 'YYYY-MM-DD HH24:MI:SS')
         GROUP BY d.di, v.begin_time, NVL(v.con_id, 0)
         ORDER BY d.di, v.begin_time, NVL(v.con_id, 0)]', TRUE);
-    ix_tab('resize', 'op,mode,ini,tgt,fin,status,end', q'[
+    ix_tab('resize', 'op:x,mode:x,ini,tgt,fin,status:x,end:z0', q'[
         , d AS (SELECT dbid, instance_number, di FROM ix_s GROUP BY dbid, instance_number, di)
         SELECT DISTINCT v.component, d.di, ROUND((v.start_time - DATE '1970-01-01') * 86400),
                v.oper_type || CHR(9) || v.oper_mode || CHR(9) || v.initial_size || CHR(9) || v.target_size || CHR(9)
                || v.final_size || CHR(9) || v.status || CHR(9) || ROUND((v.end_time - DATE '1970-01-01') * 86400)
         FROM   d JOIN dba_hist_memory_resize_ops v ON v.dbid = d.dbid AND v.instance_number = d.instance_number
         WHERE  v.oper_type IN ('GROW', 'SHRINK') AND v.start_time >= TO_DATE('~ix_from', 'YYYY-MM-DD HH24:MI:SS')
-        ORDER BY 1, 2, 3, 4]', TRUE, TRUE);
+        ORDER BY 1, 2, 3, 4]', TRUE);
     ix_close('host');
 END;
 /

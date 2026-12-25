@@ -23,6 +23,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEMO = os.path.join(HERE, "examples", "demo_busy_db.html")
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "demo"))
+from awrdemo import pack  # noqa: E402
 SQL_ID = "7k2m9dx4qp1zb"          # the demo's statement with the new plan
 ROWS = [                          # Timeline rows shown in the last step
     "l-db-time", "l-db-cpu", "w-wait-class-user-i-o", "w-wait-class-network",
@@ -118,7 +120,7 @@ def story(src):
 
 def main():
     with open(DEMO, encoding="utf-8") as fh:
-        src = fh.read()
+        src = pack.read(fh.read())          # the page is packed in the file
     stale = 0
     for name, text in (("hero-data.js", hero(src)), ("story-data.js", story(src))):
         path = os.path.join(HERE, "assets", name)

@@ -18,7 +18,6 @@
 -- sql/lib/ix_put.plsql.
 --
 SET DEFINE '~'
-SET SERVEROUTPUT ON SIZE UNLIMITED
 
 DECLARE
     v_stat VARCHAR2(8000) := q'['user calls','execute count','session logical reads','physical reads','physical writes',]'
@@ -42,7 +41,7 @@ BEGIN
     ix_open;
     ix_cum('stat', 'd', 'dba_hist_sysstat', 'v.stat_name', ix_lst_t('v.value'), 'v.stat_name IN (' || v_stat || ')');
     ix_cum('tm', 'us', 'dba_hist_sys_time_model', 'v.stat_name', ix_lst_t('v.value'), '1 = 1');
-    ix_tab('metric', 'avg,max', '
+    ix_tab('metric', 'avg:p,max:p', '
         SELECT v.metric_name || CHR(9) || v.metric_unit, s.di, s.snap_id,
                TO_CHAR(ROUND(v.average, CASE WHEN ABS(v.average) < 1 AND v.average <> 0 THEN 11 - CEIL(LOG(10, ABS(v.average))) ELSE 11 END))
                || CHR(9) || TO_CHAR(ROUND(v.maxval, CASE WHEN ABS(v.maxval) < 1 AND v.maxval <> 0 THEN 11 - CEIL(LOG(10, ABS(v.maxval))) ELSE 11 END))
@@ -50,10 +49,10 @@ BEGIN
           ON   v.dbid = s.dbid AND v.snap_id = s.snap_id AND v.instance_number = s.instance_number
         WHERE  v.dbid IN (~dbid_list) AND v.metric_name IN (' || v_met || ')
         ORDER BY 1, 2, 3');
-    ix_cum('ev', 'n,us,nfg,usfg', 'dba_hist_system_event', 'v.event_name || CHR(9) || v.wait_class',
+    ix_cum('ev', 'n:h,us,nfg:e1,usfg:e2', 'dba_hist_system_event', 'v.event_name || CHR(9) || v.wait_class',
         ix_lst_t('v.total_waits', 'v.time_waited_micro', 'v.total_waits_fg', 'v.time_waited_micro_fg'),
         'v.wait_class <> ''Idle''');
-    ix_cum('bg', 'n,us', 'dba_hist_bg_event_summary', 'v.event_name || CHR(9) || NVL(v.wait_class, ''Other'')',
+    ix_cum('bg:v', 'n:b1,us:b2', 'dba_hist_bg_event_summary', 'v.event_name || CHR(9) || NVL(v.wait_class, ''Other'')',
         ix_lst_t('v.total_waits', 'v.time_waited_micro'), 'NVL(v.wait_class, ''Other'') <> ''Idle''');
     -- ix_cum's rows, on the event's id and the bucket as numbers: this view has
     -- many millions of rows and sorting them by name takes twice as long.
@@ -61,7 +60,7 @@ BEGIN
     -- without system events of its own skips the view altogether.
     SELECT COUNT(*) INTO v_ev FROM dba_hist_system_event
     WHERE  dbid IN (~dbid_list) AND wait_class <> 'Idle' AND time_waited_micro > 0 AND ROWNUM = 1;
-    ix_tab('hist', 'n', ',
+    ix_tab('hist:v', 'n', ',
         e AS (SELECT /*+ MATERIALIZE */ event_id, MAX(event_name) AS event_name
               FROM   dba_hist_system_event
               WHERE  dbid IN (~dbid_list) AND wait_class <> ''Idle'' AND time_waited_micro > 0

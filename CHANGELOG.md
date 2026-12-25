@@ -41,6 +41,13 @@ release bumps `awr_version`).
   `REPORT=classic` writes the report of one fixed comparison as before; use it
   when a script reads the findings from the HTML. `@awr_trend.sql` in SQL\*Plus
   is unchanged. New DEFINEs `history_days`, `explorer_sql`.
+- **Smaller files.** A classic report is a fifth of its former size (4.4 MB to
+  0.8 MB on the test database), an explorer report less than half (14.3 MB to
+  6.1 MB), an inlined ECharts 0.4 MB instead of 1 MB. The same page with the same
+  data: the file holds it compressed and the browser opens it, so a classic
+  report now needs JavaScript and a browser from 2023 or newer too. The
+  machine-readable result stays readable in the classic file;
+  `tools/unpack_report.py` prints the plain page of any report.
 - **Fixed in the report:** File I/O by file type left out "Data File" and
   "Temp File" in a CDB root. The day profile never marked an hour with only
   moderate changes. Some round values printed a stray dot ("52. MB",

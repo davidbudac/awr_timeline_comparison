@@ -39,7 +39,6 @@
 --
 
 SET DEFINE '~'
-SET SERVEROUTPUT ON SIZE UNLIMITED
 
 -- Section boundary marker (HTML comment, invisible in browser).  Lets a
 -- failed run be localized: grep the spool for the last "BEGIN" marker
