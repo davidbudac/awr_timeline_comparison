@@ -82,6 +82,17 @@ GRANT SELECT ON DBA_HIST_SQL_PLAN            TO <user>;
 GRANT EXECUTE ON DBMS_WORKLOAD_REPOSITORY    TO <user>;
 ```
 
+**A dedicated user in a CDB root also needs `CONTAINER_DATA`.** Without it the
+views return only the root's own rows, and no error says so: PDB activity is
+missing from ASH, Top SQL and segment I/O. Run this in the root, for a common
+user:
+
+```sql
+ALTER USER <user> SET CONTAINER_DATA = ALL CONTAINER = CURRENT;
+```
+
+A user in a PDB or a non-CDB does not need it, nor does `SYS`.
+
 ## Run
 
 The [Quick start](#quick-start) command (`./run_awr_trend.sh user/pw@svc`)
@@ -783,6 +794,15 @@ tailnet — see `server/README.md` for the full security notes, deployment examp
 (systemd / Docker / nohup for AIX), and the test suite
 (`python3 -m unittest discover server/tests`).
 
+## AWR repository (longer history, several databases)
+
+`repo/` is an optional, separate add-on: one Oracle 19c database (Enterprise
+Edition with Partitioning) that keeps the AWR history of several databases for
+longer than they do, copied over database links. Each source gets a reader
+account, and the unchanged report runs against that account. It installs and
+writes only in the repository database; a source is only read. Install, grants
+and what differs from a run on the source: `repo/README.md`.
+
 ## Does it write to the database?
 
 No. Every fact in the report is computed in-flight from the `DBA_HIST_*`
@@ -791,7 +811,8 @@ equally true of the fleet extract (`awr_fleet_extract.sql`), which spools
 HTML fragments and touches no database objects. The report is the only
 output — re-run `awr_trend.sql` (or `run_awr_fleet.sh`) whenever you want a
 fresh view. You can run it safely against production or read-only
-standbys (assuming the standby exposes AWR).
+standbys (assuming the standby exposes AWR). The optional `repo/` add-on
+writes, but only in the database you install it in.
 
 ## Side script: weekly AWR baselines (optional)
 
@@ -898,6 +919,7 @@ SQL> @side/create_weekly_baselines.sql
 │   └── create_weekly_baselines.sql -- optional, AWR baselines (writes)
 ├── server/                          -- optional fleet scheduler web app (Python stdlib)
 ├── vendor/                          -- pinned ECharts + Geist fonts (offline use) and their licenses
+├── repo/                            -- optional AWR repository: history of several databases, fed over links
 ├── tools/                           -- check.sh (CI), script generators, JS unit tests
 ├── demo/                            -- synthetic demo report generator + browser smoke test (docs only)
 ├── docs/                            -- project website (GitHub Pages), example reports

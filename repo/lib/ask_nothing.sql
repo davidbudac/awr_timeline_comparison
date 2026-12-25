@@ -1,0 +1,1 @@
+-- repo/lib/ask_nothing.sql -- called by repo/drop_source.sql: already confirmed

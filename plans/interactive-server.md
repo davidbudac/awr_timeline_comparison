@@ -4,7 +4,9 @@ Status (2026-12-25): Part A built, reviewed and committed (A-1 `08911d2`,
 A-2 `df20571`, A-3 `14f72d0`, A-4 `64c67f2` + fixes `d45be6b`, `e078db8`).
 B-0 spike done (`409a2ad`, `ac37a9d`): the design holds, with the changes
 in "B-0 result" below, which override the older text of Part B where they
-differ. B-1 to B-4 not built yet. Branch `feature/interactive-server`
+differ. B-1 built (`repo/README.md`): install, sources, manual pull, status,
+verify; tested on dbmint with 8 days of history, the CDB root and `PDB1` as
+two sources. B-2 to B-4 not built yet. Branch `feature/interactive-server`
 (worktree). Written 2026-12-24.
 
 ## Decisions taken (owner, 2026-12-24)

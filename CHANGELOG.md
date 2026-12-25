@@ -10,6 +10,14 @@ entry here. Dates are release dates.
 Changes on `main` since 1.6.1 (the footer still says v1.6.1 until the next
 release bumps `awr_version`).
 
+- **AWR repository, first version** (`repo/`, optional). One 19c database keeps
+  the AWR history of several databases, copied over links; the unchanged report
+  runs against a reader account per source. Install, add and remove a source,
+  a manual restartable pull, `status` and `verify`; no scheduler job and no
+  purge yet. New: `tools/list_awr_views.sh`, `tools/gen_repo_ddl.sh`, lint
+  check 36 (the repository carries every view the report reads).
+- **README: `CONTAINER_DATA`.** A dedicated report user in a CDB root needs it,
+  or it sees only the root's own AWR rows, without an error.
 - **Server: a toolbar above the report.** `/view/<run>` shows a single-database
   report below a toolbar: earlier / later window, more / less history, hourly /
   daily / weekly, SQL Monitor on / off, the design, run again. Each button

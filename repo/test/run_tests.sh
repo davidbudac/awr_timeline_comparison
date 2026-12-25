@@ -1,0 +1,341 @@
+#!/usr/bin/env bash
+#
+# repo/test/run_tests.sh [stage...]
+# Tests the AWR repository against real databases.  Needs sqlplus, so it is
+# not part of tools/check.sh.  Run it from anywhere on the database host.
+#
+# Stages, in this order (default: all but the last three):
+#   install   repo/install.sql: wrong arguments, a run, a second run
+#   users     repo/source_user.sql on both sources
+#   negative  every refusal of add_source and drop_source; nothing is left behind
+#   big       source 1 (a CDB root): added when missing, then pulled to date
+#   small     source 2 (a PDB): dropped, added, pulled in steps, with a pull
+#             that fails halfway, a second pull at the same time, and segment names
+#   verify    repo/verify.sql and repo/status.sql for both
+#   isolation each reader sees its own rows only, one name per segment key
+#   report    source 1: the report on the source against the reader's (10 min)
+#   report_pdb  the same for source 2; needs T_PDB_ARGS, the report arguments of
+#             a window its own snapshots cover, e.g.
+#             T_PDB_ARGS="'2026-12-25 02:00' 0.25 3 10 0 0.25 h"
+#   fresh     drops AWRREPO, both readers and all history first.  Refused unless
+#             T_ERASE=yes; run it alone, then the others.
+#
+# Environment (defaults fit the project's test database):
+#   T_DBA         SYSDBA connect to the root of the test database   "/ as sysdba"
+#   T_PDB         PDB that holds the repository, and is source 2    PDB1
+#   T_ROOT_SVC    connect descriptor of source 1    //localhost:1521/cdb1.world
+#   T_PDB_SVC     connect descriptor of source 2    //localhost:1521/pdb1.world
+#   T_TABLESPACE  tablespace of AWRREPO, T_QUOTA its quota    AWRREPO_TS, 1400M
+#   T_DAYS        days of history of source 1                               7.99
+#   T_ENV         file with the test passwords (0600), made when missing
+#                                                                 ~/.awrrepo.env
+#   T_OUT         reports and logs of the report stages              ~/awrrepo_out
+# The accounts it makes: AWRREPO, AWR_CDB1, AWR_PDB1, C##AWRREPO_SRC,
+# AWRREPO_SRC, C##AWRREPO_NEG and C##AWRREPO_CUT.  The last two are dropped again.
+set -u
+cd "$(dirname "$0")/../.." || exit 2
+
+T_DBA=${T_DBA:-/ as sysdba}
+T_PDB=${T_PDB:-PDB1}
+T_ROOT_SVC=${T_ROOT_SVC:-//localhost:1521/cdb1.world}
+T_PDB_SVC=${T_PDB_SVC:-//localhost:1521/pdb1.world}
+T_TABLESPACE=${T_TABLESPACE:-AWRREPO_TS}
+T_QUOTA=${T_QUOTA:-1400M}
+T_DAYS=${T_DAYS:-7.99}
+T_ENV=${T_ENV:-$HOME/.awrrepo.env}
+T_OUT=${T_OUT:-$HOME/awrrepo_out}
+
+if [ ! -f "$T_ENV" ]; then
+    ( umask 077
+      for k in SRC_ROOT_PW SRC_PDB_PW RDR_ROOT_PW RDR_PDB_PW; do echo "$k=Rp_$(openssl rand -hex 10)"; done > "$T_ENV" )
+fi
+. "$T_ENV"
+
+TMP=$(mktemp -d) || exit 2
+trap 'rm -rf "$TMP"' EXIT
+fail=0 n=0 OUT='' RC=0
+
+# in_repo / in_root <SQL*Plus lines>: runs them as SYSDBA there, output in OUT,
+# exit code in RC.  Up to two answers to password prompts in ANS1, ANS2: a
+# hidden prompt reads ahead, so the second one is sent a moment later.
+run_sql() {
+    printf 'SET FEEDBACK OFF SERVEROUTPUT ON FORMAT WRAPPED LINESIZE 200 PAGESIZE 0 TAB OFF\nWHENEVER SQLERROR EXIT FAILURE\n%s\nEXIT\n' "$1" > "$TMP/s.sql"
+    { printf '%s\n' "${ANS1:-}"; [ -z "${ANS2:-}" ] || { sleep 2; printf '%s\n' "$ANS2"; }; } \
+        | sqlplus -S -L $T_DBA "@$TMP/s.sql" > "$TMP/out" 2>&1
+    RC=${PIPESTATUS[1]}
+    OUT=$(sed '/^ *$/d' "$TMP/out")
+    ANS1='' ANS2=''
+}
+# SERVEROUTPUT belongs to the container, so it is set again after the switch
+in_repo() { run_sql "ALTER SESSION SET CONTAINER = $T_PDB;
+SET SERVEROUTPUT ON FORMAT WRAPPED
+$1"; }
+in_root() { run_sql "$1"; }
+
+ok()   { n=$((n + 1)); echo "ok    $1"; }
+bad()  { n=$((n + 1)); fail=$((fail + 1)); echo "FAIL  $1"; printf '%s\n' "$OUT" | tail -15 | sed 's/^/      /'; }
+good() { if [ "$RC" -eq 0 ]; then ok "$1"; else bad "$1"; fi; }           # the last call worked
+stops() {                                                                 # it stopped with that text
+    if [ "$RC" -ne 0 ] && printf '%s\n' "$OUT" | grep -qF -- "$2"; then ok "$1"; else bad "$1 (wanted: $2)"; fi
+}
+says() { if [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -qF -- "$2"; then ok "$1"; else bad "$1 (wanted: $2)"; fi; }
+is()   { local got; got=$(printf '%s' "$OUT" | tr -d ' \n'); if [ "$RC" -eq 0 ] && [ "$got" = "$2" ]; then ok "$1"; else bad "$1 (wanted: $2)"; fi; }
+
+# add <alias> <connect> <user> <password of the user> [dbid] [days]
+add() {
+    ANS1=$4 ANS2=${RPW:-$RDR_PDB_PW}
+    in_repo "${PRE:-}
+@repo/add_source.sql \"$1\" \"$2\" \"$3\" \"${5:-}\" \"${6:-}\""
+}
+# what a source leaves in the repository: account + registry rows + links
+traces() { in_repo "SELECT (SELECT COUNT(*) FROM dba_users WHERE username = 'AWR_$1') || '/' || (SELECT COUNT(*) FROM awrrepo.src_db WHERE alias = '$1')
+ || '/' || (SELECT COUNT(*) FROM dba_db_links WHERE owner = 'AWRREPO' AND db_link LIKE '%AWR\\_SRC\\_$1%' ESCAPE '\\') FROM dual;"; }
+dbid_of_pdb() { in_repo "SELECT SYS_CONTEXT('USERENV', 'CON_DBID') FROM dual;"; PDB_DBID=$(printf '%s' "$OUT" | tr -d ' \n'); }
+
+st_fresh() {
+    [ "${T_ERASE:-}" = yes ] || { echo "stage fresh deletes the repository: set T_ERASE=yes"; exit 2; }
+    in_repo "BEGIN
+ FOR u IN (SELECT username FROM dba_users WHERE username IN ('AWR_CDB1', 'AWR_PDB1', 'AWRREPO')) LOOP EXECUTE IMMEDIATE 'DROP USER ' || u.username || ' CASCADE'; END LOOP;
+END;
+/"
+    good 'fresh: AWRREPO and its readers dropped'
+}
+
+st_install() {
+    in_repo '@repo/install.sql';                      stops 'install: no tablespace given' 'usage:'
+    in_repo '@repo/install.sql NO_SUCH_TS';           stops 'install: tablespace does not exist' 'NO_SUCH_TS does not exist'
+    in_repo "@repo/install.sql $T_TABLESPACE much";   stops 'install: bad quota' 'quota must be'
+    in_root "@repo/install.sql $T_TABLESPACE";        stops 'install: refuses the CDB root' 'connect to the PDB'
+    in_repo "@repo/install.sql $T_TABLESPACE $T_QUOTA";   says 'install: runs' 'repository installed'
+    in_repo "@repo/install.sql $T_TABLESPACE $T_QUOTA";   says 'install: runs again, nothing created twice' 'created, 70 already there'
+    in_repo "SELECT authentication_type || (SELECT COUNT(*) FROM dba_sys_privs WHERE grantee = 'AWRREPO') FROM dba_users WHERE username = 'AWRREPO';"
+    is 'install: AWRREPO has no login and one system privilege' 'NONE1'
+    in_repo "SELECT COUNT(*) FROM dba_dependencies WHERE owner = 'AWRREPO' AND referenced_owner = 'SYS' AND referenced_name LIKE 'DBA\\_HIST\\_%' ESCAPE '\\';"
+    is 'install: no object of AWRREPO depends on the AWR of this database' '0'
+}
+
+st_users() {
+    ANS1=$SRC_ROOT_PW; in_root '@repo/source_user.sql C##AWRREPO_SRC';   says 'source user in the root' 'with CONTAINER_DATA = ALL'
+    ANS1=$SRC_PDB_PW;  in_repo '@repo/source_user.sql AWRREPO_SRC';      says 'source user in the PDB' 'is ready in'
+    in_root '@repo/source_user.sql AWRREPO_SRC';                         stops 'source user: a local name in the root' 'must start with C##'
+    in_repo '@repo/source_user.sql';                                     stops 'source user: no name' 'usage:'
+    in_root "SELECT COUNT(*) FROM v\$sqlarea WHERE INSTR(sql_text, 'awr_typed_' || 'password') > 0;"
+    is 'the typed passwords are not in V$SQL' '0'
+}
+
+st_negative() {
+    local neg='C##AWRREPO_NEG'
+    dbid_of_pdb
+    # NEG1 is an alias that never gets registered
+    add '1X' "$T_PDB_SVC" AWRREPO_SRC "$SRC_PDB_PW";                     stops 'add: bad alias' 'alias must be'
+    add NEG1 "$T_PDB_SVC" AWRREPO_SRC wrong;                             stops 'add: wrong password' 'the link does not work: ORA-01017'
+    add NEG1 "${T_PDB_SVC%/*}/no_such_service" AWRREPO_SRC "$SRC_PDB_PW"; stops 'add: unknown service' 'the link does not work: ORA-12514'
+    add NEG1 "$T_PDB_SVC" AWRREPO_SRC "$SRC_PDB_PW";                     stops 'add: a PDB with two histories lists them and asks' 'the source shows 2 histories'
+    if printf '%s\n' "$OUT" | grep -q "DBID $PDB_DBID .*own history of $T_PDB"; then ok 'add: the list names the own history'; else bad 'add: the list names the own history'; fi
+    add NEG1 "$T_PDB_SVC" AWRREPO_SRC "$SRC_PDB_PW" 4711;                stops 'add: a DBID the source does not have' 'no snapshot of DBID 4711'
+    add NEG1 "$T_PDB_SVC" AWRREPO_SRC "$SRC_PDB_PW" abc;                 stops 'add: DBID is no number' 'must be numbers'
+
+    ANS1=$SRC_ROOT_PW; in_root "@repo/source_user.sql $neg";              good 'add: a second source user for the next cases'
+    in_root "ALTER USER $neg SET CONTAINER_DATA = DEFAULT CONTAINER = CURRENT;"
+    add NEG1 "$T_ROOT_SVC" "$neg" "$SRC_ROOT_PW";                         stops 'add: a root user without CONTAINER_DATA' 'it lacks CONTAINER_DATA'
+    in_root "REVOKE SELECT ON sys.dba_hist_osstat FROM $neg CONTAINER = CURRENT;"
+    add NEG1 "$T_ROOT_SVC" "$neg" "$SRC_ROOT_PW";                         stops 'add: a missing grant is named' 'DBA_HIST_OSSTAT: ORA-00942'
+    in_root "DROP USER $neg;";                                           good 'add: that user is dropped again'
+
+    in_repo 'ALTER TABLE awrrepo.dba_hist_service_name RENAME COLUMN service_name TO service_name_t;'
+    add NEG1 "$T_PDB_SVC" AWRREPO_SRC "$SRC_PDB_PW" "$PDB_DBID";          stops 'add: a column only the source has' 'DBA_HIST_SERVICE_NAME.SERVICE_NAME: only on the source'
+    if printf '%s\n' "$OUT" | grep -q 'SERVICE_NAME_T: only in the repository'; then ok 'add: a column only the repository has'; else bad 'add: a column only the repository has'; fi
+    in_repo 'ALTER TABLE awrrepo.dba_hist_service_name RENAME COLUMN service_name_t TO service_name;'; good 'add: column renamed back'
+    traces NEG1; is 'add: no refusal left anything behind' '0/0/0'
+
+    in_repo "DECLARE d DATE := SYSDATE; BEGIN
+ DBMS_OUTPUT.PUT_LINE(NVL(awrrepo.awr_admin.clock_warning(d, d + 2/1440), 'none') || ';' || awrrepo.awr_admin.clock_warning(d, d - 1/24)); END;
+/"
+    says 'add: clocks 2 minutes apart are fine, 60 minutes warn' "none;WARNING: the source's clock is 60 minutes behind"
+
+    in_repo '@repo/drop_source.sql NO_SUCH FORCE';                        stops 'drop: unknown alias' 'there is no source NO_SUCH'
+    in_repo "EXEC awrrepo.awr_pull.pull('NO_SUCH')";                      stops 'pull: unknown alias' 'there is no source NO_SUCH'
+}
+
+st_big() {
+    in_repo "SELECT COUNT(*) FROM awrrepo.src_db WHERE alias = 'CDB1';"
+    if [ "$(printf '%s' "$OUT" | tr -d ' \n')" = 0 ]; then
+        RPW=$RDR_ROOT_PW add CDB1 "$T_ROOT_SVC" C##AWRREPO_SRC "$SRC_ROOT_PW" '' "$T_DAYS";  says 'root source: added' 'source CDB1 added'
+    fi
+    in_repo "EXEC awrrepo.awr_pull.pull('CDB1')";                         says 'root source: pulled' 'CDB1: '
+    printf '%s\n' "$OUT" | tail -1 | sed 's/^/      /'
+    dbid_of_pdb
+    add CDB1 "$T_ROOT_SVC" C##AWRREPO_SRC "$SRC_ROOT_PW";                 stops 'add: an alias that is registered' 'already registered'
+    in_repo "SELECT TO_CHAR(dbid) FROM awrrepo.src_db WHERE alias = 'CDB1';"
+    add NEG1 "$T_PDB_SVC" AWRREPO_SRC "$SRC_PDB_PW" "$(printf '%s' "$OUT" | tr -d ' \n')"
+    stops 'add: a history that is registered under another alias' 'already registered as source CDB1'
+}
+
+# the counts of the PDB source: snapshots / last_snap_id / SYSSTAT snapshots
+small_state() { in_repo "SELECT (SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot x WHERE x.dbid = d.dbid) || '/' || last_snap_id || '/'
+ || (SELECT COUNT(DISTINCT snap_id) FROM awrrepo.dba_hist_sysstat x WHERE x.dbid = d.dbid) FROM awrrepo.src_db d WHERE alias = 'PDB1';"; }
+
+st_small() {
+    local before
+    dbid_of_pdb
+    in_repo "SELECT COUNT(*) FROM awrrepo.src_db WHERE alias = 'PDB1';"
+    if [ "$(printf '%s' "$OUT" | tr -d ' \n')" = 1 ]; then
+        in_repo '@repo/drop_source.sql PDB1 CDB1';                        stops 'drop: the second alias differs' 'not confirmed'
+        printf 'CONNECT AWR_PDB1/%s@%s\nEXEC DBMS_SESSION.SLEEP(8)\nEXIT\n' "$RDR_PDB_PW" "$T_PDB_SVC" > "$TMP/r.sql"
+        sqlplus -S /nolog "@$TMP/r.sql" > /dev/null 2>&1 & lock_pid=$!
+        sleep 3
+        in_repo '@repo/drop_source.sql PDB1 PDB1';                        stops 'drop: refused while a reader is connected' 'are connected'
+        wait "$lock_pid"
+        in_repo '@repo/drop_source.sql PDB1 PDB1';                        says 'drop: PDB source removed' 'source PDB1 removed'
+        traces PDB1; is 'drop: no account, registry row or link is left' '0/0/0'
+        in_repo "DECLARE n NUMBER; t NUMBER := 0; BEGIN FOR x IN (SELECT table_name FROM awrrepo.repo_tables) LOOP
+ EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM awrrepo.' || x.table_name || ' WHERE dbid = $PDB_DBID' INTO n; t := t + n; END LOOP; DBMS_OUTPUT.PUT_LINE(t); END;
+/"
+        is 'drop: no row is left' '0'
+    fi
+    PRE='ALTER SESSION SET GLOBAL_NAMES = TRUE;' add PDB1 "$T_PDB_SVC" AWRREPO_SRC "$SRC_PDB_PW" "$PDB_DBID"
+    says 'add with GLOBAL_NAMES = TRUE: link named after the source' '@AWR_SRC_PDB1'
+    in_repo '@repo/drop_source.sql PDB1 FORCE';                           says 'drop with FORCE' 'source PDB1 removed'
+    add PDB1 "$T_PDB_SVC" AWRREPO_SRC "$SRC_PDB_PW" "$PDB_DBID";          says 'PDB source: added' 'source PDB1 added'
+
+    in_repo "EXEC awrrepo.awr_pull.pull('PDB1', 1)";                      says 'PDB source: first day pulled' 'PDB1: '
+    small_state; before=$OUT
+    # The next batch meets a row that is already there, in the 12th of 20 tables.
+    in_repo "DECLARE v_id NUMBER; v_day DATE; BEGIN
+ SELECT MIN(snap_id), MIN(TRUNC(CAST(end_interval_time AS DATE))) KEEP (DENSE_RANK FIRST ORDER BY snap_id) INTO v_id, v_day FROM sys.dba_hist_snapshot
+ WHERE dbid = $PDB_DBID AND snap_id > (SELECT last_snap_id FROM awrrepo.src_db WHERE alias = 'PDB1');
+ INSERT INTO awrrepo.dba_hist_tempstatxs (snap_id, dbid, instance_number, file#, creation_change#, filename, ts#, con_dbid, con_id, repo_date)
+ SELECT snap_id, dbid, instance_number, file#, creation_change#, filename, ts#, con_dbid, 99, v_day FROM sys.dba_hist_tempstatxs WHERE dbid = $PDB_DBID AND snap_id = v_id AND ROWNUM = 1;
+ IF SQL%ROWCOUNT = 0 THEN RAISE_APPLICATION_ERROR(-20000, 'no row planted'); END IF; COMMIT; END;
+/"
+    good 'restart: a row in the way of the next batch'
+    in_repo "EXEC awrrepo.awr_pull.pull('PDB1')";                         stops 'restart: the pull fails in the middle of the batch' 'ORA-00001'
+    small_state; RC=0; if [ "$OUT" = "$before" ]; then ok "restart: nothing of the batch is visible ($(printf '%s' "$OUT" | tr -d ' \n'))"; else bad "restart: nothing of the batch is visible (wanted $before)"; fi
+    in_repo "SELECT CASE WHEN last_error LIKE '%ORA-00001%' THEN 'Y' END || (SELECT MAX(status) KEEP (DENSE_RANK LAST ORDER BY pull_id) FROM awrrepo.pull_log WHERE alias = 'PDB1') FROM awrrepo.src_db WHERE alias = 'PDB1';"
+    is 'restart: registry and log have the error' 'YFAILED'
+    in_repo "DELETE FROM awrrepo.dba_hist_tempstatxs WHERE con_id = 99 AND dbid = $PDB_DBID;
+COMMIT;"
+    # one stored name lost, one name the source does not have any more
+    in_repo "DECLARE v_n NUMBER; BEGIN
+ UPDATE awrrepo.dba_hist_seg_stat_obj SET object_name = '** MISSING: test' WHERE dbid = $PDB_DBID AND object_name NOT LIKE '** MISSING%' AND ROWNUM = 1;
+ UPDATE awrrepo.dba_hist_seg_stat_obj SET object_name = 'KEPT_NAME' WHERE dbid = $PDB_DBID AND object_name LIKE '** MISSING%' AND object_name <> '** MISSING: test' AND ROWNUM = 1;
+ DBMS_OUTPUT.PUT_LINE('kept=' || SQL%ROWCOUNT); COMMIT; END;
+/"
+    KEPT=$(printf '%s\n' "$OUT" | sed -n 's/^kept=//p')
+    # a second pull while the registry row is locked by another session
+    printf 'ALTER SESSION SET CONTAINER = %s;\nUPDATE awrrepo.src_db SET alias = alias WHERE alias = %s;\nEXEC DBMS_SESSION.SLEEP(8)\nROLLBACK;\nEXIT\n' "$T_PDB" "'PDB1'" > "$TMP/lock.sql"
+    sqlplus -S -L $T_DBA "@$TMP/lock.sql" > /dev/null 2>&1 & lock_pid=$!
+    sleep 3
+    in_repo "EXEC awrrepo.awr_pull.pull('PDB1')";                         stops 'pull: refused while another one runs' 'another pull of PDB1 is running'
+    wait "$lock_pid"
+    in_repo "EXEC awrrepo.awr_pull.pull('PDB1')";                         says 'restart: the next pull goes on' 'PDB1: '
+    printf '%s\n' "$OUT" | tail -1 | sed 's/^/      /'
+    in_repo "SELECT NVL(last_error, 'none') FROM awrrepo.src_db WHERE alias = 'PDB1';"; is 'restart: the error is cleared' 'none'
+    in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_seg_stat_obj WHERE dbid = $PDB_DBID AND object_name = '** MISSING: test';"; is 'segment names: a real name replaces ** MISSING' '0'
+    in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_seg_stat_obj WHERE dbid = $PDB_DBID AND object_name = 'KEPT_NAME';"
+    if [ "$KEPT" = 1 ]; then is 'segment names: ** MISSING does not replace a real name' '1'; else echo 'skip  segment names: this source has no ** MISSING row'; fi
+    in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot;"; before=$OUT
+    in_repo "EXEC awrrepo.awr_pull.pull('PDB1', 0)";                      good 'pull: a run without new snapshots'
+    in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot;"; if [ "$OUT" = "$before" ]; then ok 'pull: it adds nothing'; else bad 'pull: it adds nothing'; fi
+    in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot x WHERE dbid NOT IN (SELECT dbid FROM awrrepo.src_db);"; is 'no snapshot without a registered source' '0'
+}
+
+st_verify() {
+    for a in CDB1 PDB1; do
+        in_repo "@repo/verify.sql $a"
+        if [ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$OUT" | grep -c '^equal ')" = 19 ] && ! printf '%s\n' "$OUT" | grep -q 'DIFFERS\|MISSING'; then ok "verify $a: 19 tables with the source's row counts"; else bad "verify $a"; fi
+    done
+    in_repo '@repo/status.sql';      says 'status: both sources' '=== PDB1'
+    printf '%s\n' "$OUT" | grep '^===\|^snapshots\|^total\|WARNING' | sed 's/^/      /'
+    if printf '%s\n' "$OUT" | grep -q WARNING; then bad 'status: no warning'; else ok 'status: no warning'; fi
+    in_repo '@repo/status.sql NO_SUCH';  stops 'status: unknown alias' 'there is no source NO_SUCH'
+}
+
+st_isolation() {
+    local a pw
+    for a in CDB1 PDB1; do
+        case $a in CDB1) pw=$RDR_ROOT_PW;; PDB1) pw=$RDR_PDB_PW;; esac
+        in_repo "SELECT TO_CHAR(dbid) FROM awrrepo.src_db WHERE alias = '$a';"; id=$(printf '%s' "$OUT" | tr -d ' \n')
+        # rows of another DBID through any view, and own rows against the tables
+        printf 'SET FEEDBACK OFF SERVEROUTPUT ON PAGESIZE 0\nWHENEVER SQLERROR EXIT FAILURE\nCONNECT AWR_%s/%s@%s\n%s\nEXIT\n' "$a" "$pw" "$T_PDB_SVC" "DECLARE n NUMBER; o NUMBER; t NUMBER; v PLS_INTEGER := 0; x NUMBER := 0; d NUMBER := 0; BEGIN
+ FOR w IN (SELECT view_name FROM user_views WHERE view_name LIKE 'DBA%') LOOP
+  EXECUTE IMMEDIATE 'SELECT COUNT(*), COUNT(CASE WHEN dbid <> $id THEN 1 END) FROM ' || w.view_name INTO n, o;
+  EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM awrrepo.' || w.view_name || ' WHERE dbid = $id' INTO t;
+  v := v + 1; x := x + o; d := d + ABS(n - t);
+ END LOOP;
+ SELECT COUNT(*) INTO n FROM (SELECT 1 FROM dba_hist_seg_stat_obj GROUP BY dbid, ts#, obj#, dataobj# HAVING COUNT(*) > 1);
+ SELECT COUNT(*) INTO o FROM v\$database d, v\$instance i;
+ DBMS_OUTPUT.PUT_LINE('views ' || v || ', foreign rows ' || x || ', lost rows ' || d || ', double names ' || n || ', v\$ rows ' || o); END;
+/
+SELECT 'privileges ' || LISTAGG(privilege, ',') WITHIN GROUP (ORDER BY 1) FROM session_privs;" > "$TMP/r.sql"
+        OUT=$(sqlplus -S /nolog "@$TMP/r.sql" 2>&1 | sed '/^ *$/d'); RC=0
+        says "reader AWR_$a: own rows only, one name per segment" 'views 24, foreign rows 0, lost rows 0, double names 0, v$ rows 1'
+        says "reader AWR_$a: CREATE SESSION only" 'privileges CREATE SESSION'
+    done
+}
+
+# pair <tag> <A connect> <B connect> <compare options> -- <report arguments>
+pair() {
+    local tag=$1 a=$2 b=$3 opts=$4; shift 5
+    A=$a B=$b OUT=$T_OUT repo/test/run_pair.sh "$tag" "$@" | sed 's/^/      /'
+    [ "${PIPESTATUS[0]}" -eq 0 ] || { OUT=''; bad "report $tag: both runs"; return; }
+    OUT=$(eval "python3 repo/test/compare.py '$T_OUT/$tag.a.html' '$T_OUT/$tag.b.html' --show 2 $opts"); RC=$?
+    printf '%s\n' "$OUT" | grep -v ' same ' | cut -c1-230 | sed 's/^/      /'
+    good "report $tag: $(printf '%s\n' "$OUT" | grep -c ' same ') sections the same, $(printf '%s\n' "$OUT" | grep -c ' TIES ') ties, $(printf '%s\n' "$OUT" | grep -c ' diff ') expected differences"
+    if [ "$(grep -c 'needs SELECT on' "$T_OUT/$tag.b.html")" -le "$(grep -c 'needs SELECT on' "$T_OUT/$tag.a.html")" ]; then ok "report $tag: no grant note the source lacks"; else bad "report $tag: no grant note the source lacks"; fi
+}
+
+# Two comparisons per window.  "cut": the source limited to the snapshots the
+# repository holds must give the same report in every section.  "raw": the
+# source as it is; only the sections that read the whole history may differ.
+st_report() {
+    local lo hi t0 t1 root cut rdr end
+    in_repo "SELECT first_snap_id || ' ' || last_snap_id || ' ' || (SELECT TO_CHAR(MIN(end_interval_time), 'YYYYMMDDHH24MISS') FROM awrrepo.dba_hist_snapshot x WHERE x.dbid = d.dbid)
+ || ' ' || TO_CHAR(last_end_time, 'YYYYMMDDHH24MISS') FROM awrrepo.src_db d WHERE alias = 'CDB1';"
+    read -r lo hi t0 t1 <<< "$OUT"
+    ANS1=$SRC_ROOT_PW; in_root '@repo/source_user.sql C##AWRREPO_CUT';     good 'report: account for the cut source'
+    in_root "@repo/test/cut_source.sql C##AWRREPO_CUT $lo $hi $t0 $t1";   says 'report: cut to what the repository holds' 'cut views'
+    root="C##AWRREPO_SRC/$SRC_ROOT_PW@$T_ROOT_SVC"
+    cut="C##AWRREPO_CUT/$SRC_ROOT_PW@$T_ROOT_SVC"
+    rdr="AWR_CDB1/$RDR_ROOT_PW@$T_PDB_SVC"
+    in_repo "SELECT TO_CHAR(TRUNC(last_end_time, 'HH24'), 'YYYY-MM-DD HH24:MI') FROM awrrepo.src_db WHERE alias = 'CDB1';"; end=$OUT
+    local nm="--name 'CDB1 / $T_PDB=CDB1'" exp='--expect 06_top_sql,14_segment_io'
+    SQLMON=N pair root_hourly_cut  "$cut"  "$rdr" "$nm"      -- "$end" 1 6 10 0 1 h
+    SQLMON=Y pair root_sqlmon_cut  "$cut"  "$rdr" "$nm"      -- "$end" 1 6 10 0 1 h
+    SQLMON=Y pair root_daily_cut   "$cut"  "$rdr" "$nm"      -- "$end" 1 5 10 0 1 d
+    SQLMON=N pair root_profile_cut "$cut"  "$rdr" "$nm"      -- "$end" 1 6 10 0 1 h comprehensive N '' 7
+    SQLMON=Y pair root_sqlmon_raw  "$root" "$rdr" "$nm $exp" -- "$end" 1 6 10 0 1 h
+    SQLMON=Y pair root_daily_raw   "$root" "$rdr" "$nm $exp" -- "$end" 1 5 10 0 1 d
+    in_root 'DROP USER C##AWRREPO_CUT CASCADE;';                           good 'report: cut source dropped again'
+}
+
+# The PDB: its whole own history is in the repository, so nothing is cut.
+st_report_pdb() {
+    if [ -z "${T_PDB_ARGS:-}" ]; then
+        echo 'skip  report_pdb: set T_PDB_ARGS'
+        return
+    fi
+    dbid_of_pdb
+    local src="AWRREPO_SRC/$SRC_PDB_PW@$T_PDB_SVC" rdr="AWR_PDB1/$RDR_PDB_PW@$T_PDB_SVC"
+    eval "set -- $T_PDB_ARGS"
+    SQLMON=N A_DBIDS=$PDB_DBID pair pdb        "$src" "$rdr" '' -- "$@"
+    SQLMON=Y A_DBIDS=$PDB_DBID pair pdb_sqlmon "$src" "$rdr" '' -- "$@"
+    if grep -q 'Captured executions per statement' "$T_OUT/pdb_sqlmon.a.html" && [ "$(sqlmon_points a)" -gt 0 ]; then
+        if [ "$(sqlmon_points a)" = "$(sqlmon_points b)" ]; then ok "report pdb_sqlmon: $(sqlmon_points b) SQL Monitor executions on both sides"
+        else OUT=''; bad "report pdb_sqlmon: SQL Monitor executions $(sqlmon_points a) on the source, $(sqlmon_points b) in the reader"; fi
+    else
+        echo 'skip  report pdb_sqlmon: the source has no SQL Monitor data in that span'
+    fi
+}
+sqlmon_points() { sed -n '/AWR-SECTION: 18_sqlmon BEGIN/,/AWR-SECTION: 18_sqlmon END/p' "$T_OUT/pdb_sqlmon.$1.html" | tr -d '\n' | grep -o '{"t":"' | wc -l; }
+
+stages=("$@")
+[ $# -gt 0 ] || stages=(install users negative big small verify isolation)
+for s in "${stages[@]}"; do
+    case $s in
+        fresh|install|users|negative|big|small|verify|isolation|report|report_pdb) echo "== $s"; "st_$s" ;;
+        *) sed -n '3,40p' "$0"; exit 2 ;;
+    esac
+done
+echo
+if [ "$fail" -eq 0 ]; then echo "repo tests: all $n checks passed"; else echo "repo tests: $fail of $n checks FAILED"; exit 1; fi

@@ -46,6 +46,13 @@ smoke test that works on any generated report (see `demo/README.md`).
   running the wrappers. It owns exactly one SQL file, `server/sql/probe.sql`
   (the snapshot calendar): SELECT only, no grant beyond the report's, and it
   includes `sql/lib/dbid_resolve.sql` instead of copying its rule.
+- **The repository changes no report.** `repo/` holds all DDL and DML and
+  runs only in the repository database; sources are read over a link, and
+  `repo/source_user.sql` is the one script a DBA runs on a source. When a
+  section starts to read another `DBA_HIST_*` view, add it to
+  `repo/ddl/views.conf`, run `tools/gen_repo_ddl.sh --columns <connect>` against
+  a 19c database and add the grant to `repo/source_user.sql` (lint check 36).
+  Test with `repo/test/run_tests.sh` (needs a database).
 - **Portable shell.** The wrappers run on AIX / Solaris DB hosts: no
   GNU-only flags (`grep -o`, `sed -E`, `find -maxdepth`, `tar -z`,
   unguarded `date -d`). `lint.sh` checks for them.
