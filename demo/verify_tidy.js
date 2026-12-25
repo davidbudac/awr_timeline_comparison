@@ -10,7 +10,12 @@
  * Checks (exit code 1 on any failure):
  *   - no page or console error, no request to another host, no id twice, no
  *     NaN / undefined, no classic wording left, nothing wider than the page,
- *     in both views, both themes, at 1280, 1440 and 1920 px;
+ *     no figure cut off, in both views, both themes, at 1280, 1440, 1920 px;
+ *   - what a reader needs is there before any click: every row that moved,
+ *     what every statement is, an answer to every question of the diagnosis;
+ *   - and little else: only what moved or is new has a row with a chart, at
+ *     most 8 to a list; what did not move is a name and a value;
+ *   - every trace ends on the figure printed next to it;
  *   - every row opens, every choice in every list draws, every part of the
  *     diagnosis draws; every link lands on a row that is there;
  *   - everything the classic page names (events, statements, segments, files,
@@ -49,16 +54,20 @@ const URL_ = 'file://' + path.resolve(file), fails = [];
 /* the state of the page: errors in what it shows */
 const look = () => {
   const ids = [...document.querySelectorAll('[id]')].map((e) => e.id), text = ['#topbar', '#top', 'nav', '#body', 'footer'].map((x) => (document.querySelector(x) || {}).innerText || '').join('\n'), D = document.documentElement;
+  let sql = '';
   const vis = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height ? r : null; };
   return {
     twice: ids.filter((x, i) => ids.indexOf(x) !== i),
-    bad: (text.match(/.{0,40}\b(?:NaN|undefined|Infinity|\[object)\b.{0,30}/) || [])[0],
+    bad: (text.match(/.{0,40}\b(?:NaN|undefined|Infinity|\[object)\b.{0,30}/) || (document.querySelector('#top') || D).innerText.match(/.{0,30}\d%[A-Za-z].{0,30}/) || [])[0],
     broken: (text.match(/.*could not be (?:computed|drawn).*/) || [])[0],
-    words: (text.match(/.{0,40}(?:\bAAS\b|[\u25b2\u25bc]|\bCurrent window\b|\bcanonical\b).{0,30}/) || [])[0],
+    /* what a captured statement says is not ours; the axis of the classic charts says AAS */
+    words: (text.match(/.{0,40}(?:\bAAS\b|[\u25b2\u25bc]|\bCurrent window\b|\bcanonical\b).{0,30}/g) || []).find((m) => m.trim() !== 'AAS' && !(sql = sql || [...document.querySelectorAll('main pre, main code')].map((e) => e.textContent).join('\n')).includes(m.trim())),
     wide: D.scrollWidth - D.clientWidth,
     /* a chart or table that sticks out of main without a scroll box of its own */
     out: [...document.querySelectorAll('main svg, main table')].filter((e) => { const r = vis(e), m = document.querySelector('main').getBoundingClientRect(); if (!r || r.right <= m.right + 1) return false; for (let p = e.parentElement; p && p.tagName !== 'MAIN'; p = p.parentElement) if (/auto|scroll|hidden/.test(getComputedStyle(p).overflowX)) return false; return true; }).map((e) => (e.className.baseVal || e.className || e.tagName) + ' in ' + ((e.closest('section') || {}).id || '?')).slice(0, 4),
-    empty: [...document.querySelectorAll('main [data-draw]')].filter((e) => !e.children.length).map((e) => e.dataset.draw),
+    /* a figure wider than its cell; the text of a parameter may be, with a tooltip */
+    cut: [...document.querySelectorAll('main .r > .n, main .cl > .n, main .at > .n')].filter((e) => vis(e) && !(e.title && e.closest('#changes')) && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map((e) => e.textContent + ' in ' + ((e.closest('section') || {}).id || '?')).slice(0, 4),
+    empty: [...document.querySelectorAll('main [data-draw]')].filter((e) => !e.children.length && vis(e.parentElement)).map((e) => e.dataset.draw),
     rows: document.querySelectorAll('main .r:not(.h)').length, open: document.querySelectorAll('main [aria-expanded="true"]').length, view: document.querySelector('.views [aria-pressed="true"]').dataset.view, dark: document.body.classList.contains('dark'),
     panel: !document.getElementById('ix-compare').hidden, used: window.IX.COMPARE.state.w.windows.slice(1).filter((x) => x.valid).length, n: window.IX.COMPARE.state.sel.n, q: location.search
   };
@@ -70,11 +79,36 @@ const open_all = () => {
     const c = [...document.querySelectorAll('main [data-open][aria-expanded="false"]')];
     if (!c.length) return i;
     for (const b of c) S.open.add(b.dataset.open);
-    S.touched = true;
     S.open.delete(c[0].dataset.open);
     c[0].click();
   }
   return -1;
+};
+/* what the Report shows before any click */
+/* global TIDY_ROWS, TIDY_TRACE */
+const glance = () => {
+  const w = window.IX.COMPARE.state.w, R = TIDY_ROWS, T = TIDY_TRACE, F = T.frame(w), out = [], keys = new Set([...document.querySelectorAll('main [data-key]')].map((e) => e.dataset.key.replace(/^.*\/(?=.)/, ''))), text = document.querySelector('main').innerText;
+  const lost = R.scored(w).filter((r) => r.f && r.dom !== 'WAIT' && !/^DB (time|CPU)$/.test(r.name) && !keys.has(r.key.replace(/^.*\/(?=.)/, '')));
+  if (lost.length) out.push('moved but not shown: ' + lost.slice(0, 5).map((r) => r.label).join(', '));
+  const ev = R.waits(w, false).filter((r) => r.f && !text.includes(r.label));
+  if (ev.length) out.push('waits moved but not shown: ' + ev.slice(0, 5).map((r) => r.label).join(', '));
+  const io = ['rd', 'wr'].flatMap((b) => [...R.io(w, b, 'seg', true), ...R.io(w, b, 'file', true)]).filter((r) => r.f && !text.includes((r.dom === 'SEG' ? r.label.split('.')[1] || r.label : r.label).slice(0, 12)));
+  if (io.length) out.push('segments or files moved but not shown: ' + io.slice(0, 5).map((r) => r.label).join(', '));
+  const st = [...document.querySelectorAll('#sql .r:not(.h), #sql .cl')], bare = st.filter((e) => !(e.querySelector('.nm small') || {}).textContent);
+  if (!st.length || bare.length) out.push(bare.length + ' of ' + st.length + ' statements do not say what they are');
+  /* ink goes to what moved */
+  if (R.cards(w, R.scored(w)).st.n_usable) for (const id of ['waits', 'sql', 'seg', 'load']) {
+    const l = [...document.querySelectorAll('#' + id + ' .r:not(.h)')], idle = l.filter((e) => !e.classList.contains('f') && !/^new$/.test((e.querySelector('.cg') || {}).textContent || ''));
+    if (idle.length) out.push(id + ': rows for what did not move: ' + idle.slice(0, 3).map((e) => e.querySelector('.nm').textContent).join(', '));
+    if (l.length > (id === 'seg' ? 16 : 8)) out.push(id + ': ' + l.length + ' full rows');
+  }
+  const qa = [...document.querySelectorAll('#diag .qa')], dull = qa.filter((e) => !e.querySelector('svg, .heat, .ml') || !e.querySelector('.qh > b').textContent), an = [...document.querySelectorAll('#diag .ans')], mute = an.filter((e) => !e.children[2].textContent);
+  if (qa.length + an.length < 7 || dull.length || mute.length) out.push(qa.length + ' charts and ' + an.length + ' lines in the diagnosis, without a chart or an answer: ' + dull.concat(mute).map((e) => e.textContent.slice(0, 40)).join(', '));
+  for (const b of document.querySelectorAll('main [data-fold]')) if (!/the other \d|smaller ones/.test(b.textContent)) out.push('folded: ' + b.textContent);
+  const all = [...R.scored(w), ...R.usage(w), ...R.time_model(w), ...R.waits(w, false), ...R.waits(w, true), ...Object.keys(R.RANK).flatMap((b) => R.sql(w, b, 'sql')), ...['rd', 'wr', 'rq', 'wq'].flatMap((b) => ['all', 'type', 'ft'].flatMap((o) => R.io(w, b, o)))].filter((r) => r.c != null);
+  let n = 0;
+  for (const r of all) { const v = T.of(w, r); if (!v) continue; n++; const c = v[v.length - 1] || 0; if (Math.abs(c - r.c) > 0.02 * Math.abs(r.c) + 1e-6) { out.push('the trace of ' + r.key + ' ends on ' + c + ', the row says ' + r.c); if (out.length > 8) break; } }
+  return { out, n, F: F.n };
 };
 /* the names on the classic page for the same comparison */
 const classic_names = () => {
@@ -110,6 +144,7 @@ const classic_names = () => {
       if (s.broken) fail(what + ': ' + s.broken);
       if (s.words) fail(what + ': classic wording "' + s.words + '"');
       if (s.wide > 0) fail(what + ': the page is ' + s.wide + ' px too wide');
+      if (s.cut.length) fail(what + ': cut off: ' + s.cut.join(', '));
       if (s.out.length) fail(what + ': sticks out: ' + s.out.join(', '));
       if (s.empty.length) fail(what + ': not drawn: ' + s.empty.join(' '));
       for (const e of errors.splice(0)) fail(what + ': ' + e);
@@ -127,6 +162,9 @@ const classic_names = () => {
   const widths = async (width, colorScheme) => {
     const { page, check, fail, ctx } = await open(width + ' ' + colorScheme, { viewport: { width, height: 1000 }, colorScheme });
     const s = await check('report');
+    const g = await page.evaluate(glance);
+    for (const m of g.out) fail('at a glance: ' + m);
+    if (width === 1440) console.log(g.n + ' traces of ' + g.F + ' cells end on their figure');
     if (s.dark !== (colorScheme === 'dark')) fail('the theme does not follow the system');
     if (await page.evaluate(open_all) < 0) fail('some rows stay closed');
     const a = await check('report, all open');
@@ -144,19 +182,22 @@ const classic_names = () => {
     const { page, check, fail, ctx } = await open('lists');
     const seen = [];
     const add = async () => seen.push(await page.evaluate(() => document.querySelector('main').innerText + ' ' + [...document.querySelectorAll('main [title]')].map((e) => e.title).join(' ')));
-    for (const id of await page.$$eval('main [data-fold]', (b) => b.map((x) => x.dataset.fold))) await page.click('main [data-fold="' + id + '"]');
+    const unfold = async (root) => { for (const id of await page.$$eval(root + ' [data-fold]', (b) => b.filter((x) => /^Show/.test(x.textContent)).map((x) => x.dataset.fold))) await page.click('main [data-fold="' + id + '"]'); };
+    await unfold('main');
     await add();
-    for (const k of ['wait', 'io', 'iob', 'ld', 'of', 'by']) {
+    /* the Report lists segments beside files, the Timeline one after the other */
+    for (const k of ['wait', 'sg', 'su', 'ld', 'of', 'by', 'io', 'iob']) {
+      await page.click('[data-view="' + (/^io/.test(k) ? 'timeline' : 'report') + '"]');
       for (const v of await page.$$eval('[data-pick="' + k + '"] option', (o) => o.map((x) => x.value))) {
         await page.selectOption('[data-pick="' + k + '"]', v);
         if (await page.$eval('[data-pick="' + k + '"]', (e) => e.value) !== v) fail(k + ' does not stay on ' + v);
-        const f = await page.$('main section:has([data-pick="' + k + '"]) [data-fold]');
-        if (f && /^Show/.test(await f.textContent())) await f.click();
+        await unfold('main section:has([data-pick="' + k + '"])');
         await check(k + ' = ' + v);
         await add();
       }
       await page.selectOption('[data-pick="' + k + '"]', { index: 0 });
     }
+    await page.click('[data-view="report"]');
     if (await page.evaluate(open_all) < 0) fail('some rows stay closed');
     /* the long tails inside the opened parts */
     for (const id of await page.$$eval('main .open [data-fold]', (b) => b.map((x) => x.dataset.fold))) { const b = page.locator('main .open [data-fold="' + id + '"]').first(); if (/^Show/.test(await b.textContent())) await b.evaluate((e) => e.click()); }
@@ -192,7 +233,7 @@ const classic_names = () => {
       /* a statement in no list opens as a search */
       if (await page.inputValue('#q')) await page.fill('#q', '');
       await page.evaluate((x) => { document.querySelector('main [data-go="' + x + '"]').click(); }, id);
-      if (!(await page.evaluate((x) => { const e = x.startsWith('s-') ? document.querySelector('main [data-key="' + x + '"][aria-expanded="true"]') : document.getElementById(x); if (!e) return false; const r = e.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; }, id))) fail('the link to ' + id + ' does not land');
+      if (!(await page.evaluate((x) => { const e = x.startsWith('s-') ? document.querySelector('main [data-key="' + x + '"][aria-expanded="true"]') : document.getElementById(x) || [...document.querySelectorAll('main [data-key]')].find((b) => b.dataset.key === x); if (!e) return false; const r = e.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; }, id))) fail('the link to ' + id + ' does not land');
     }
     console.log(go.length + ' link targets');
     await ctx.close();
@@ -213,38 +254,88 @@ const classic_names = () => {
     await page.keyboard.press('Escape');
     if (await rows() !== before || await page.inputValue('#q')) fail('Escape does not end the search');
 
-    const box = async () => page.locator('#span svg').first().boundingBox();
-    let b = await box();
-    await page.mouse.move(b.x + b.width * 0.55, b.y + b.height / 2);
-    if (await page.evaluate(() => document.getElementById('tip').hidden || !/\d\d:\d\d/.test(document.getElementById('tip').textContent))) fail('no tooltip on the chart');
+    /* the Activity charts are the classic report's own code: what the page adds
+       around them, and that each hand movement of the classic page still works */
+    const svg = '#ax-cls .axsvg', away = () => page.mouse.move(5, 5), draw = () => page.$eval(svg, (e) => e.innerHTML.replace(/<(rect|line) class="(xbk|xch)"[^>]*visibility="hidden"[^>]*>/g, '')), text = (s) => page.$eval(s, (e) => e.textContent), up = (s) => page.$eval(s, (e) => !e.hidden && e.getClientRects().length > 0);
+    const at = async (fx, fy) => { const b = await page.locator(svg).boundingBox(); return [b.x + b.width * fx, b.y + b.height * fy]; };
+    const drag = async (a, z) => { await page.mouse.move(...await at(a, 0.6)); await page.mouse.down(); await page.mouse.move(...await at(z, 0.6), { steps: 4 }); await page.mouse.up(); };
+    /* bars and names, as the reader sees them */
+    const bars = () => page.$eval('#ax-cls .axb', (e) => [...e.querySelectorAll('svg text')].map((x) => x.textContent).join('|') + ' ' + [...e.querySelectorAll('svg rect')].map((r) => r.getAttribute('height')).join());
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await away();
+    const wide = await draw(), mean = await bars();
+    for (const x of [0.55, 0.56]) {
+      await page.mouse.move(...await at(x, 0.8));
+      if (await page.evaluate(() => document.getElementById('tip').hidden || !/\d\d:\d\d/.test(document.getElementById('tip').textContent))) fail('no tooltip on the chart');
+    }
     if (shots) await page.screenshot({ path: path.join(shots, 'tooltip.png') });
-    await page.mouse.move(5, 5);
-    const wide = await page.$eval('#span', (e) => e.innerHTML);
-    await page.mouse.move(b.x + b.width * 0.5, b.y + b.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(b.x + b.width * 0.6, b.y + b.height / 2, { steps: 4 });
-    await page.mouse.up();
-    if (!(await page.$('#unzoom')) || await page.$eval('#span', (e) => e.innerHTML) === wide) fail('a drag does not zoom');
+    await page.mouse.move(...await at(0.45, 0.2));
+    await away();
+    if (await up('#tip')) fail('the tooltip of the chart stays');
+    if (await draw() !== wide) fail('the chart is another one after the pointer left it');
+    await drag(0.5, 0.6);
+    if (!(await up('#ax-reset')) || !/zoomed/.test(await text('#ax-range')) || await draw() === wide) fail('a drag does not zoom');
     await check('zoomed');
     if (shots) await page.screenshot({ path: path.join(shots, 'zoom.png') });
-    b = await box();
-    await page.mouse.move(b.x + b.width * 0.55, b.y + b.height / 2);
-    if (await page.evaluate(() => document.getElementById('tip').hidden)) fail('no tooltip on the zoomed chart');
-    await page.click('#unzoom');
-    await page.mouse.move(5, 5);
-    if (await page.$('#unzoom') || await page.$eval('#span', (e) => e.innerHTML) !== wide) fail('Whole span does not bring the chart back');
-    const only = page.locator('#act-key [data-only]').first();
-    await only.click();
-    if (await only.getAttribute('aria-pressed') !== 'true') fail('a legend entry does not stay chosen');
-    await check('one series');
-    if (shots) await page.screenshot({ path: path.join(shots, 'only.png') });
-    await only.click();
-    await page.mouse.move(5, 5);
-    if (await page.$eval('#span', (e) => e.innerHTML) !== wide) fail('the legend does not bring the chart back');
+    await page.click('#ax-reset');
+    await away();
+    if (await up('#ax-reset') || await draw() !== wide) fail('Reset zoom does not bring the chart back');
+    const name = page.locator('#ax-cls .axc:visible').last();
+    await name.hover();
+    if (!(await page.$(svg + ' .xhn'))) fail('pointing at a name does not highlight it');
+    if (shots) await page.screenshot({ path: path.join(shots, 'legend.png') });
+    await name.click();
+    await away();
+    if (await name.getAttribute('aria-pressed') !== 'false' || await draw() === wide || await bars() === mean) fail('a click on a name does not hide it');
+    await check('one class hidden');
+    await name.click();
+    await page.evaluate(() => document.activeElement.blur());
+    await away();
+    if (await draw() !== wide || await bars() !== mean) fail('a second click on a name does not bring it back');
+    await page.locator('#ax-cls .xwh').first().focus();
+    await page.keyboard.press('Enter');
+    if (!(await up('#activity .axk > :last-child')) || /Before/.test(await bars())) fail('a pinned window does not take the place of the mean');
+    await check('pinned window');
+    if (shots) await page.screenshot({ path: path.join(shots, 'pinned.png') });
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => document.activeElement.blur());
+    if (await draw() !== wide || await bars() !== mean) fail('Escape does not let the window go');
+    if (await page.$('#ax-more:not([hidden])')) {
+      const one = await up('#ax-ev');
+      await page.click('#ax-more');
+      if (await up('#ax-ev') === one) fail('the chart by wait event does not open');
+      await check('by wait event');
+      if (shots) await page.screenshot({ path: path.join(shots, 'events.png') });
+      const more = page.locator('#ax-ev .sml:visible');
+      if (await more.count()) {
+        await more.click();
+        const all = await page.evaluate(() => [document.querySelectorAll('#ax-ev .axc:not([hidden])').length, window.AWR_DATA.ashe.classes.length]);
+        if (all[0] !== all[1]) fail('the small events: ' + all.join(' of ') + ' names shown');
+        await check('small events');
+        await more.click();
+      }
+      await page.click('#ax-more');
+    }
+    if (await up('.axlayout')) {
+      await page.click('.axlayout [data-m="win"]');
+      await away();
+      if (!/side by side/.test(await text('#ax-range')) || !(await page.$(svg + ' .xpn')) || await bars() !== mean) fail('no windows side by side');
+      await check('side by side');
+      if (shots) await page.screenshot({ path: path.join(shots, 'side.png') });
+      await page.click('.axlayout [data-m="span"]');
+      await away();
+      if (await draw() !== wide) fail('Full span does not bring the chart back');
+    }
+    /* the bars hold what the windows hold */
+    const held = await page.evaluate(() => { const D = window.AWR_DATA.ashx, n = D.win[0].length, ok = window.AWR_WIN.w.map((x) => x.v === 'Y'), tot = Array.from({ length: n }, (x, i) => D.win.reduce((a, v) => a + (v[i] || 0), 0)), b = tot.filter((x, i) => i < n - 1 && ok[i]), t = [...document.querySelectorAll('#ax-cls .axb svg text')].map((x) => x.textContent);
+      const f = (x) => x > 0 && x < 0.005 ? '<0.01' : x.toFixed(x >= 100 ? 0 : x >= 10 ? 1 : 2); return [[f(b.reduce((a, x) => a + x, 0) / Math.max(1, b.length)), ok[n - 1] ? f(tot[n - 1]) : 'skipped'].join(), [t[0], t[2]].join()]; });
+    if (held[0] !== held[1]) fail('the bars show ' + held[1] + ', the windows hold ' + held[0]);
 
     const clip = () => page.evaluate(() => navigator.clipboard.readText());
+    /* the button says so for a moment only: note it when it happens */
+    await page.evaluate(() => { const b = document.getElementById('copysum'); new MutationObserver(() => { if (b.textContent === 'Copied') window.__copied = 1; }).observe(b, { childList: true, characterData: true, subtree: true }); });
     await page.click('#copysum');
-    await page.waitForFunction(() => document.getElementById('copysum').textContent === 'Copied');
+    await page.waitForFunction(() => window.__copied);
     const sum = await clip();
     if (sum.length < 200 || !/What moved/.test(sum) || /<[A-Za-z\/]|\b(?:undefined|NaN|AAS)\b/.test(sum)) fail('Copy summary: ' + sum.slice(0, 300));
     if (shots) fs.writeFileSync(path.join(shots, 'summary.txt'), sum);

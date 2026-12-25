@@ -15,11 +15,11 @@ const TIDY_DRAW = (function () {
   /* a number on an axis: no trailing zeros, the steps are round already */
   const tick = (v) => num(v).replace(/(\.\d*?)0+(?=$| )/, '$1').replace(/\.(?=$| )/, '');
   /* the change in words: x4.5 from twice the mean on, a percentage below */
-  const chg = (c, m) => { if (c == null) return ''; if (!m) return c > 0 ? 'new' : ''; const r = c / m; return r >= 2 ? TIMES + (r >= 9.95 ? Math.round(r).toLocaleString('en-US') : r.toFixed(1)) : (Math.abs(r - 1) < 0.005 ? '' : r > 1 ? '+' : MINUS) + Math.abs((r - 1) * 100).toFixed(0) + '%'; };
+  const chg = (c, m) => { if (c == null) return ''; if (!m) return c > 0 ? 'new' : ''; const r = c / m; return r >= 9999.5 ? TIMES + Math.round(r / 1e3).toLocaleString('en-US') + ' k' : r >= 2 ? TIMES + (r >= 9.95 ? Math.round(r).toLocaleString('en-US') : r.toFixed(1)) : (Math.abs(r - 1) < 0.005 ? '' : r > 1 ? '+' : MINUS) + Math.abs((r - 1) * 100).toFixed(0) + '%'; };
   /* active sessions added */
   const plus = (v) => '+' + v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2);
   const lim = (r) => { const s = 2 * Math.max(r.sd || 0, 0.02 * Math.abs(r.mu)); return [Math.max(0, r.mu - s), r.mu + s]; };
-  const range_ = (r) => { if (!r.n || r.mu == null) return 'none before'; if (r.n < 2) return num(r.mu); const [a, b] = lim(r); return num(a) + ' to ' + num(b); };
+  const range_ = (r) => { if (!r.n || r.mu == null) return 'none before'; if (r.n < 2) return num(r.mu); const [a, b] = lim(r); return !b ? '0' : b < 0.0001 ? 'under 0.0001' : (a < b / 50 ? '0' : num(a)) + ' to ' + num(b); };
 
   /* ---- dates, of the database's own clock ---- */
   const hm = (t) => strftime(t, '%H:%M'), dm = (t) => day_of(t) + ' ' + strftime(t, '%b'), ddm = (t) => strftime(t, '%a') + ' ' + dm(t);
@@ -39,45 +39,63 @@ const TIDY_DRAW = (function () {
   }
 
   /* ---- wait classes: bottom of the stack first, colours in css_tidy.css ---- */
-  const WC = { CPU: 'cpu', Scheduler: 'sched', 'User I/O': 'userio', 'System I/O': 'sysio', Concurrency: 'concurrency', Application: 'application', Commit: 'commit', Configuration: 'config', Administrative: 'admin', Network: 'network', Queueing: 'queue', Cluster: 'cluster', Other: 'other' };
-  const color = (c) => 'var(--wc-' + (WC[c] || 'other') + ')', ORDER = Object.keys(WC), by_class = (a, b) => (ORDER.indexOf(a) + 99) % 99 - (ORDER.indexOf(b) + 99) % 99;
-  /* events: the colour of their class, a step lighter for each one after the first */
-  function event_colors(evs) {
-    const seen = new Map();
-    return evs.map((c) => { const k = seen.get(c) || 0; seen.set(c, k + 1); return k ? 'color-mix(in oklab,' + color(c) + ' ' + Math.max(34, 100 - 22 * k) + '%,' + (k % 2 ? '#fff' : '#000') + ')' : color(c); });
-  }
+  /* wait classes and events in the colours of the classic charts */
+  const ORDER = ['CPU', 'Scheduler', 'User I/O', 'System I/O', 'Concurrency', 'Application', 'Commit', 'Configuration', 'Administrative', 'Network', 'Queueing', 'Cluster', 'Other'];
+  const color = (c) => window.AWR_WAIT_COLORS[c] || '#9AA3AD', by_class = (a, b) => (ORDER.indexOf(a) + 99) % 99 - (ORDER.indexOf(b) + 99) % 99;
   const swatch = (c, l) => '<span><i class="sw" style="--c:' + c + '"></i>' + esc(l) + '</span>';
 
   /* ---- the change chart: one shared scale for every row, a doubling is the
-     same distance everywhere; block = normal range, dot = now ---- */
-  let CW = 200, TOP = 100, LOW = 0.75;
-  const TK = [1, 2, 5, 20, 100, 500];
-  const dx = (q) => { const a = ln(LOW), b = ln(TOP); return 4 + (CW - 10) * (Math.min(b, Math.max(a, q > 0 ? ln(q) : a)) - a) / (b - a); };
+     same distance everywhere; block = normal range, line = the normal mean,
+     dot = now, with its change written on it ---- */
+  let CW = 480, TOP = 100, LOW = 0.75, FR = null;
+  const PL = 50, PR = 66;
+  const dx = (q) => { const a = ln(LOW), b = ln(TOP); return PL + (CW - PL - PR) * (Math.min(b, Math.max(a, q > 0 ? ln(q) : a)) - a) / (b - a); };
   const svg = (w, h, o, c) => '<svg class="gl ' + (c || '') + '" width="' + w + '" height="' + h + '" font-size="13" aria-hidden="true">' + o + '</svg>';
-  function fit(wide, rows) {
-    CW = wide ? 200 : 168;
-    const q = rows.filter((r) => r.mu > 0 && r.c != null).map((r) => r.c / r.mu);
-    TOP = Math.min(1000, Math.max(22, ...rows.filter((r) => r.f && r.mu > 0).map((r) => r.c / r.mu * 1.15)));
-    LOW = q.some((x) => x < 0.6) ? 0.4 : 0.75;
+  /* the width and the shared scale for a page this wide; ms = the release markers */
+  function fit(w, mw, rows, ms) {
+    CW = Math.round(mw * 0.36);
+    const F = TIDY_TRACE.frame(w);
+    FR = { F, w, ms: ms.filter((m) => m.t > F.t0 && m.t < F.t1).map((m) => ({ l: m.l, x: (m.t - F.t0) / (F.t1 - F.t0) })), now: Math.max(0, F.n - Math.max(1, Math.round((F.t1 - w.windows[0].win_start_ts) / F.cell))) };
+    TOP = Math.min(1000, Math.max(8, ...rows.filter((r) => r.f && r.mu > 0).map((r) => r.c / r.mu)));
+    LOW = rows.some((r) => (r.f || r.good) && r.mu > 0 && r.c / r.mu < 0.6) ? 0.4 : 0.75;
   }
-  const grid = () => TK.map((q, i) => '--x' + i + ':' + (q <= TOP ? dx(q).toFixed(1) : -9) + 'px').join(';');
-  function axis() {
-    let last = -99;
-    return svg(CW, 18, TK.filter((q) => q <= TOP).map((q) => {
-      const x = dx(q), t = TIMES + q, w = t.length * 3.6, l = x + w > CW ? x - 2 * w : x - w;
-      if (l < last + 5) return '';
-      last = l + 2 * w;
-      return '<text x="' + x.toFixed(1) + '" y="13" text-anchor="' + (x + w > CW ? 'end' : 'middle') + '">' + t + '</text>';
-    }).join(''));
-  }
+  const axis = () => svg(CW, 18, '<text x="' + dx(1).toFixed(1) + '" y="13" text-anchor="middle">normal</text>');
+  const zero = () => '--x0:' + dx(1).toFixed(1) + 'px';
   const tone = (r) => r.f ? 'f' : r.good ? 'good' : '';
   function dist(r, h) {
     if (r.c == null) return '<span class="gd"></span>';
-    const m = h / 2, z = dx(1), some = r.mu > 0, x = some ? dx(r.c / r.mu) : CW - 6;
+    const m = h / 2, z = dx(1), some = r.mu > 0, x = some ? dx(r.c / r.mu) : z, left = some && r.c < r.mu, t = chg(r.c, r.mu);
     let o = '';
-    if (some) { const [a, b] = lim(r).map((v) => dx(v / r.mu)); o = '<rect class="bn" x="' + (a - 1).toFixed(1) + '" y="' + (m - 6) + '" width="' + (b - a + 2).toFixed(1) + '" height="12" rx="2"/>'; }
-    if (some || r.c > 0) o += (Math.abs(x - z) > 4 ? '<path class="st" d="M' + z.toFixed(1) + ' ' + m + 'H' + x.toFixed(1) + '"' + (some ? '' : ' stroke-dasharray="2 3"') + '/>' : '') + '<circle class="now" cx="' + x.toFixed(1) + '" cy="' + m + '" r="' + (r.f ? 5 : 3.5) + '"/>';
+    if (some) { const [a, b] = lim(r).map((v) => dx(v / r.mu)); o = '<rect class="bn" x="' + (a - 1).toFixed(1) + '" y="' + (m - 7) + '" width="' + (b - a + 2).toFixed(1) + '" height="14" rx="3"/>' + (Math.abs(x - z) > 4 ? '<path class="st" d="M' + z.toFixed(1) + ' ' + m + 'H' + x.toFixed(1) + '"/>' : '') + '<circle class="now" cx="' + x.toFixed(1) + '" cy="' + m + '" r="' + (r.f ? 6 : 4) + '"/>'; }
+    if (t) o += '<text class="cg halo" x="' + (left ? Math.min(x, dx(lim(r)[0] / r.mu)) - 11 : (some ? Math.max(x, r.f ? x : dx(lim(r)[1] / r.mu)) : z) + 11).toFixed(1) + '" y="' + (m + 5) + '" text-anchor="' + (left ? 'end' : 'start') + '">' + t + '</text>';
     return '<span class="gd">' + svg(CW, h, o, tone(r)) + '</span>';
+  }
+
+  /* ---- the trace: what the row did up to the end of this window, from zero,
+     this window in the colour of its change; a line = a release ---- */
+  function spark(v, now, W, H, c, ms) {
+    const n = v.length, k = Math.max(1, Math.ceil(n / W)), s = known(v).sort((a, b) => a - b), last = Math.max(0, ...known(v.slice(now))), top = Math.max(s[Math.floor(0.985 * (s.length - 1))] || 0, last, 1e-12), B = H - 3;
+    const y = (u) => (B - (B - 5) * Math.min(1, u / top)).toFixed(1), x = (i) => (W * i / n).toFixed(1), x1 = Math.min(W * now / n, W - 3).toFixed(1);
+    let d = '', on = false;
+    for (let i = 0; i < now; i += k) {
+      const u = known(v.slice(i, Math.min(now, i + k)));
+      if (u.length) d += (on ? 'V' : 'M' + x(i) + ' ' + B + 'V') + y(Math.max(...u)) + 'H' + x(Math.min(now, i + k)); else if (on) d += 'V' + B + 'Z';
+      on = u.length > 0;
+    }
+    return svg(W, H, (d ? '<path class="pr" d="' + d + (on ? 'V' + B + 'Z' : '') + '"/>' : '') + (last > 0 ? '<path class="now" d="M' + x1 + ' ' + B + 'V' + y(last) + 'H' + W + 'V' + B + 'Z"/>' : '') + (ms || []).map((m) => '<path class="ml" d="M' + (W * m.x).toFixed(1) + ' 0V' + H + '"/>').join(''), c);
+  }
+  /* a row without a trace shows its windows instead */
+  function bars(r, W, H) {
+    const n = r.v.length, top = Math.max(...known(r.v), 1e-12), b = W / n, B = H - 3;
+    return svg(W, H, r.v.map((u, i) => u > 0 ? '<rect class="' + (i === n - 1 ? 'now' : 'pr') + '" x="' + (i * b).toFixed(1) + '" y="' + (B - (B - 5) * u / top).toFixed(1) + '" width="' + Math.max(0.8, b - (b > 4 ? 1.5 : 0)).toFixed(1) + '" height="' + ((B - 5) * u / top).toFixed(1) + '"/>' : '').join(''), tone(r));
+  }
+  function trace(r, H, W) { const v = TIDY_TRACE.of(FR.w, r); return v ? spark(v, FR.now, W, H, tone(r), FR.ms) : bars(r, W, H); }
+  const has_trace = (r) => !!TIDY_TRACE.of(FR.w, r);
+  const trace_name = () => FR.F.label;
+  /* over the column: what it covers, and the release its line stands for */
+  function trace_head(W) {
+    const t = FR.F.label, m = FR.ms[FR.ms.length - 1], x = m ? m.x * W : 0, l = m ? m.l.length * 6.8 : 0, left = m && x - l - 5 > t.length * 6.6 + 8, right = m && !left && x + l + 5 < W;
+    return svg(W, 18, '<text x="0" y="13">' + t + '</text>' + (left || right ? '<text class="k" x="' + (left ? x - 5 : x + 5).toFixed(1) + '" y="13" text-anchor="' + (left ? 'end' : 'start') + '">' + esc(m.l) + '</text><path class="ml" d="M' + x.toFixed(1) + ' 2V25"/>' : ''));
   }
 
   /* ---- Timeline: the line through the windows over the normal range ---- */
@@ -116,40 +134,38 @@ const TIDY_DRAW = (function () {
       return '<g><title>' + esc(m.l) + ', ' + ddm(m.t) + ' ' + hm(m.t) + '</title><path class="l" d="M' + x.toFixed(1) + ' ' + (y - 13) + 'V' + bottom + '" stroke-width="1.5"/>' + (room ? '<text class="k" font-weight="600" x="' + (left ? x - 8 : x + 8).toFixed(1) + '" y="' + (y - 3) + '" text-anchor="' + (left ? 'end' : 'start') + '">' + esc(m.l) + '</text>' : '') + '</g>';
     }).join('');
   }
-  /* o: s [{l, c, n: samples per cell}], t0, cell (seconds), a..b (cells), h,
-     W (windows), marks, zoomed.  Samples stand for 10 seconds.  Returns what
-     the hover needs. */
+  /* o: s [{l, c, n: samples per cell}], t0, cell (seconds), b (cells), h,
+     W (windows), marks.  Samples stand for 10 seconds.  Drawn as the classic
+     chart draws its bands: a point in the middle of every bucket, straight
+     lines, a darker top edge.  Returns what the hover needs. */
   function area(el, o) {
-    const w = el.clientWidth, H = o.h, B = H - BOT, pw = w - LEFT, cells = o.b - o.a, x_of = (t) => LEFT + pw * ((t - o.t0) / o.cell - o.a) / cells;
+    const w = el.clientWidth, H = o.h, B = H - BOT, pw = w - LEFT, x_of = (t) => LEFT + pw * (t - o.t0) / o.cell / o.b;
     if (w < 80) return null;
-    const max_cells = Math.max(1, Math.round(3600 / o.cell)), sizes = [1, 2, 5, 10, 15, 30, 60].map((m) => Math.max(1, Math.round(m * 60 / o.cell))).filter((c) => c <= max_cells);
-    const kb = sizes.find((c) => cells / c <= pw / 1.2) || max_cells, off = Math.round(o.t0 / o.cell) % kb, first = Math.floor((o.a + off) / kb) * kb - off, nb = Math.ceil((o.b - first) / kb);
-    const val = o.s.map((q) => { const v = new Float64Array(nb); for (let i = 0; i < nb; i++) { const lo = Math.max(0, first + i * kb), hi = Math.min(q.n.length, first + (i + 1) * kb); let t = 0; for (let j = lo; j < hi; j++) t += q.n[j]; v[i] = hi > lo ? t * 10 / ((hi - lo) * o.cell) : 0; } return v; });
+    const max_cells = Math.max(1, Math.round(3600 / o.cell)), kb = [1, 2, 5, 10, 15, 30, 60].map((m) => Math.max(1, Math.round(m * 60 / o.cell))).find((c) => c <= max_cells && o.b / c <= pw / 1.2) || max_cells, nb = Math.ceil(o.b / kb);
+    const val = o.s.map((q) => { const v = new Float64Array(nb); for (let i = 0; i < nb; i++) { const lo = i * kb, hi = Math.min(q.n.length, lo + kb); let t = 0; for (let j = lo; j < hi; j++) t += q.n[j]; v[i] = hi > lo ? t * 10 / ((hi - lo) * o.cell) : 0; } return v; });
     const tot = new Float64Array(nb); for (const v of val) for (let i = 0; i < nb; i++) tot[i] += v[i];
     /* several buckets on one pixel: its busiest one */
-    const g = Math.max(1, Math.ceil(nb / pw)), P = [];
-    for (let i = 0; i < nb; i += g) { let b = i; for (let j = i; j < Math.min(i + g, nb); j++) if (tot[j] > tot[b]) b = j; P.push([i, Math.min(i + g, nb), b]); }
-    const mx = Math.max(...P.map((p) => tot[p[2]]), 0.01), st = nice(mx / 3), y = (v) => B - (B - HEAD) * v / (mx * 1.02), xb = (i) => Math.max(LEFT, Math.min(w, LEFT + pw * (first + i * kb - o.a) / cells));
+    const g = Math.max(1, Math.ceil(nb / pw)), P = [], xb = (i) => Math.min(w, LEFT + pw * i * kb / o.b);
+    for (let i = 0; i < nb; i += g) { let b = i; for (let j = i; j < Math.min(i + g, nb); j++) if (tot[j] > tot[b]) b = j; P.push([(xb(i) + xb(Math.min(i + g, nb))) / 2, b]); }
+    P.unshift([LEFT, P[0][1]]); P.push([w, P[P.length - 1][1]]);
+    const mx = Math.max(...P.map((p) => tot[p[1]]), 0.01), st = nice(mx / 3), y = (v) => B - (B - HEAD) * v / (mx * 1.02);
     let s = '';
     for (let v = 0; v < mx; v += st) s += '<path class="g" d="M' + LEFT + ' ' + y(v).toFixed(1) + 'H' + w + '"/><text x="' + (LEFT - 8) + '" y="' + (y(v) + 4).toFixed(1) + '" text-anchor="end">' + +v.toPrecision(3) + '</text>';
-    for (const q of o.W.filter((x) => !x.ok)) { const a = Math.max(LEFT, x_of(q.t0)), b = Math.min(w, x_of(q.t1)); if (b > a) s += '<rect class="sk" x="' + a.toFixed(1) + '" y="' + HEAD + '" width="' + Math.max(1.5, b - a).toFixed(1) + '" height="' + (B - HEAD) + '"/>'; }
-    const cum = new Float64Array(P.length);
+    const cum = new Float64Array(P.length), fill = [], edge = [];
     o.s.forEach((q, k) => {
-      if (o.only && o.only !== q.l) return;
-      let up = '', dn = '';
-      P.forEach((p, j) => { const lo = cum[j], hi = lo + val[k][p[2]], a = xb(p[0]).toFixed(1), b = xb(p[1]).toFixed(1); up += (j ? 'L' : 'M') + a + ' ' + y(hi).toFixed(1) + 'H' + b; dn = 'L' + b + ' ' + y(lo).toFixed(1) + 'H' + a + dn; cum[j] = hi; });
-      s += '<path d="' + up + dn + 'Z" style="fill:' + q.c + '"/>';
+      const d = P.map((p, j) => p[0].toFixed(1) + ' ' + y(cum[j] += val[k][p[1]]).toFixed(1)).join('L');
+      fill.unshift('<path d="M' + LEFT + ' ' + B + 'L' + d + 'V' + B + 'Z" style="fill:' + q.c + '"/>');
+      edge.unshift('<path fill="none" stroke-width=".8" d="M' + d + '" style="stroke:color-mix(in srgb,' + q.c + ' 80%,#000)"/>');
     });
-    s += time_axis(o, x_of, w, B, H) + flags(o.marks.filter((m) => m.t >= o.t0 + o.a * o.cell && m.t <= o.t0 + o.b * o.cell), x_of, HEAD - 4, B, w);
-    el.innerHTML = '<svg width="' + w + '" height="' + H + '" font-size="13">' + s + '<path class="hair l" stroke-dasharray="2 3" d=""/><rect class="pick" y="' + HEAD + '" height="' + (B - HEAD) + '" width="0" x="0"/></svg>';
-    return { el, o, w, H, B, val, tot, nb, kb, first, pw, cells,
-      at(px) { const i = Math.floor(((px - LEFT) / pw * cells + o.a - first) / kb); return px >= LEFT && i >= 0 && i < nb ? i : -1; },
-      cell_at: (px) => Math.max(o.a, Math.min(o.b, o.a + (px - LEFT) / pw * cells)),
-      time: (i) => o.t0 + (first + i * kb) * o.cell, x: (i) => (xb(i) + xb(i + 1)) / 2 };
+    s += fill.join('') + edge.join('');
+    o.W.forEach((q, i) => { const c = i === o.W.length - 1, a = x_of(q.t0), b = Math.max(a + (c ? 4 : 3), x_of(q.t1)); s += '<rect class="xw' + (c ? ' cur' : '') + (q.ok ? '' : ' sk') + '" x="' + Math.min(a, w - 4).toFixed(1) + '" y="' + HEAD + '" width="' + (b - a).toFixed(1) + '" height="' + (B - HEAD) + '"/>'; });
+    s += time_axis(o, x_of, w, B, H) + flags(o.marks.filter((m) => m.t >= o.t0 && m.t <= o.t0 + o.b * o.cell), x_of, HEAD - 4, B, w);
+    el.innerHTML = '<svg width="' + w + '" height="' + H + '" font-size="13">' + s + '<path class="hair l" stroke-dasharray="2 3" d=""/></svg>';
+    return { el, o, B, val, tot, at(px) { const i = Math.floor((px - LEFT) / pw * o.b / kb); return px >= LEFT && i >= 0 && i < nb ? i : -1; }, time: (i) => o.t0 + i * kb * o.cell, x: (i) => (xb(i) + xb(i + 1)) / 2 };
   }
-  /* under the chart: every compared window when there is room for its date, else plain dates or times */
+  /* under the chart: every compared window when there is room for its date, else plain dates */
   function time_axis(o, X, w, B, H) {
-    const t0 = o.t0 + o.a * o.cell, t1 = o.t0 + o.b * o.cell, W = o.W.filter((q) => q.t1 > t0 && q.t0 < t1), now = o.W[o.W.length - 1], tiled = o.W.length > 1 && o.W[1].t0 <= o.W[0].t1, few = !o.zoomed && W.length <= 14 && !tiled;
+    const t0 = o.t0, t1 = o.t0 + o.b * o.cell, W = o.W.filter((q) => q.t1 > t0 && q.t0 < t1), now = o.W[o.W.length - 1], tiled = o.W.length > 1 && o.W[1].t0 <= o.W[0].t1, few = W.length <= 14 && !tiled;
     let s = '', last = -99;
     for (const q of W) { const a = Math.max(LEFT, X(q.t0)), b = Math.min(w, X(q.t1)), c = q === now; if (!tiled || c) s += '<rect class="' + (c ? 'wn' : 'wp') + '" x="' + (b - a < 2 ? a - (c ? 2 : 0) : a).toFixed(1) + '" y="' + (B + 3) + '" width="' + Math.max(c ? 4 : 2, b - a).toFixed(1) + '" height="5"/>'; }
     if (few) {
@@ -174,5 +190,5 @@ const TIDY_DRAW = (function () {
   const chart = (el, w, h, o) => { el.innerHTML = '<svg width="' + w + '" height="' + h + '" font-size="13">' + o + '</svg>'; };
   const gridline = (l, w, y, t) => '<path class="g" d="M' + l + ' ' + y.toFixed(1) + 'H' + w + '"/><text x="' + (l - 8) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end">' + t + '</text>';
 
-  return { esc, num, tick, sig, chg, plus, lim, range: range_, mean, known, hm, dm, ddm, when, words, color, by_class, event_colors, swatch, fit, grid, axis, dist, line, area, nice, flags, chart, gridline, svg, tone, TIMES, MINUS, get CW() { return CW; }, LEFT };
+  return { esc, num, tick, chg, plus, range: range_, mean, known, hm, dm, ddm, when, words, color, by_class, swatch, fit, zero, axis, dist, trace, has_trace, trace_name, trace_head, line, area, nice, chart, gridline, svg, get CW() { return CW; } };
 })();

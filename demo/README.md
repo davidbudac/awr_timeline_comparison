@@ -24,7 +24,7 @@ node demo/verify_report.js docs/examples/demo_busy_db.html shots/   # headless s
 python3 demo/gen_demo_explorer.py                    # -> docs/examples/demo_busy_db_explorer.html (awr_explorer.sql's page;
                                                      #    its default look, tidy; data parts from awrdemo/parts.py;
                                                      #    --check, --cdn, --design= like above)
-node demo/verify_tidy.js docs/examples/demo_busy_db_explorer.html shots/       # its smoke test, about 25 s
+node demo/verify_tidy.js docs/examples/demo_busy_db_explorer.html shots/       # its smoke test, about 30 s
 python3 demo/gen_demo_explorer.py --design=classic /tmp/x.html   # the classic look (no committed page)
 node demo/verify_report.js /tmp/x.html                           # the classic report's smoke test runs on it
 node demo/verify_explorer.js /tmp/x.html shots/                  # and one for its Compare panel

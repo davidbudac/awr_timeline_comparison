@@ -151,7 +151,7 @@ self-contained report" below).
 | `SQLMON` *(env var)* / `sqlmon` *(DEFINE)* | `Y` | `N`/`no`/`0`/`off` skips the SQL Monitor section (18) and the verdict's SQL Monitor pills, so `DBA_HIST_REPORTS` is never read (its XML parsing can take minutes on a busy DB). The About line notes the skip |
 | `DBIDS` *(env var)* / `dbids` *(DEFINE)* | *(empty)* | Which AWR DBID(s) to read, one or a comma list. Empty = chosen from the data. See "Which AWR history is read" below |
 | `REPORT`, `HISTORY_DAYS` *(env vars)* | `explorer`, `58` | `explorer` loads that many days of AWR and compares in the page; the arguments above only set what it opens on. `REPORT=classic` writes one fixed comparison. See "Pick the comparison in the page" below |
-| `DESIGN` *(env var)* / `design` *(DEFINE)* | `tidy`; `classic` with `REPORT=classic` | The report's look; presentation only, every number is in all of them. `tidy` (`REPORT=explorer` only) = one quiet page of rows, every change on one shared scale, each row opens to its evidence. `classic` = a rail, finding cards and three views. `quiet` = the same layout in a neutral, shadcn-like skin (zinc greys, the Geist typeface embedded, hairline borders, release flags without boxes, severity as a dot). `dashboard` = that skin plus a scan-first Summary: the verdict and KPI cards on top, the Activity charts one at a time (or both), every moved metric as a row you open in place with "What changed around it" beside the table, and a Ctrl+K "Jump to" palette instead of the left rail. An unknown name aborts the run. See "Report designs" below |
+| `DESIGN` *(env var)* / `design` *(DEFINE)* | `tidy`; `classic` with `REPORT=classic` | The report's look; presentation only, every number is in all of them. `tidy` (`REPORT=explorer` only) = one quiet page of rows: what moved, with every change on one shared scale; the rest is a name and a value; each row opens to its evidence. `classic` = a rail, finding cards and three views. `quiet` = the same layout in a neutral, shadcn-like skin (zinc greys, the Geist typeface embedded, hairline borders, release flags without boxes, severity as a dot). `dashboard` = that skin plus a scan-first Summary: the verdict and KPI cards on top, the Activity charts one at a time (or both), every moved metric as a row you open in place with "What changed around it" beside the table, and a Ctrl+K "Jump to" palette instead of the left rail. An unknown name aborts the run. See "Report designs" below |
 
 `step` × `step_unit` defines the gap between adjacent comparison
 windows. `step=1, step_unit=w` (the default) reproduces the original
@@ -471,34 +471,50 @@ itself.
 
 The page that opens by default (the **tidy** look) reads from the top:
 
-- **The answer.** One sentence with the biggest change, then its likely source.
-  A note follows when the baseline is thin or some windows were skipped.
-- **Active sessions**, hour by hour over the compared weeks, by wait class or by
-  wait event. Drag to zoom, click a name under the chart to see it alone.
+- **The answer.** One sentence with the biggest change, then whether the load
+  itself changed and the likely source. A note follows when the baseline is thin
+  or some windows were skipped.
+- **What changed**, beside it. Plans and parameters that differ between the
+  windows, with the release before the change.
+- **Active sessions** over the compared weeks: the Activity charts of the
+  classic report, with the same colours and the same handling. Drag to zoom,
+  double-click to go back; point at a name to see its class alone, click it to
+  hide it; click a window to pin it. *Windows side by side* and *Show by wait
+  event* are above the chart. Beside it two bars, before (the mean of the
+  earlier windows, or the pinned window) and now, name every wait class with
+  its value.
 - **What moved.** One row per finding, ordered by the active sessions it added.
-  A row opens to its evidence (the statement, segment, file, waits and metrics
-  behind it), what the pattern usually means, a read-only query for the next
-  step, and its value in every window.
-- **What changed.** Plans and parameters that differ between the windows, with
-  the release before the change.
+  It opens to its evidence (the statement, segment, file and waits behind it),
+  what the pattern usually means, a read-only query for the next step, its last
+  7 days and its value in every window.
 - **Waits, Statements, Segments and files, Load and metrics.** Everything the
-  report compared, the moved rows first and the rest behind *Show the other N*.
-  The lists above each block choose what is ranked and by what: statements by
-  elapsed time, CPU, gets, reads or executions, in total or per run, also
-  grouped by schema, module or action.
-- **Diagnosis.** Questions with a one-line answer, each opening to its chart and
-  table: see [Diagnostic views](#diagnostic-views).
-- **How this is compared.** The rules, the snapshots behind each window and the
-  AWR view behind each figure.
+  report compared. What moved or is new has a row, at most 8 to a list; what
+  moved beyond that, and what improved, is a name, a value and its change; the
+  others are a name and a value, four to a line, the long tail behind a *Show*
+  button. On the right of a wait or a statement stands why: more waits or longer
+  ones, more runs or slower ones. The lists above each block choose what is
+  ranked and by what: statements by elapsed time, CPU, gets, reads or
+  executions, in total or per run, also grouped by schema, module or action.
+- **Diagnosis.** A question that has something to say shows its answer and a
+  chart, the others one line. A click opens the tables behind it: see
+  [Diagnostic views](#diagnostic-views).
+- **How this is compared.** How to read the page, the snapshots behind each
+  window and the AWR view behind each figure.
 
-**One row, one scale.** *Normal range* is the mean of the earlier windows plus
-and minus 2 standard deviations, *Now* the current window. The chart starts at
-×1, the normal mean; each doubling is the same distance, on every row, so a
-longer line is a bigger change. The grey block is the normal range. Red means
-moved (moderate or large, see [the policy](#per-metric-policy-direction-and-floors)),
+**One row, one scale.** *Before* is the mean of the earlier windows, *Now* the
+current window. The line marked *normal* is that mean; each doubling is the same
+distance from it, on every row, so a longer line is a bigger change. The grey
+block is the normal range, the mean plus and minus 2 standard deviations. Red
+means moved (moderate or large, see [the policy](#per-metric-policy-direction-and-floors)),
 blue moved in the good direction, grey inside the range or too small to matter.
-The bars on the right share one scale too: active sessions added, the full width
-is the rise in DB time.
+The bars on the right of *What moved* share one scale too: active sessions
+added, the full width is the rise in DB time.
+
+**Last 7 days**, in an opened row: what the figure did hour by hour up to the
+end of the current window (the compared hours when the windows are less than a
+day apart). The coloured edge on the right is the current window, a line is a
+release. Each trace starts at zero and has its own scale; a rare spike is cut
+off at the top.
 
 **Timeline**, the second view, shows the same rows with one column per window
 and the releases between them.
@@ -675,7 +691,7 @@ and the Day profile.
 ### Diagnostic views
 
 Seven views answer the questions the tables leave open. In tidy they are the
-rows of *Diagnosis*. In the classic page each is a row of the
+questions of *Diagnosis*. In the classic page each is a row of the
 Summary's evidence library (one-line answer; open it in place) and a full
 section in All sections, next to the table it extends. All are inline SVG /
 HTML, so they work offline; each carries a computed **Reads as:** sentence

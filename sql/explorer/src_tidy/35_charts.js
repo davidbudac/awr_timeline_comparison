@@ -24,33 +24,34 @@ const TIDY_CHARTS = (function () {
 
   /* load against response time */
   function scatter(el, w, S) {
-    const d = P.payload(w, 's20_load_response', 'loadresp'), p = S.lr == null ? d.def : S.lr, q = d.p[p], W = el.clientWidth, H = 300, L = 48, B = 40, T = 14;
+    const d = P.payload(w, 's20_load_response', 'loadresp'), p = S.lr == null ? d.def : S.lr, q = d.p[p], mini = el.dataset.mini, W = el.clientWidth, H = mini ? 170 : 300, L = mini ? 38 : 48, B = 40, T = mini ? 6 : 14;
     const xy = (m) => { const x = m[p % 3], y = p < 3 ? m[3] : m[4] == null || !(x > 0) ? null : m[4] * 10 / x * (p % 3 === 2 ? 1000 : 1); return x > 0 && y != null ? [x, y] : null; };
     const pts = d.bt.map((t, i) => { const m = xy([d.b0[i], d.b1[i], d.b2[i], d.b3[i], d.b4[i]]); return m && { x: m[0], y: m[1], t: R.t_of(d.t0) + t * 60, c: d.bc[i] }; }).filter(Boolean), win = d.w.map((x) => ({ o: x.o, p: xy(x.m) })).filter((x) => x.p);
     if (!pts.length) { el.innerHTML = ''; return; }
     const xs = pts.map((a) => a.x), ys = pts.map((a) => a.y), hi = Math.max(quant(ys, 0.99), ...win.map((x) => x.p[1])) * 1.06, lo = quant(ys, 0.005) * 0.9, mx = Math.max(quant(xs, 0.995), ...win.map((x) => x.p[0])) * 1.03;
     const x = (v) => L + (W - L) * v / mx, y = (v) => H - B - (H - B - T) * (Math.min(v, hi) - lo) / (hi - lo);
     let o = '', cut = 0;
-    for (const v of ticks(lo, hi, 5)) o += gridline(L, W, y(v), tick(v));
-    for (const v of ticks(0, mx, 7)) if (v > 0 && x(v) < W - 16) o += '<text x="' + f1(x(v)) + '" y="' + (H - 22) + '" text-anchor="middle">' + tick(v) + '</text>';
-    o += '<text x="' + W + '" y="' + (H - 4) + '" text-anchor="end">' + esc(q.xl) + '</text><g fill="var(--bar)" opacity=".8">';
-    for (const a of pts) { if (a.x > mx || a.y > hi) { cut++; if (a.x > mx) continue; } o += '<circle cx="' + f1(x(a.x)) + '" cy="' + f1(y(a.y)) + '" r="2.2">' + tip_(ddm(a.t) + ' ' + hm(a.t) + ': ' + num(a.x) + ' ' + q.xu + ', ' + num(a.y) + ' ' + q.yu) + '</circle>'; }
+    for (const v of ticks(lo, hi, mini ? 3 : 5)) o += gridline(L, W, y(v), tick(v));
+    for (const v of ticks(0, mx, mini ? 4 : 7)) if (v > 0 && x(v) < W - 16) o += '<text x="' + f1(x(v)) + '" y="' + (H - 22) + '" text-anchor="middle">' + tick(v) + '</text>';
+    o += '<text x="' + W + '" y="' + (H - 4) + '" text-anchor="end">' + esc(mini ? q.yl + ' by ' + q.xl[0].toLowerCase() + q.xl.slice(1) : q.xl) + '</text><g fill="var(--bar)" opacity=".8">';
+    const every = mini ? Math.ceil(pts.length / 900) : 1;
+    for (const a of pts.filter((a, i) => i % every === 0)) { if (a.x > mx || a.y > hi) { cut++; if (a.x > mx) continue; } o += '<circle cx="' + f1(x(a.x)) + '" cy="' + f1(y(a.y)) + '" r="' + (mini ? 1.6 : 2.2) + '">' + (mini ? '' : tip_(ddm(a.t) + ' ' + hm(a.t) + ': ' + num(a.x) + ' ' + q.xu + ', ' + num(a.y) + ' ' + q.yu)) + '</circle>'; }
     o += '</g>' + (q.c.length > 1 ? '<path class="bn" opacity=".7" d="M' + q.c.map((c) => f1(x(c[0])) + ' ' + f1(y(c[3]))).concat(q.c.slice().reverse().map((c) => f1(x(c[0])) + ' ' + f1(y(c[2])))).join('L') + 'Z"/><path class="st" stroke-dasharray="5 4" d="M' + q.c.map((c) => f1(x(c[0])) + ' ' + f1(y(c[1]))).join('L') + '"/>' : '');
     const dots = win.map((v) => ({ v, x: x(v.p[0]), y: y(v.p[1]) }));
     for (const { v, x: a, y: b } of dots.sort((m, n) => n.v.o - m.v.o)) {
       const c = v.o === 0, l = c ? 'Now' : P.lab(w, v.o);
       o += '<circle class="' + (c ? 'dn' : 'dp') + '" cx="' + f1(a) + '" cy="' + f1(b) + '" r="' + (c ? 6 : 5) + '">' + tip_(P.lab(w, v.o) + ': ' + num(v.p[0]) + ' ' + q.xu + ', ' + num(v.p[1]) + ' ' + q.yu) + '</circle>';
       /* its name beside it, on a side without another window's dot */
-      const clear = (s) => !dots.some((u) => u.v !== v && Math.abs(u.y - b) < 14 && s * (u.x - a) > -6 && s * (u.x - a) < 16 + l.length * 7) && (s < 0 || a + 14 + l.length * 7 < W), side = win.length <= 6 || c ? [-1, 1].find(clear) || (c ? -1 : 0) : 0;
+      const clear = (s) => !dots.some((u) => u.v !== v && Math.abs(u.y - b) < 14 && s * (u.x - a) > -6 && s * (u.x - a) < 16 + l.length * 7) && (s < 0 || a + 14 + l.length * 7 < W), side = (win.length <= 6 && !mini) || c ? [-1, 1].find(clear) || (c ? -1 : 0) : 0;
       if (side) o += '<text class="halo' + (c ? ' k' : '') + '"' + (c ? ' font-weight="600"' : '') + ' x="' + f1(a + 11 * side) + '" y="' + f1(b + 4) + '" text-anchor="' + (side < 0 ? 'end' : 'start') + '">' + l + '</text>';
     }
     chart(el, W, H, o);
-    if (cut) el.insertAdjacentHTML('beforeend', '<p class="axt">' + cut + (cut === 1 ? ' interval lies' : ' intervals lie') + ' outside the chart.</p>');
+    if (cut && !mini) el.insertAdjacentHTML('beforeend', '<p class="axt">' + cut + (cut === 1 ? ' interval lies' : ' intervals lie') + ' outside the chart.</p>');
   }
 
   /* a metric of the trend breaks: the series over its normal, the breaks */
   function trend(el, w) {
-    const d = P.payload(w, 's25_onset', 'onset'), m = d.m[+el.dataset.i], W = el.clientWidth, H = 120, L = 48, B = 20, n = d.nb, t1 = R.t_of(d.t1), t0 = t1 - n * d.bm * 60, g = (a, i) => a[i] == null ? null : a[i];
+    const d = P.payload(w, 's25_onset', 'onset'), m = d.m[+el.dataset.i], W = el.clientWidth, mini = el.dataset.mini, H = mini ? 150 : 120, L = mini ? 38 : 48, B = 20, n = d.nb, t1 = R.t_of(d.t1), t0 = t1 - n * d.bm * 60, g = (a, i) => a[i] == null ? null : a[i];
     const v = range(n).map((i) => g(m.x, i)), up = range(n).map((i) => g(m.md, i) == null ? 0 : m.md[i] + 2 * (m.s[i] || 0)), mx = Math.max(...v.map((x) => x || 0), ...up, 1e-9) * 1.03, x = (i) => L + (W - L) * i / n, y = (q) => H - B - (H - B - 6) * Math.max(0, q) / mx;
     const k = Math.max(1, Math.floor(n / (W - L)));
     let o = '', run = [], s = '', a = '';
@@ -67,7 +68,7 @@ const TIDY_CHARTS = (function () {
 
   /* waits by duration, before and now */
   function hist(el, w, S) {
-    const e = P.payload(w, 's22_wait_histogram', 'waithist').ev[+el.dataset.i], time = S.wh === 't', cur = time ? e.ct : e.cc, nor = time ? e.mt : e.mc, s = sum(cur) || 1, c = cur.map((v) => v / s), W = el.clientWidth, H = 130, B = 20, n = e.lab.length, mx = Math.max(...c, ...nor, 0.01), b = W / n, y = (v) => (H - B) * (1 - 0.92 * v / mx), q = Math.ceil(56 / b);
+    const e = P.payload(w, 's22_wait_histogram', 'waithist').ev[+el.dataset.i], time = S.wh === 't', cur = time ? e.ct : e.cc, nor = time ? e.mt : e.mc, s = sum(cur) || 1, c = cur.map((v) => v / s), W = el.clientWidth, H = el.dataset.mini ? 150 : 130, B = 20, n = e.lab.length, mx = Math.max(...c, ...nor, 0.01), b = W / n, y = (v) => (H - B) * (1 - 0.92 * v / mx), q = Math.ceil(56 / b);
     const pc = (v) => (v * 100).toFixed(v < 0.1 ? 1 : 0) + '%';
     let o = '<path class="g" d="M0 ' + (H - B) + 'H' + W + '"/>';
     for (let i = 0; i < n; i++) {
@@ -81,19 +82,20 @@ const TIDY_CHARTS = (function () {
   function day(el, w) {
     const d = P.payload(w, 's16_day_profile', 'dayProfile'), tone = (z, b) => { const a = Math.min(1, Math.abs(z) / 6); return 'background:color-mix(in oklab,var(--' + (z > 0 ? 'alarm' : 'cool') + ') ' + (b ? 22 + a * 46 : a * 22).toFixed(0) + '%,var(--page))'; };
     const nm = (s) => { const x = s.replace(/ \(.*/, '').replace(/\/s$/, ''); return x[0].toUpperCase() + x.slice(1); }, hit = (s, i) => ['large', 'moderate', 'improved'].includes(s.sev[i]);
-    el.innerHTML = '<div class="heat" style="--n:' + d.hours.length + '"><span></span>' + d.hours.map((h, i) => '<span class="hh">' + (i % 3 ? '' : h) + '</span>').join('') + d.stats.map((s) => '<span class="hn" title="' + esc(s.name) + '">' + esc(nm(s.name)) + '</span>' + d.hours.map((h, i) => {
+    const mini = el.dataset.mini;
+    el.innerHTML = '<div class="heat' + (mini ? ' mini' : '') + '" style="--n:' + d.hours.length + '"><span></span>' + d.hours.map((h, i) => '<span class="hh">' + (i % (mini ? 6 : 3) ? '' : h) + '</span>').join('') + d.stats.map((s) => '<span class="hn" title="' + esc(s.name) + '">' + esc(nm(s.name)) + '</span>' + d.hours.map((h, i) => {
       const p = s.pct[i], z = s.z[i], b = hit(s, i);
       if (s.cur[i] == null) return '<span title="' + esc(nm(s.name)) + ', ' + h + ': no value"></span>';
-      return '<span' + (z == null ? '' : ' style="' + tone(z, b) + '"') + ' title="' + esc(nm(s.name) + ', ' + h + ': ' + num(s.cur[i]) + ', mean before ' + num(s.mu[i]) + (z == null ? '' : ', ' + z.toFixed(1) + ' standard deviations')) + '">' + (b && p != null ? D.chg(s.cur[i], s.mu[i]).replace('%', '') : '') + '</span>';
+      return '<span' + (z == null ? '' : ' style="' + tone(z, b) + '"') + ' title="' + esc(nm(s.name) + ', ' + h + ': ' + num(s.cur[i]) + ', mean before ' + num(s.mu[i]) + (z == null ? '' : ', ' + z.toFixed(1) + ' standard deviations')) + '">' + (b && p != null && !mini ? D.chg(s.cur[i], s.mu[i]).replace('%', '') : '') + '</span>';
     }).join('')).join('') + '</div><div class="hk"><i style="' + tone(-5, 1) + '"></i>below<i style="background:var(--band)"></i>as usual<i style="' + tone(5, 1) + '"></i>above</div>';
   }
 
   /* distance between every two windows */
   function matrix(el, w) {
-    const d = P.payload(w, 's26_window_similarity', 'winsim'), n = d.w.length, W = Math.min(el.clientWidth, 760), many = n > 14, L = many ? 0 : 118, c = Math.min(many ? 30 : 74, (W - L) / n), h = many ? c : 30, mx = Math.max(...d.dm.flat().filter((x) => x != null), 0.01), txt = c >= 38;
+    const d = P.payload(w, 's26_window_similarity', 'winsim'), n = d.w.length, mini = el.dataset.mini, W = Math.min(el.clientWidth, 760), many = n > 14, L = many ? 0 : mini ? 62 : 118, c = Math.min(many ? 30 : 74, mini && many ? 190 / n : 99, (W - L) / n), h = many ? c : mini ? Math.min(24, 190 / n) : 30, mx = Math.max(...d.dm.flat().filter((x) => x != null), 0.01), txt = c >= 38;
     let o = '';
     d.w.forEach((a, i) => {
-      if (!many) o += '<text' + (a.o ? '' : ' class="k" font-weight="600"') + ' x="0" y="' + f1(i * h + h / 2 + 4) + '">' + P.lab(w, a.o) + '</text>';
+      if (!many) o += '<text' + (a.o ? '' : ' class="k" font-weight="600"') + ' x="0" y="' + f1(i * h + h / 2 + 4) + '">' + (!mini ? P.lab(w, a.o) : a.o ? D.dm(w.start_of(a.o)) : 'Now') + '</text>';
       for (let j = 0; j < n; j++) {
         const v = i === j ? 0 : i > j ? d.dm[i][j] : d.dm[j][i], b = d.w[j];
         if (i === j) continue;
@@ -102,14 +104,14 @@ const TIDY_CHARTS = (function () {
       if (!many) o += '<text' + (a.o ? '' : ' class="k" font-weight="600"') + ' x="' + f1(L + i * c + c / 2 - 1) + '" y="' + f1(n * h + 14) + '" text-anchor="middle">' + (a.o ? D.dm(w.start_of(a.o)) : 'Now') + '</text>';
     });
     chart(el, L + n * c, n * h + 20, o);
-    el.insertAdjacentHTML('beforeend', '<p class="axt">The stronger the grey, the less alike. ' + (many ? 'Oldest window top left, now bottom right. ' : '') + 'Hover a cell for the two windows.</p>');
+    if (!mini) el.insertAdjacentHTML('beforeend', '<p class="axt">The stronger the grey, the less alike. ' + (many ? 'Oldest window top left, now bottom right. ' : '') + 'Hover a cell for the two windows.</p>');
   }
 
   /* captured runs: elapsed seconds over the span */
   function mon(el, w) {
-    const all = w.monexecs().filter((m) => m.elapsed_us > 0 && m.exec_start >= w.span_start && m.exec_start <= w.target_end), W = el.clientWidth, H = 260, L = 48, B = 20, T = 6, t0 = w.span_start, t1 = w.target_end;
+    const all = w.monexecs().filter((m) => m.elapsed_us > 0 && m.exec_start >= w.span_start && m.exec_start <= w.target_end), W = el.clientWidth, mini = el.dataset.mini, H = mini ? 170 : 260, L = 48, B = 20, T = 6, t0 = w.span_start, t1 = w.target_end;
     if (!all.length) { el.innerHTML = ''; return; }
-    const lg = Math.log10, sec = all.map((m) => m.elapsed_us / 1e6), a = Math.floor(lg(Math.max(1e-3, Math.min(...sec)))), b = Math.max(a + 1, Math.ceil(lg(Math.max(...sec)))), X = (t) => L + (W - L - 6) * (t - t0) / (t1 - t0), Y = (s) => H - B - (H - B - T) * (lg(s) - a) / (b - a), now = w.windows[0], step = Math.ceil(all.length / 6000);
+    const lg = Math.log10, sec = all.map((m) => m.elapsed_us / 1e6), a = Math.floor(lg(Math.max(1e-3, Math.min(...sec)))), b = Math.max(a + 1, Math.ceil(lg(Math.max(...sec)))), X = (t) => L + (W - L - 6) * (t - t0) / (t1 - t0), Y = (s) => H - B - (H - B - T) * (lg(s) - a) / (b - a), now = w.windows[0], step = Math.ceil(all.length / (mini ? 900 : 6000));
     let o = '';
     for (let e = a; e <= b; e++) o += gridline(L, W, Y(Math.pow(10, e)), (e < 0 ? String(Math.pow(10, e)) : tick(Math.pow(10, e))) + ' s');
     for (const x of w.windows) { const p = X(x.win_start_ts), q = X(x.win_end_ts); o += '<rect class="' + (x.week_offset ? 'bn' : 'wt') + '" x="' + f1(p) + '" y="' + T + '" width="' + f1(Math.max(1.5, q - p)) + '" height="' + (H - B - T) + '"/>'; }
@@ -117,7 +119,7 @@ const TIDY_CHARTS = (function () {
     const cur = (m) => m.exec_start >= now.win_start_ts && m.exec_start < now.win_end_ts;
     o += all.filter((m, i) => !cur(m) && i % step === 0).map((m) => dot(m, 'pb')).join('') + all.filter(cur).map((m) => dot(m, 'nb')).join('');
     chart(el, W, H, o + mark_lines(w, X, t0, t1, T, H - B) + days(t0, t1, X, W, H, L));
-    if (step > 1) el.insertAdjacentHTML('beforeend', '<p class="axt">Outside this window every ' + step + 'th of ' + num(all.length) + ' runs is drawn.</p>');
+    if (step > 1 && !mini) el.insertAdjacentHTML('beforeend', '<p class="axt">Outside this window every ' + step + 'th of ' + num(all.length) + ' runs is drawn.</p>');
   }
 
   /* time per run of a statement over the whole history, one ink per plan */
@@ -134,18 +136,22 @@ const TIDY_CHARTS = (function () {
   }
 
   /* active sessions of one statement by wait event */
-  const EV_MAX = 8;
+  const EV_MAX = 8, event_colors = CLASSIC_CHART({}).event_colors;
+  /* an event keeps the colour it has in the page's first chart */
+  const event_color = (w) => w.once('tidy evcol', () => {
+    const x = P.payload(w, 's09_ash_timeline', 'ashe'), all = (x ? x.classes : []).filter((e) => e !== 'Other events'), c = event_colors(all), m = new Map(all.map((e, i) => [e, c[i]]));
+    return (evs) => { const rest = evs.filter((e) => !m.has(e)), l = event_colors(all.concat(rest)); rest.forEach((e, i) => m.set(e, l[all.length + i])); return evs.map((e) => m.get(e)); };
+  });
   function sql_series(w, id) {
-    const a = w.ash_sql().get(id), top = sorted([...a.ev.keys()], (e) => [-a.ev.get(e).total, e]), few = top.slice(0, EV_MAX), cls = event_class(w), c = D.event_colors(few.map((e) => e === 'CPU' ? 'CPU' : cls.get(e) || 'Other'));
+    const a = w.ash_sql().get(id), top = sorted([...a.ev.keys()], (e) => [-a.ev.get(e).total, e]), few = top.slice(0, EV_MAX), c = event_color(w)(few);
     const s = few.map((e, i) => ({ l: e, c: c[i], n: a.ev.get(e).n }));
-    if (top.length > EV_MAX) { const n = new Float64Array(s[0].n.length); for (const e of top.slice(EV_MAX)) a.ev.get(e).n.forEach((x, i) => { n[i] += x; }); s.push({ l: 'Other events', c: 'var(--bar)', n }); }
+    if (top.length > EV_MAX) { const n = new Float64Array(s[0].n.length); for (const e of top.slice(EV_MAX)) a.ev.get(e).n.forEach((x, i) => { n[i] += x; }); s.push({ l: 'Other events', c: '#9AA3AD', n }); }
     return s;
   }
-  const event_class = (w) => w.once('tidy evcls', () => new Map(w.T.ashm.groups.map(([c, e]) => [e, c])));
   function ash(el, w) {
     const s = sql_series(w, el.dataset.id), cell = w.bucket_hours * 3600, k = document.querySelector('[data-key-of="' + el.dataset.id + '"]');
     if (k) k.innerHTML = s.map((x) => D.swatch(x.c, x.l)).join('');
-    return D.area(el, { s, t0: w.span_start, cell, a: 0, b: Math.round((w.target_end - w.span_start) / cell), h: 170, W: R.windows(w), marks: P.marks(w) });
+    return D.area(el, { s, t0: w.span_start, cell, b: Math.round((w.target_end - w.span_start) / cell), h: 170, W: R.windows(w), marks: P.marks(w) });
   }
-  return { line, scatter, trend, hist, day, matrix, mon, plans, ash, event_class };
+  return { line, scatter, trend, hist, day, matrix, mon, plans, ash };
 })();
