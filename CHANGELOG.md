@@ -35,7 +35,9 @@ release bumps `awr_version`).
   killed shows as `CUT OFF` in `status.sql`, and the next one finishes it. A
   partition stays while any source has a snapshot in it or a pull could still
   write there. A first pull uses the same cut date. `status.sql` names gaps between
-  snapshots that were not pulled yet. The unique indexes are smaller; `repo/install.sql`
+  snapshots that were not pulled yet. A snapshot dated in the future does not stop the
+  purge; when another wrong date keeps old snapshots, the purge and `status.sql`
+  warn. The unique indexes are smaller; `repo/install.sql`
   builds them anew in an existing repository. New: `awr_purge.compact` rewrites a month, by hand only.
   `repo/README.md` has the measured sizes, times and redo, and what was
   not measured (13 months of history, a busy source).

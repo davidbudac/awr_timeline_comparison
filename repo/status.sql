@@ -100,7 +100,10 @@ BEGIN
                 END IF;
             END IF;
             say('last purge ' || TO_CHAR(p.started, 'YYYY-MM-DD HH24:MI') || ', ' || v_text || ', ' || p.snapshots || ' snapshots before ' || TO_CHAR(p.cut, 'YYYY-MM-DD')
-                || CASE WHEN p.message IS NOT NULL THEN ', ' || p.message END);
+                || CASE WHEN p.message NOT LIKE 'WARNING: %' THEN ', ' || p.message END);
+            IF p.message LIKE 'WARNING: %' THEN
+                say(REPLACE(p.message, 'WARNING: ', 'WARNING    '));
+            END IF;
         END LOOP;
         say('snapshots  ' || s.snaps || CASE WHEN s.snaps > 0 THEN ', ' || s.first_snap_id || ' to ' || s.last_snap_id || ', '
             || TO_CHAR(s.first_end, 'YYYY-MM-DD HH24:MI') || ' to ' || TO_CHAR(s.last_end_time, 'YYYY-MM-DD HH24:MI') END);

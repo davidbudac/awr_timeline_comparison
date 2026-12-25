@@ -16,13 +16,15 @@
 #             purges during a pull, and is slow (a second pull and a drop_source
 #             while a pull runs); the job is killed in the middle of a batch;
 #             snapshots it has lost
+#   clock     the purge of a source CLOCK whose clock was wrong for a while: a
+#             date in the future and one long ago.  A handful of rows, no pull
 #   old       a fourth source OLD, five snapshots of the CDB root with dates of
 #             13 and 14 months ago: a pull into months that have no partition yet, a
 #             gap announced before the pull, the purge by partition drop, killed
 #             halfway and again when only the unused SQL texts are left, a month
 #             rewritten, a purge that leaves nothing.  Changes KEEP_DAYS meanwhile
-#             and purges every source with the usual value.  5 min, about 250 MB
-#             of redo on the test database, most of it optimizer statistics
+#             and purges every source with the usual value.  4 min, 241 MB
+#             of redo on the test database, at most 65 MB in one step
 #   jobs      the scheduler jobs, with two new snapshots of the PDB, a source
 #             that is disabled and one that does not answer (6 min)
 #   verify    repo/verify.sql and repo/status.sql for both, and the counts of
@@ -482,12 +484,13 @@ old_parts() { in_repo "DECLARE t PLS_INTEGER := 0; n PLS_INTEGER := 0; b PLS_INT
    IF d >= ADD_MONTHS(c, $1) AND d < ADD_MONTHS(c, $2) THEN n := n + 1; END IF;
   END LOOP; IF n > b THEN t := t + 1; END IF; END LOOP; DBMS_OUTPUT.PUT_LINE(t || '/' || n); END;
 /"; }
-# drops those months where they are empty, as an interrupted run leaves them
+# old_sweep <first> <before>: drops the months, counted as above, where they are
+# empty, as an interrupted run leaves them
 old_sweep() { in_repo "ALTER SESSION SET ddl_lock_timeout = 60;
 DECLARE n NUMBER; d DATE; c DATE := TRUNC(SYSDATE - 400, 'MM'); BEGIN
  FOR p IN (SELECT table_name, partition_name, high_value FROM dba_tab_partitions WHERE table_owner = 'AWRREPO' AND partition_name <> 'P_FIRST') LOOP
   d := ADD_MONTHS(TO_DATE(REGEXP_SUBSTR(p.high_value, '[0-9]{4}-[0-9][0-9]-[0-9][0-9]'), 'YYYY-MM-DD'), -1);
-  IF d >= ADD_MONTHS(c, -14) AND d < ADD_MONTHS(c, 3) THEN
+  IF d >= ADD_MONTHS(c, $1) AND d < ADD_MONTHS(c, $2) THEN
    EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM awrrepo.' || p.table_name || ' PARTITION (' || p.partition_name || ') WHERE ROWNUM = 1' INTO n;
    IF n = 0 THEN EXECUTE IMMEDIATE 'ALTER TABLE awrrepo.' || p.table_name || ' DROP PARTITION ' || p.partition_name; END IF;
   END IF; END LOOP; END;
@@ -509,17 +512,84 @@ old_all_gone() {
     in_repo '@repo/drop_source.sql OLD FORCE';                            says 'emptied: source removed' 'source OLD removed'
 }
 
+drop_keep_trigger() { in_repo "DECLARE none EXCEPTION; PRAGMA EXCEPTION_INIT(none, -4080);
+BEGIN EXECUTE IMMEDIATE 'DROP TRIGGER system.awrrepo_test_keep'; EXCEPTION WHEN none THEN NULL; END;
+/"; }
+
+# The source CLOCK is a registry row and a few snapshots, each with one row of
+# OSSTAT; no link, no reader, no job.
+K_DBID=4712
+clock_clear() {
+    in_repo "DELETE FROM awrrepo.dba_hist_osstat WHERE dbid = $K_DBID;
+DELETE FROM awrrepo.dba_hist_snapshot WHERE dbid = $K_DBID;
+DELETE FROM awrrepo.purge_log WHERE alias = 'CLOCK';
+DELETE FROM awrrepo.src_db WHERE alias = 'CLOCK';
+DELETE FROM awrrepo.src_lock WHERE alias = 'CLOCK';
+COMMIT;"
+    [ "$RC" -ne 0 ] || old_sweep -14 0
+    [ "$RC" -ne 0 ] || old_sweep 100 200
+}
+# clock_snap <snapshot> <begin, with C for the cut date>
+clock_snap() { in_repo "DECLARE c DATE := awrrepo.awr_admin.cut_date; b DATE; BEGIN
+ b := $2;
+ INSERT INTO awrrepo.dba_hist_snapshot (snap_id, dbid, instance_number, startup_time, begin_interval_time, end_interval_time) VALUES ($1, $K_DBID, 1, b, b, b + 1/24);
+ INSERT INTO awrrepo.dba_hist_osstat (snap_id, dbid, instance_number, stat_id, stat_name, value, con_dbid, con_id, repo_date) VALUES ($1, $K_DBID, 1, 0, 'x', 0, 0, 0, TRUNC(b + 1/24));
+ UPDATE awrrepo.src_db SET last_snap_id = $1 WHERE alias = 'CLOCK';
+ COMMIT; END;
+/"; [ "$RC" -eq 0 ] || bad "clock: snapshot $1"; }
+clock_left() { in_repo "SELECT (SELECT LISTAGG(snap_id, ',') WITHIN GROUP (ORDER BY snap_id) FROM awrrepo.dba_hist_snapshot WHERE dbid = $K_DBID) || '/'
+ || (SELECT LISTAGG(snap_id, ',') WITHIN GROUP (ORDER BY snap_id) FROM awrrepo.dba_hist_osstat WHERE dbid = $K_DBID) FROM dual;"; }
+
+st_clock() {
+    in_repo 'SELECT keep_days FROM awrrepo.repo_setting;';                is 'clock: the test needs KEEP_DAYS = 400' 400
+    [ "$(printf '%s' "$OUT" | tr -d ' \n')" = 400 ] || return
+    clock_clear;                                                          good 'clock: nothing left of an earlier run'
+    in_repo "INSERT INTO awrrepo.src_lock (alias) VALUES ('CLOCK');
+INSERT INTO awrrepo.src_db (alias, dbid, src_dbid, src_con_dbid, src_con_id, src_con_name, db_name, db_link, reader)
+VALUES ('CLOCK', $K_DBID, $K_DBID, $K_DBID, 0, 'X', 'CLOCK', 'NONE', 'AWR_CLOCK');
+COMMIT;";                                                                 good 'clock: a source without a link'
+
+    # --- 2 and 5 were taken while the clock was ten years ahead
+    clock_snap 1 'c - 70'
+    clock_snap 2 'SYSDATE + 3650'
+    clock_snap 3 'c - 40'
+    clock_snap 4 'SYSDATE - 100'
+    clock_snap 5 'SYSDATE + 3650'
+    in_repo "EXEC awrrepo.awr_purge.purge('CLOCK')";                      says 'clock: a date in the future does not keep the old snapshots' 'CLOCK: 3 snapshots before'
+    clock_left;                                                           is 'clock: the later ones stay, the rows of the others are gone' '4,5/4,5'
+    old_parts -14 0;                                                      is 'clock: so are the months before the cut' '0/0'
+    in_repo '@repo/status.sql CLOCK QUICK'
+    if [ "$RC" -eq 0 ] && ! printf '%s\n' "$OUT" | grep -q WARNING; then ok 'clock: status has no warning then'; else bad 'clock: status has no warning then'; fi
+
+    # --- 6 was taken while the clock was more than a year behind
+    clock_snap 6 'c - 40'
+    clock_snap 7 'SYSDATE - 50'
+    in_repo "EXEC awrrepo.awr_purge.purge('CLOCK')";                      says 'clock: an old date after good ones: the purge warns' 'CLOCK: WARNING: 1 snapshot(s) dated before the cut stay, the first is 6 of'
+    clock_left;                                                           is 'clock: it takes no good snapshot along' '4,5,6,7/4,5,6,7'
+    old_parts -14 0;                                                      is 'clock: its month stays' '1/1'
+    in_repo '@repo/status.sql CLOCK QUICK';                               says 'clock: status shows the warning' 'WARNING    1 snapshot(s) dated before the cut stay'
+    in_repo "DELETE FROM awrrepo.dba_hist_snapshot WHERE dbid = $K_DBID AND snap_id = 6;
+COMMIT;
+EXEC awrrepo.awr_purge.purge('CLOCK')";                                   says 'clock: a purge after the snapshot was removed by hand' 'CLOCK: 0 snapshots before'
+    if ! printf '%s\n' "$OUT" | grep -q WARNING; then ok 'clock: it warns no more'; else bad 'clock: it warns no more'; fi
+    old_parts -14 0;                                                      is 'clock: and has dropped the month' '0/0'
+
+    clock_clear;                                                          good 'clock: source removed'
+    in_repo "SELECT COUNT(*) FROM awrrepo.src_db WHERE alias = 'CLOCK';"; is 'clock: nothing is left' '0'
+}
+
 st_old() {
     local others before first purged before_cut
     in_repo 'SELECT keep_days FROM awrrepo.repo_setting;'; KEEP=$(printf '%s' "$OUT" | tr -d ' \n')
     [ "$KEEP" = 400 ] || { bad 'old: the test needs KEEP_DAYS = 400'; KEEP=''; return; }
     in_root 'SELECT dbid + 7 FROM v$database;'; O_DBID=$(printf '%s' "$OUT" | tr -d ' \n')
-    # an interrupted run
+    # an interrupted run; the trigger would keep the texts of OLD
+    drop_keep_trigger
     traces OLD
     [ "$(printf '%s' "$OUT" | tr -d ' \n')" = 0/0/0/0 ] || in_repo '@repo/drop_source.sql OLD FORCE'
     in_root "SELECT COUNT(*) FROM dba_users WHERE username = '$O';"
     [ "$(printf '%s' "$OUT" | tr -d ' \n')" = 0 ] || in_root "DROP USER $O CASCADE;"
-    old_sweep
+    old_sweep -14 3
     old_parts -14 3
     [ "$(printf '%s' "$OUT" | tr -d ' \n')" = 0/0 ] || { bad 'old: the repository has partitions of 12 to 27 months ago, which this test needs for itself'; KEEP=''; return; }
     in_repo "SELECT dbid || ' ' || last_snap_id || ' ' || TO_CHAR(last_end_time - 1/12, 'YYYYMMDDHH24MI') FROM awrrepo.src_db WHERE last_end_time IS NOT NULL ORDER BY alias;"; others=$OUT
@@ -868,11 +938,11 @@ st_report_pdb() {
 sqlmon_points() { sed -n '/AWR-SECTION: 18_sqlmon BEGIN/,/AWR-SECTION: 18_sqlmon END/p' "$T_OUT/pdb_sqlmon.$1.html" | tr -d '\n' | grep -o '{"t":"' | wc -l; }
 
 stages=("$@")
-[ $# -gt 0 ] || stages=(install users negative big small gone old jobs verify sqltext isolation)
+[ $# -gt 0 ] || stages=(install users negative big small gone clock old jobs verify sqltext isolation)
 for s in "${stages[@]}"; do
     case $s in
-        fresh|install|users|negative|big|small|gone|old|jobs|verify|sqltext|isolation|report|report_pdb) echo "== $s"; "st_$s" ;;
-        *) sed -n '3,57p' "$0"; exit 2 ;;
+        fresh|install|users|negative|big|small|gone|clock|old|jobs|verify|sqltext|isolation|report|report_pdb) echo "== $s"; "st_$s" ;;
+        *) sed -n '3,59p' "$0"; exit 2 ;;
     esac
 done
 echo

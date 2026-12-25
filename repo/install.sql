@@ -167,7 +167,7 @@ BEGIN
         n_rows    NUMBER DEFAULT 0 NOT NULL,
         message   VARCHAR2(4000))]');
     EXECUTE IMMEDIATE q'[COMMENT ON COLUMN awrrepo.purge_log.status IS 'RUNNING, OK, FAILED or KILLED, as in PULL_LOG']';
-    EXECUTE IMMEDIATE q'[COMMENT ON COLUMN awrrepo.purge_log.cut IS 'Snapshots that ended before this were removed']';
+    EXECUTE IMMEDIATE q'[COMMENT ON COLUMN awrrepo.purge_log.cut IS 'Snapshots that began before this were removed; MESSAGE says so when some stay']';
     DBMS_OUTPUT.PUT_LINE('schema AWRREPO in tablespace ' || v_ts);
 END;
 /

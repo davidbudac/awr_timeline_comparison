@@ -13,7 +13,9 @@
 --     holds the SRC_LOCK rows from start to end, everything else commits in
 --     autonomous transactions.
 --   * First the snapshots that began before the cut leave DBA_HIST_SNAPSHOT, one
---     transaction per source.  From then on no reader sees them.
+--     transaction per source.  From then on no reader sees them.  A snapshot
+--     with a wrong date (HIDE_SNAPSHOTS) can keep old ones: the purge then ends
+--     OK with a WARNING in PURGE_LOG.MESSAGE, which status.sql shows.
 --   * Then the partitions below the cut are dropped.  One that still has a
 --     snapshot of any source stays: that source could not be locked, or only
 --     one source is being purged.  The next purge of all sources drops it.
@@ -48,7 +50,7 @@ END awr_purge;
 CREATE OR REPLACE PACKAGE BODY awrrepo.awr_purge AS
 
     c_batch CONSTANT PLS_INTEGER := 50000;
-    c_wait  CONSTANT PLS_INTEGER := 60;    -- times 10 seconds for a source that is being pulled
+    c_wait  CONSTANT PLS_INTEGER := 60;    -- times 10 seconds for a source that something else works on
 
     TYPE alias_t IS TABLE OF src_db.alias%TYPE INDEX BY PLS_INTEGER;
     TYPE part_t IS RECORD (
@@ -64,6 +66,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_purge AS
         last   purge_log.status%TYPE,      -- how its purge before this one ended
         first  NUMBER,                     -- rows of older snapshots must go
         begun  DATE,                       -- reports generated earlier too
+        note   VARCHAR2(1000),             -- a warning for the log
         snaps  NUMBER := 0,
         n_rows NUMBER := 0);
     TYPE works_t IS TABLE OF work_t INDEX BY PLS_INTEGER;
@@ -135,7 +138,13 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_purge AS
         PRAGMA AUTONOMOUS_TRANSACTION;
         s    src_db%ROWTYPE;
         w    work_t;
-        v_to NUMBER;   -- the last snapshot before the first one that stays
+        v_to     NUMBER;   -- the last snapshot that goes
+        v_left   NUMBER;   -- older than the cut, but they stay
+        v_old    NUMBER;   -- the first of them
+        v_old_b  DATE;
+        v_min_b  DATE;
+        v_keep   NUMBER;   -- the first snapshot inside the retention
+        v_keep_b DATE;
     BEGIN
         SELECT * INTO s FROM src_db WHERE alias = p_alias;
         w.alias := s.alias;
@@ -147,10 +156,28 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_purge AS
         SELECT MAX(status) KEEP (DENSE_RANK LAST ORDER BY purge_id) INTO w.last FROM purge_log WHERE alias = p_alias;
         w.log_id := log_start(p_alias, p_cut);
         BEGIN
-            -- Not simply the last one that began before the cut: a snapshot taken
-            -- while the source's clock was wrong would take all before it along.
-            SELECT NVL(MIN(CASE WHEN begun >= p_cut THEN snap_id END) - 1, MAX(snap_id)) INTO v_to
-            FROM  (SELECT snap_id, MIN(begin_interval_time) AS begun FROM dba_hist_snapshot WHERE dbid = s.dbid GROUP BY snap_id);
+            -- The clock of a source can have been wrong for a while.  So a snapshot
+            -- goes when it, or a later one, began before the cut and none up to there
+            -- is inside the retention: one wrong old date does not take good
+            -- snapshots along.  A date in the future is wrong for certain and keeps
+            -- nothing.  Any other wrong date can keep snapshots too long: said below.
+            SELECT MAX(CASE WHEN begun < p_cut AND n_inside = 0 THEN snap_id END),
+                   COUNT(CASE WHEN begun < p_cut AND n_inside > 0 THEN 1 END),
+                   MIN(CASE WHEN begun < p_cut AND n_inside > 0 THEN snap_id END),
+                   MIN(CASE WHEN begun < p_cut AND n_inside > 0 THEN begun END) KEEP (DENSE_RANK FIRST ORDER BY CASE WHEN begun < p_cut AND n_inside > 0 THEN snap_id END NULLS LAST),
+                   MIN(CASE WHEN begun < p_cut AND n_inside > 0 THEN begun END),
+                   MIN(CASE WHEN inside = 1 THEN snap_id END),
+                   MIN(CASE WHEN inside = 1 THEN begun END) KEEP (DENSE_RANK FIRST ORDER BY CASE WHEN inside = 1 THEN snap_id END NULLS LAST)
+            INTO   v_to, v_left, v_old, v_old_b, v_min_b, v_keep, v_keep_b
+            FROM  (SELECT snap_id, begun, inside, SUM(inside) OVER (ORDER BY snap_id) AS n_inside
+                   FROM  (SELECT snap_id, CAST(MIN(begin_interval_time) AS DATE) AS begun,
+                                 CASE WHEN MIN(begin_interval_time) >= p_cut AND MIN(begin_interval_time) < SYSDATE + 1 THEN 1 ELSE 0 END AS inside
+                          FROM   dba_hist_snapshot WHERE dbid = s.dbid GROUP BY snap_id));
+            IF v_left > 0 THEN
+                w.note := 'WARNING: ' || v_left || ' snapshot(s) dated before the cut stay, the first is ' || v_old || ' of ' || TO_CHAR(v_old_b, 'YYYY-MM-DD')
+                    || ': snapshot ' || v_keep || ' before it is dated ' || TO_CHAR(v_keep_b, 'YYYY-MM-DD') || ', inside the retention. A clock was wrong. '
+                    || 'Until they go, the month ' || TO_CHAR(v_min_b, 'YYYY-MM') || ' and all after it stay, for every source. See "Wrong dates" in repo/README.md';
+            END IF;
             IF v_to IS NOT NULL THEN
                 SELECT COUNT(DISTINCT snap_id) INTO w.snaps FROM dba_hist_snapshot WHERE dbid = s.dbid AND snap_id <= v_to;
                 DELETE FROM dba_hist_snapshot WHERE dbid = s.dbid AND snap_id <= v_to;
@@ -246,8 +273,11 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_purge AS
             COMMIT;
         END IF;
         DBMS_APPLICATION_INFO.SET_MODULE(NULL, NULL);
-        log_end(w.log_id, 'OK', w.snaps, w.n_rows, NULL);
+        log_end(w.log_id, 'OK', w.snaps, w.n_rows, w.note);
         say(w.alias || ': ' || w.snaps || ' snapshots before ' || TO_CHAR(p_cut, 'YYYY-MM-DD') || ' removed, ' || w.n_rows || ' rows deleted');
+        IF w.note IS NOT NULL THEN
+            say(w.alias || ': ' || w.note);
+        END IF;
     EXCEPTION
         WHEN OTHERS THEN
             v_msg := SQLERRM;
@@ -311,8 +341,8 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_purge AS
         END LOOP;
         v_i := v_todo.FIRST;
         WHILE v_i IS NOT NULL LOOP
-            log_line(v_todo(v_i), SYSDATE, 'FAILED', v_cut, 'a pull has been running for 10 minutes, nothing purged');
-            failed(v_todo(v_i), 'a pull of it has been running for 10 minutes, nothing purged');
+            log_line(v_todo(v_i), SYSDATE, 'FAILED', v_cut, 'a pull, another purge or drop_source has worked on it for 10 minutes, nothing purged');
+            failed(v_todo(v_i), 'a pull, another purge or drop_source has worked on it for 10 minutes, nothing purged');
             v_i := v_todo.NEXT(v_i);
         END LOOP;
 

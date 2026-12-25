@@ -202,9 +202,35 @@ SELECT awrrepo.awr_admin.cut_date FROM dual;                  -- what that means
 
 **The cut date** is the first day of the month in which the retention ends. On
 2026-12-25, 400 days back is 2025-11-20, so the cut is 2025-11-01. A snapshot
-that began before it goes. History therefore lives 400 to about 430 days, and
+that began before it goes (but see "Wrong dates"). History therefore lives 400 to about 430 days, and
 is removed once a month; on the other nights the purge finds nothing. A first pull uses the
 same date: it takes nothing that the next purge would remove.
+
+**Wrong dates.** The clock of a source can have been wrong for a while. The purge
+goes by the order of the snapshots, and rather keeps too much than removes good history:
+
+- Dated more than a day in the future: the snapshot keeps nothing. It goes
+  together with the older ones around it.
+- Dated before the cut, but taken after a snapshot that is inside the retention: it
+  stays until that one goes. Snapshots with right dates also stay too long, when
+  one before them was taken while the clock was some months ahead.
+
+In the second case the month of the oldest such date and all later months stay, **for
+every source**, so the repository grows. The purge ends `OK`, but with a `WARNING`
+that names both snapshots, in `PURGE_LOG` and in `status.sql`.
+
+When you see that warning and do not want to wait, remove the snapshot with the wrong date
+by hand and purge again:
+
+```sql
+DELETE FROM awrrepo.dba_hist_snapshot
+WHERE  dbid = (SELECT dbid FROM awrrepo.src_db WHERE alias = 'PROD1') AND snap_id = 4711;
+COMMIT;
+EXEC awrrepo.awr_purge.purge
+```
+
+`status.sql` then shows a `HOLE` there. While the source still has the snapshot, the
+number of snapshots differs from the source as well, in `verify.sql` too.
 
 **What a purge does**, in this order:
 
@@ -215,8 +241,11 @@ same date: it takes nothing that the next purge would remove.
    partition is dropped while a pull runs that has not got beyond the cut yet.
 3. The rows of the one snapshot that crossed the cut are **deleted** from the
    month that stays, and so are reports generated before the first snapshot that
-   is left, and SQL texts that no remaining row names. These deletes are small, unless rows
-   without a snapshot were left behind by hand.
+   is left, and SQL texts that no remaining row names. These deletes are small, unless
+   many rows without a snapshot lie in months that stay: left behind by hand, or because
+   a purge was killed before it dropped its months and the retention was made longer
+   before the next one. So let a purge that was cut off finish before you
+   raise `KEEP_DAYS`.
 
 Names of segments, services and users stay. Rows of `PULL_LOG` and `PURGE_LOG`
 live as long as the history, those of `PULL_LOG_TABLE` 35 days.
@@ -233,7 +262,8 @@ Before you shorten the retention, look at the cut date: there is no way back,
 the source has long purged that history itself.
 
 **While it runs**, reports go on. A source is purged while no pull of it runs, and the
-other way round: the purge waits up to 10 minutes, then leaves that source out
+other way round: the purge waits up to 10 minutes for a pull, another purge or
+`drop_source`, then leaves that source out
 and ends as failed; the pull job skips that run.
 
 **When a purge is killed or fails**, run it again or wait for the next night: it
@@ -257,7 +287,8 @@ EXEC awrrepo.awr_purge.compact                      -- every finished month not 
 ```
 
 It was tried on one month with 3 snapshots only. Take one small month first,
-and look at the recovery area. Pulls wait meanwhile.
+and look at the recovery area. Pulls wait meanwhile. A report that is reading that month
+can fail with ORA-08103, as when a purge drops it: run it again.
 
 ## Look after it
 
@@ -474,6 +505,13 @@ measured, for 400 to 430 days of such a database, plus the SQL texts:
 | hourly | 12 MB | 5 GB |
 | every 15 minutes | 48 MB | 21 GB |
 
+**The SQL texts can double that.** Their 3,316 rows take 155 MB (47 KB each), and a
+snapshot brought 11 new ones: about 0.5 MB per snapshot, if that rate held, so 5 GB more
+for hourly snapshots and 21 GB for 15 minutes. It should fall, because a text is stored
+once and old ones are purged when nothing names them; and part of the 155 MB is not text (the
+texts of the CDB root alone are 55 MB). How far was not measured: plan
+with a range of 5 to 10 GB and 21 to 42 GB.
+
 A busy source adds ASH: one row per active session and 10 seconds, so 20 average active
 sessions are 170,000 rows a day. How many MB that is was not measured.
 
@@ -540,11 +578,12 @@ itself as the second. **The stage `small` removes the second source and adds it 
 snapshots the PDB itself has purged since are then gone for good, and the
 run counts of its job start again at 0. `jobs` takes
 two snapshots in the PDB. `gone` and `old` add and remove a third source made of views;
+`clock` makes one of seven snapshots written by hand, for the purge after a wrong clock;
 `old` tests the purge with five snapshots dated 13 and 14 months back, and
 changes the retention meanwhile. Do not run any of this against a repository in use.
 
 The stages `verify` and `isolation` only read. `sqltext` deletes one SQL text that no
 row of its container names. The others load history: look at the recovery area
 first (see "Before the first pull"). On the test database `gone` wrote 102 MB of redo and
-`old` about 250 MB, `verify`, `sqltext` and `isolation` together 13 MB, one pair of hourly
+`old` 241 MB in 4 minutes, with at most 65 MB in one step; `clock` 0.3 MB; `verify`, `sqltext` and `isolation` together 13 MB, one pair of hourly
 reports 4 to 11 MB.
