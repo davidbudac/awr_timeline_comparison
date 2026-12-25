@@ -71,6 +71,10 @@ It stops, with the reason, and stores nothing when
 - the source shows several histories and no `dbid` was given,
 - the history, the alias or the account `AWR_<ALIAS>` exists already.
 
+The check for `CONTAINER_DATA` only sees whether the account can read rows of
+any PDB. An account that was limited to some PDBs passes it, and the others are
+then missing without a warning: use `ALL`, as `source_user.sql` does.
+
 A clock that is more than 3 minutes off only warns.
 
 **A source that is a PDB** can show two histories: its own, if the PDB takes
@@ -92,8 +96,17 @@ EXEC awrrepo.awr_pull.pull('PROD1', 3)     -- at most 3 more days of history
 
 The first pull goes day by day from the oldest snapshot. Each day is one
 transaction, so a pull that fails or is killed leaves whole days only, and the
-next one goes on after the last. Pull more often than the source purges,
-otherwise the history has a hole.
+next one goes on after the last. A snapshot is taken 5 minutes after it ended
+at the earliest.
+
+When the source purges snapshots while a pull is reading them, the pull stops
+with "changed on the source during the pull" and stores nothing of that day.
+Start it again: it goes on with the snapshots that are left.
+
+Pull more often than the source purges, otherwise the history has a hole. The
+next pull then prints a warning and writes it to `PULL_LOG`, and `status.sql`
+lists the missing snapshot numbers as `HOLE`. (A snapshot that was dropped on
+the source by hand looks the same.)
 
 **4. Run the report** as the reader, as on any database:
 
@@ -107,8 +120,8 @@ In `fleet.conf`: `prod1_repo|awr_prod1/password@repo`. `DBIDS` is not needed.
 
 | | |
 |---|---|
-| `@repo/status.sql [alias]` | last pull, last error, period, rows and MB per table. Counts all rows |
-| `@repo/verify.sql <alias>` | compares row counts and keys with the source; exit code 1 when rows are missing |
+| `@repo/status.sql [alias]` | last pull, last error, period, holes, rows and MB per table. Counts all rows |
+| `@repo/verify.sql <alias>` | compares row counts and keys with the source; exit code 1 when a count differs in either direction or keys are missing |
 | `@repo/drop_source.sql <alias>` | asks for the alias again, then removes the reader, link and **all history** of that source. `<alias> <alias>` or `<alias> FORCE` does not ask |
 | `AWRREPO.PULL_LOG`, `PULL_LOG_TABLE` | one row per pull; rows and seconds per table |
 
@@ -140,7 +153,7 @@ The reader views can stay as they are, they list the columns they had.
 - **Segment I/O can differ from a run on a CDB root, and is right here.** Two
   containers can use the same object number. The report on the source adds
   such segments up under one of the names; the reader keeps them apart. The
-  repository also keeps names the source has replaced by `** MISSING`.
+  repository also keeps names the source has replaced by `** MISSING` or `** TRANSIENT`.
 - **Users** that were dropped on the source keep their name.
 - **Copyable commands** in the report (`AWR_REPORT_HTML`, `DISPLAY_AWR`) must be
   run on the source, while it still has those snapshots.
@@ -175,6 +188,9 @@ show one source, but a person who logs in as a reader can select from
   ASH rows and reports name.
 
 ## Tests
+
+`tools/test_repo_tools.sh` tests the two scripts under `tools/` without a
+database and is part of `tools/check.sh`.
 
 `repo/test/run_tests.sh` needs a database, so it is not part of
 `tools/check.sh`. Its header lists the stages and settings. It works on one

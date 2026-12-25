@@ -32,21 +32,26 @@ files | sort | while IFS= read -r f; do
 done | tr '\n\t' '  ' | tr '[:lower:]' '[:upper:]' | awk -v mode="$mode" '
     {
         s = $0
+        seen = ""    # the end of the text before s, so a list is known as a whole
         while (match(s, /DBA_HIST_[A-Z0-9_]*[A-Z0-9]/)) {
+            # match() below overwrites RSTART and RLENGTH
             name = substr(s, RSTART, RLENGTH)
             before = substr(s, 1, RSTART - 1)
-            sub(/(SYS\.|")+$/, "", before)
+            s = substr(s, RSTART + RLENGTH)
             if (length(before) > 400) before = substr(before, length(before) - 399)
+            before = seen before
+            seen = before name
+            if (length(seen) > 400) seen = substr(seen, length(seen) - 399)
+            sub(/(SYS\.|")+$/, "", before)
             ok = (mode == "mentions")
             if (before ~ /(FROM|JOIN) +$/) ok = 1
             # a, b in a FROM list: the last keyword before the comma is FROM
             else if (before ~ /, *$/) {
                 t = before
+                kw = ""
                 while (match(t, /(FROM|SELECT|WHERE|ORDER BY|GROUP BY) /)) { kw = substr(t, RSTART, 4); t = substr(t, RSTART + RLENGTH) }
                 if (kw == "FROM") ok = 1
-                kw = ""
             }
             if (ok) print name
-            s = substr(s, RSTART + RLENGTH)
         }
     }' | sort -u

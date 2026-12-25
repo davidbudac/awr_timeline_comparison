@@ -29,6 +29,12 @@ CREATE OR REPLACE PACKAGE awrrepo.awr_admin AUTHID DEFINER AS
     FUNCTION clock_warning(p_here DATE, p_there DATE) RETURN VARCHAR2;
 
     PROCEDURE register(p_alias VARCHAR2, p_link VARCHAR2, p_src source_t, p_backfill_days NUMBER);
+    -- Takes back what register stored, for an add_source that fails later.
+    PROCEDURE unregister(p_alias VARCHAR2);
+
+    -- Brings what V$DATABASE, V$INSTANCE and ALL_USERS show to a reader up to
+    -- date.  Raises ORA-20101 when the link leads to another database now.
+    PROCEDURE refresh_identity(p_alias VARCHAR2);
 
     -- SELECT text of a reader view.
     FUNCTION view_text(p_alias VARCHAR2, p_view VARCHAR2) RETURN VARCHAR2;
@@ -297,7 +303,42 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_admin AS
         VALUES (UPPER(p_alias), p_src.dbid, p_src.src_dbid, p_src.con_dbid, p_src.con_id, p_src.con_name, p_src.db_name, p_link,
                 'AWR_' || UPPER(p_alias), CASE WHEN p_backfill_days IS NOT NULL THEN SYSDATE - p_backfill_days END);
         COMMIT;
+        refresh_identity(p_alias);
     END register;
+
+    PROCEDURE unregister(p_alias VARCHAR2) IS
+    BEGIN
+        DELETE FROM src_instance WHERE dbid IN (SELECT dbid FROM src_db WHERE alias = UPPER(p_alias));
+        DELETE FROM src_users WHERE dbid IN (SELECT dbid FROM src_db WHERE alias = UPPER(p_alias));
+        DELETE FROM src_db WHERE alias = UPPER(p_alias);
+        COMMIT;
+    END unregister;
+
+    -- A user the source has dropped keeps its name here.
+    PROCEDURE refresh_identity(p_alias VARCHAR2) IS
+        s      src_db%ROWTYPE;
+        v_src  NUMBER;
+        v_con  NUMBER;
+        v_name VARCHAR2(30);
+    BEGIN
+        SELECT * INTO s FROM src_db WHERE alias = UPPER(p_alias);
+        EXECUTE IMMEDIATE 'SELECT dbid, con_dbid, name FROM v$database@' || s.db_link INTO v_src, v_con, v_name;
+        IF v_src <> s.src_dbid OR v_con <> s.src_con_dbid THEN
+            stop('the link of ' || s.alias || ' now leads to another database (DBID ' || v_src || ', container ' || v_con || '; registered '
+                || s.src_dbid || ', ' || s.src_con_dbid || ')');
+        END IF;
+        UPDATE src_db SET db_name = v_name WHERE alias = s.alias AND db_name <> v_name;
+        EXECUTE IMMEDIATE 'MERGE INTO src_instance l USING (SELECT instance_number, instance_name, host_name, version FROM v$instance@' || s.db_link
+            || ') r ON (l.dbid = ' || s.dbid || ' AND l.instance_number = r.instance_number)'
+            || ' WHEN MATCHED THEN UPDATE SET l.instance_name = r.instance_name, l.host_name = r.host_name, l.version = r.version'
+            || ' WHEN NOT MATCHED THEN INSERT (dbid, instance_number, instance_name, host_name, version) VALUES ('
+            || s.dbid || ', r.instance_number, r.instance_name, r.host_name, r.version)';
+        EXECUTE IMMEDIATE 'MERGE INTO src_users l USING (SELECT user_id, username, created FROM all_users@' || s.db_link
+            || ') r ON (l.dbid = ' || s.dbid || ' AND l.user_id = r.user_id)'
+            || ' WHEN MATCHED THEN UPDATE SET l.username = r.username, l.created = r.created WHERE l.username <> r.username OR l.created <> r.created'
+            || ' WHEN NOT MATCHED THEN INSERT (dbid, user_id, username, created) VALUES (' || s.dbid || ', r.user_id, r.username, r.created)';
+        COMMIT;
+    END refresh_identity;
 
     FUNCTION view_text(p_alias VARCHAR2, p_view VARCHAR2) RETURN VARCHAR2 IS
         s      src_db%ROWTYPE;

@@ -617,7 +617,8 @@ done < <(grep -n -i -E '(from|join)[[:space:]]+dba_hist_(event_histogram|sql_pla
 #     tools/gen_repo_ddl.sh --columns <connect to a 19c database>.
 # ----------------------------------------------------------------------
 if [ -f repo/ddl/views.conf ]; then
-    for v in $({ tools/list_awr_views.sh; tools/list_awr_views.sh --mentions; } | sort -u); do
+    views=$(tools/list_awr_views.sh && tools/list_awr_views.sh --mentions) || finding repo-view "tools/list_awr_views.sh" "failed"
+    for v in $(printf '%s\n' "$views" | sort -u); do
         grep -q "^$v " repo/ddl/views.conf || finding repo-view "repo/ddl/views.conf" "the report reads $v, the repository does not carry it"
     done
     for v in $(grep -v '^ *#' repo/ddl/views.conf | cut -d'|' -f1); do

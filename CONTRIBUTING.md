@@ -8,7 +8,8 @@ few rules here are unusual. Read this before changing anything under `sql/`.
 
 ```sh
 ./tools/check.sh      # what CI runs: lint.sh, bash -n, Python parse,
-                      # server unit tests, client JS unit tests (no DB needed)
+                      # server unit tests, client JS unit tests,
+                      # repository tools (no DB needed)
 ```
 
 If you changed a section's markup or client script, also regenerate the

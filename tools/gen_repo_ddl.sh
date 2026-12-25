@@ -47,7 +47,8 @@ checked_columns() {   # <connect...>: read_columns, refused when a view is missi
     local got v
     got=$(read_columns "$@") || { printf '%s\n' "$got" >&2; return 1; }
     for v in $(views); do
-        printf '%s\n' "$got" | grep -q "^$v " || { echo "gen_repo_ddl: $v is not visible to this account" >&2; return 1; }
+        # no pipe: grep -q leaves early, and pipefail would call that a failure
+        grep -q "^$v " <<< "$got" || { echo "gen_repo_ddl: $v is not visible to this account" >&2; return 1; }
     done
     printf '%s\n' "$got"
 }

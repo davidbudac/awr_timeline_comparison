@@ -13,16 +13,19 @@
 --     and SQL texts they need are stored, then ONE local transaction writes all
 --     tables and moves LAST_SNAP_ID.  A pull that dies leaves whole batches
 --     only, and the next pull goes on from there.
+--   * Every table is read by a statement of its own, so a purge on the source
+--     can fall between two of them.  After the last read the source is asked
+--     whether it still has the batch's snapshots; if not, the batch is given up.
 --   * The write is a direct-path insert: that is what basic compression needs.
 --     Such a transaction may not touch a link, hence the staging tables.
 CREATE OR REPLACE PACKAGE awrrepo.awr_pull AUTHID DEFINER AS
     -- p_max_days   stop after that many day batches (default: all)
     -- p_settle_min a snapshot counts as closed that many minutes after its end
-    PROCEDURE pull(p_alias VARCHAR2, p_max_days NUMBER DEFAULT NULL, p_settle_min NUMBER DEFAULT 2);
+    PROCEDURE pull(p_alias VARCHAR2, p_max_days NUMBER DEFAULT NULL, p_settle_min NUMBER DEFAULT 5);
 
     -- Row counts of source and repository between the source's oldest snapshot
     -- and the last pull; for the names, keys the source has and the repository
-    -- lacks.  Raises ORA-20103 when rows are missing.
+    -- lacks.  Raises ORA-20103 when counts differ or keys are missing.
     PROCEDURE verify(p_alias VARCHAR2);
 END awr_pull;
 /
@@ -142,30 +145,6 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
             stop('another pull of ' || UPPER(p_alias) || ' is running');
     END lock_source;
 
-    -- The link must still lead to the same database, and what V$INSTANCE and
-    -- ALL_USERS show to a reader is brought up to date.  A user the source has
-    -- dropped keeps its name here.
-    PROCEDURE refresh_identity(s src_db%ROWTYPE) IS
-        v_src NUMBER;
-        v_con NUMBER;
-    BEGIN
-        EXECUTE IMMEDIATE 'SELECT dbid, con_dbid FROM v$database@' || s.db_link INTO v_src, v_con;
-        IF v_src <> s.src_dbid OR v_con <> s.src_con_dbid THEN
-            stop('the link of ' || s.alias || ' now leads to another database (DBID ' || v_src || ', container ' || v_con || '; registered '
-                || s.src_dbid || ', ' || s.src_con_dbid || ')');
-        END IF;
-        run('MERGE INTO src_instance l USING (SELECT instance_number, instance_name, host_name, version FROM v$instance@' || s.db_link
-            || ') r ON (l.dbid = ' || s.dbid || ' AND l.instance_number = r.instance_number)'
-            || ' WHEN MATCHED THEN UPDATE SET l.instance_name = r.instance_name, l.host_name = r.host_name, l.version = r.version'
-            || ' WHEN NOT MATCHED THEN INSERT (dbid, instance_number, instance_name, host_name, version) VALUES ('
-            || s.dbid || ', r.instance_number, r.instance_name, r.host_name, r.version)');
-        run('MERGE INTO src_users l USING (SELECT user_id, username, created FROM all_users@' || s.db_link
-            || ') r ON (l.dbid = ' || s.dbid || ' AND l.user_id = r.user_id)'
-            || ' WHEN MATCHED THEN UPDATE SET l.username = r.username, l.created = r.created WHERE l.username <> r.username OR l.created <> r.created'
-            || ' WHEN NOT MATCHED THEN INSERT (dbid, user_id, username, created) VALUES (' || s.dbid || ', r.user_id, r.username, r.created)');
-        COMMIT;
-    END refresh_identity;
-
     -- Copies the rows of snapshots p_lo + 1 .. p_hi into the staging tables.
     PROCEDURE stage(s src_db%ROWTYPE, p_lo NUMBER, p_hi NUMBER, p_from DATE, p_to DATE) IS
         v_t NUMBER;
@@ -189,6 +168,23 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
             add_to(g_read, t.table_name, secs(v_t));
         END LOOP;
     END stage;
+
+    -- Called after the last read of a batch.  A snapshot the source has purged
+    -- since the first read left later tables without its rows.  This sees every
+    -- purge that could have: a purge first hides the snapshot from the view
+    -- (WRM$_SNAPSHOT.STATUS = 2), then deletes its rows (traced on 19.27).
+    PROCEDURE check_batch(s src_db%ROWTYPE, p_lo NUMBER, p_first NUMBER, p_hi NUMBER, p_snaps NUMBER) IS
+        v_snaps NUMBER;
+        v_rows  NUMBER;
+    BEGIN
+        EXECUTE IMMEDIATE 'SELECT COUNT(DISTINCT snap_id), COUNT(*) FROM dba_hist_snapshot@' || s.db_link
+            || ' WHERE dbid = :1 AND snap_id > :2 AND snap_id <= :3' INTO v_snaps, v_rows USING s.dbid, p_lo, p_hi;
+        COMMIT;
+        IF v_snaps <> p_snaps OR v_rows <> g_staged('DBA_HIST_SNAPSHOT') THEN
+            stop('the snapshots ' || p_first || ' to ' || p_hi || ' changed on the source during the pull (' || p_snaps || ' at the start, '
+                || v_snaps || ' now): it is purging. Nothing of this batch was stored, start the pull again');
+        END IF;
+    END check_batch;
 
     -- Names and SQL texts.  They are stored before the snapshots that need
     -- them, so a reader never sees a snapshot without its names.
@@ -225,8 +221,9 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
                     v_n := v_n + SQL%ROWCOUNT;
                 END LOOP;
             ELSIF t.kind = 'SEGNAME' THEN
-                -- The source loses names over time ("** MISSING: ...").  A real
-                -- name replaces a stored one, "** MISSING" never does.
+                -- The source loses names over time ("** MISSING: ...", also
+                -- "** TRANSIENT: ...").  A real name replaces a stored one, such
+                -- a placeholder never does.
                 v_set := NULL;
                 v_dif := NULL;
                 FOR c IN (SELECT column_name FROM user_tab_columns WHERE table_name = t.table_name
@@ -236,7 +233,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
                 END LOOP;
                 EXECUTE IMMEDIATE 'MERGE INTO ' || t.table_name || ' l USING (SELECT * FROM ' || t.table_name || '@' || s.db_link
                     || ' WHERE dbid = :1) r ON (' || key_join(t.key_cols) || ') WHEN MATCHED THEN UPDATE SET ' || v_set
-                    || ' WHERE r.object_name NOT LIKE ''** MISSING%'' AND (' || v_dif || ') WHEN NOT MATCHED THEN INSERT (' || cols(t.table_name)
+                    || ' WHERE r.object_name NOT LIKE ''** %'' AND (' || v_dif || ') WHEN NOT MATCHED THEN INSERT (' || cols(t.table_name)
                     || ') VALUES (' || cols(t.table_name, 'r.') || ')' USING s.dbid;
             ELSE
                 EXECUTE IMMEDIATE 'INSERT INTO ' || t.table_name || ' (' || cols(t.table_name) || ') SELECT ' || cols(t.table_name, 'r.')
@@ -253,7 +250,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
     END load_names;
 
     -- The one transaction that makes a batch visible.
-    PROCEDURE load_batch(p_alias VARCHAR2, p_lo NUMBER, p_hi NUMBER, p_first NUMBER, p_snaps NUMBER, p_day DATE, p_to DATE) IS
+    PROCEDURE load_batch(p_alias VARCHAR2, p_lo NUMBER, p_hi NUMBER, p_first NUMBER, p_day DATE, p_to DATE) IS
         s     src_db%ROWTYPE;
         v_t   NUMBER;
         v_n   NUMBER;
@@ -288,9 +285,6 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
                 stop(t.table_name || ': ' || g_staged(t.table_name) || ' rows read, ' || v_n || ' to store');
             END IF;
         END LOOP;
-        IF g_staged('DBA_HIST_SNAPSHOT') < p_snaps THEN
-            stop('the source has lost snapshots between ' || p_first || ' and ' || p_hi || ' during the pull, start it again');
-        END IF;
         UPDATE src_db SET last_snap_id = p_hi, first_snap_id = NVL(first_snap_id, p_first), last_end_time = p_to WHERE alias = s.alias;
         COMMIT;
     END load_batch;
@@ -302,7 +296,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
         END LOOP;
     END clear_stage;
 
-    PROCEDURE pull(p_alias VARCHAR2, p_max_days NUMBER DEFAULT NULL, p_settle_min NUMBER DEFAULT 2) IS
+    PROCEDURE pull(p_alias VARCHAR2, p_max_days NUMBER DEFAULT NULL, p_settle_min NUMBER DEFAULT 5) IS
         TYPE num_t  IS TABLE OF NUMBER;
         TYPE date_t IS TABLE OF DATE;
         s       src_db%ROWTYPE;
@@ -320,6 +314,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
         v_t0    NUMBER := DBMS_UTILITY.GET_TIME;
         v_t     NUMBER;
         v_msg   VARCHAR2(4000);
+        v_hole  VARCHAR2(400);
     BEGIN
         g_pull_id := NULL;
         s := lock_source(p_alias);
@@ -328,7 +323,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
         -- Rows copied over a link into a temporary table vanish at COMMIT when
         -- TEMP_UNDO_ENABLED is TRUE (19.27), without an error.
         run('ALTER SESSION SET temp_undo_enabled = FALSE');
-        refresh_identity(s);
+        awr_admin.refresh_identity(s.alias);
         v_now := TO_DATE(awr_admin.remote_value(s.db_link, q'[SELECT TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS') FROM dual]'), 'YYYY-MM-DD HH24:MI:SS');
         EXECUTE IMMEDIATE 'SELECT snap_id, CAST(MAX(end_interval_time) AS DATE) FROM dba_hist_snapshot@' || s.db_link
             || ' WHERE dbid = :1 AND snap_id > :2 GROUP BY snap_id'
@@ -344,6 +339,10 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
             COMMIT;
             s.last_snap_id := v_ids(1) - 1;
         END IF;
+        IF NOT v_new AND v_ids.COUNT > 0 AND v_ids(1) > s.last_snap_id + 1 THEN
+            v_hole := 'the source no longer has the snapshots ' || (s.last_snap_id + 1) || ' to ' || (v_ids(1) - 1) || ', they are not in the repository. ';
+            DBMS_OUTPUT.PUT_LINE('WARNING: ' || v_hole || 'Pull more often than the source purges.');
+        END IF;
         v_lo := s.last_snap_id;
         v_from := s.last_end_time;
         v_i := 1;
@@ -358,7 +357,8 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
             DBMS_APPLICATION_INFO.SET_MODULE('AWR_PULL ' || s.alias, 'snapshots ' || v_ids(v_i) || '-' || v_ids(v_j));
             stage(s, v_lo, v_ids(v_j), NVL(v_from, v_ends(v_i)), v_to);
             load_names(s);
-            load_batch(s.alias, v_lo, v_ids(v_j), v_ids(v_i), v_j - v_i + 1, TRUNC(v_ends(v_i)), v_to);
+            check_batch(s, v_lo, v_ids(v_i), v_ids(v_j), v_j - v_i + 1);
+            load_batch(s.alias, v_lo, v_ids(v_j), v_ids(v_i), TRUNC(v_ends(v_i)), v_to);
             v_snaps := v_snaps + v_j - v_i + 1;
             log_batch(v_ids(v_j), v_j - v_i + 1);
             DBMS_OUTPUT.PUT_LINE(s.alias || ': ' || TO_CHAR(v_ends(v_i), 'YYYY-MM-DD') || '  snapshots ' || v_ids(v_i) || ' to ' || v_ids(v_j)
@@ -376,7 +376,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
                 DBMS_STATS.GATHER_TABLE_STATS(ownname => 'AWRREPO', tabname => t.table_name, degree => 1, no_invalidate => FALSE);
             END LOOP;
         END IF;
-        log_end(s.alias, 'OK', CASE WHEN v_i <= v_ids.COUNT THEN 'stopped after ' || v_done || ' day(s), '
+        log_end(s.alias, 'OK', v_hole || CASE WHEN v_i <= v_ids.COUNT THEN 'stopped after ' || v_done || ' day(s), '
             || (v_ids.COUNT - v_i + 1) || ' snapshots left' END);
         DBMS_APPLICATION_INFO.SET_MODULE(NULL, NULL);
         DBMS_OUTPUT.PUT_LINE(s.alias || ': ' || v_snaps || ' snapshots, last one ' || NVL(TO_CHAR(v_lo), 'none') || ', ' || secs(v_t0) || ' s');
@@ -426,11 +426,13 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
                 DBMS_OUTPUT.PUT_LINE(CASE WHEN v_here = v_there THEN 'equal    ' ELSE 'DIFFERS  ' END || RPAD(t.table_name, 30)
                     || LPAD(v_here, 11) || ' rows here' || LPAD(v_there, 11) || ' on the source');
             ELSE
-                -- counts say nothing here: the repository keeps what a source purges
+                -- Counts say nothing here: the repository keeps what a source purges.
+                -- A text counts per container: the same SQL_ID can come up in another
+                -- container after the last pull.
                 EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM (SELECT ' || REGEXP_REPLACE(t.key_cols, '^DBID, ') || ' FROM ' || t.table_name || '@' || s.db_link
                     || ' r WHERE dbid = ' || CASE t.kind WHEN 'REPORTS' THEN s.src_dbid ELSE s.dbid END
                     || CASE t.kind WHEN 'REPORTS' THEN ' AND generation_time <= :1 AND generation_time >= (SELECT CAST(MIN(end_interval_time) AS DATE) FROM dba_hist_snapshot WHERE dbid = :2)'
-                                   WHEN 'SQLTEXT' THEN ' AND :1 IS NOT NULL AND sql_id IN (SELECT sql_id FROM dba_hist_sqlstat WHERE dbid = :2)'
+                                   WHEN 'SQLTEXT' THEN ' AND :1 IS NOT NULL AND (sql_id, con_dbid) IN (SELECT sql_id, con_dbid FROM dba_hist_sqlstat WHERE dbid = :2)'
                                    ELSE ' AND :1 IS NOT NULL AND :2 IS NOT NULL' END
                     || ' MINUS SELECT ' || REGEXP_REPLACE(t.key_cols, '^DBID, ') || ' FROM ' || t.table_name || ' WHERE dbid = :3)'
                     INTO v_there USING s.last_end_time, s.dbid, s.dbid;
@@ -444,7 +446,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
         END LOOP;
         COMMIT;
         IF v_bad > 0 THEN
-            RAISE_APPLICATION_ERROR(-20103, v_bad || ' table(s) of ' || s.alias || ' lack rows of the source');
+            RAISE_APPLICATION_ERROR(-20103, v_bad || ' table(s) of ' || s.alias || ' differ from the source: see DIFFERS and MISSING above');
         END IF;
     END verify;
 END awr_pull;

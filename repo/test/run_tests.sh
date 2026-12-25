@@ -10,7 +10,8 @@
 #   negative  every refusal of add_source and drop_source; nothing is left behind
 #   big       source 1 (a CDB root): added when missing, then pulled to date
 #   small     source 2 (a PDB): dropped, added, pulled in steps, with a pull
-#             that fails halfway, a second pull at the same time, and segment names
+#             that fails halfway, a second pull at the same time, and segment names.
+#             Before that, the same PDB as source GONE, which purges during a pull
 #   verify    repo/verify.sql and repo/status.sql for both
 #   isolation each reader sees its own rows only, one name per segment key
 #   report    source 1: the report on the source against the reader's (10 min)
@@ -31,7 +32,8 @@
 #                                                                 ~/.awrrepo.env
 #   T_OUT         reports and logs of the report stages              ~/awrrepo_out
 # The accounts it makes: AWRREPO, AWR_CDB1, AWR_PDB1, C##AWRREPO_SRC,
-# AWRREPO_SRC, C##AWRREPO_NEG and C##AWRREPO_CUT.  The last two are dropped again.
+# AWRREPO_SRC, C##AWRREPO_NEG, C##AWRREPO_CUT, AWRREPO_GONE and AWR_GONE.  The
+# last four are dropped again.
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 
@@ -175,6 +177,53 @@ st_big() {
 small_state() { in_repo "SELECT (SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot x WHERE x.dbid = d.dbid) || '/' || last_snap_id || '/'
  || (SELECT COUNT(DISTINCT snap_id) FROM awrrepo.dba_hist_sysstat x WHERE x.dbid = d.dbid) FROM awrrepo.src_db d WHERE alias = 'PDB1';"; }
 
+# A source that loses a snapshot between two reads of one pull: the batch must
+# not be stored.  Uses the history of the PDB while PDB1 is not registered.
+vanish() {
+    local g=AWRREPO_GONE keep
+    in_repo "SELECT COUNT(*) FROM dba_users WHERE username = '$g';"
+    [ "$(printf '%s' "$OUT" | tr -d ' \n')" = 0 ] || in_repo "DROP USER $g CASCADE;"     # an interrupted run
+    traces GONE
+    [ "$(printf '%s' "$OUT" | tr -d ' \n')" = 0/0/0 ] || in_repo '@repo/drop_source.sql GONE FORCE'
+    ANS1=$SRC_PDB_PW; in_repo "@repo/source_user.sql $g";                 good 'purge: account for a source that purges'
+    in_repo "ALTER USER $g QUOTA 1M ON $T_TABLESPACE DEFAULT TABLESPACE $T_TABLESPACE;
+@repo/test/vanish_source.sql $g";                                         says 'purge: its views' '24 views'
+    add GONE "$T_PDB_SVC" $g "$SRC_PDB_PW" "$PDB_DBID";                   says 'purge: source added' 'source GONE added'
+    in_repo "SELECT CASE WHEN (SELECT COUNT(*) FROM awrrepo.src_instance WHERE dbid = $PDB_DBID) = 1 AND (SELECT COUNT(*) FROM awrrepo.src_users WHERE dbid = $PDB_DBID) > 0 THEN 'filled' END FROM dual;"
+    is 'add: V$INSTANCE and ALL_USERS are filled before the first pull' 'filled'
+    in_repo "INSERT INTO $g.doomed SELECT MAX(snap_id) KEEP (DENSE_RANK FIRST ORDER BY TRUNC(CAST(end_interval_time AS DATE))) FROM sys.dba_hist_snapshot WHERE dbid = $PDB_DBID;
+COMMIT;"
+    in_repo "EXEC awrrepo.awr_pull.pull('GONE', 1)";                      stops 'purge: a snapshot that vanishes during the pull stops it' 'changed on the source during the pull'
+    in_repo "SELECT (SELECT COUNT(*) FROM $g.gone) || '/' || (SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot WHERE dbid = $PDB_DBID) || '/' || (SELECT COUNT(*) FROM awrrepo.dba_hist_sysstat WHERE dbid = $PDB_DBID)
+ || '/' || (SELECT MAX(status) KEEP (DENSE_RANK LAST ORDER BY pull_id) FROM awrrepo.pull_log WHERE alias = 'GONE') FROM dual;"
+    is 'purge: nothing of the batch is stored' '1/0/0/FAILED'
+    # the next pull finds two snapshots, the later ones are hidden for now
+    in_repo "INSERT INTO $g.gone SELECT snap_id FROM (SELECT snap_id, ROW_NUMBER() OVER (ORDER BY snap_id) AS rn FROM $g.dba_hist_snapshot WHERE dbid = $PDB_DBID) WHERE rn > 2;
+COMMIT;"
+    in_repo "EXEC awrrepo.awr_pull.pull('GONE')";                         says 'purge: the next pull goes on with what is left' 'GONE: '
+    in_repo "SELECT CASE WHEN COUNT(*) > 0 AND COUNT(*) = COUNT(CASE WHEN EXISTS (SELECT 1 FROM awrrepo.dba_hist_sysstat a WHERE a.dbid = x.dbid AND a.snap_id = x.snap_id)
+ AND EXISTS (SELECT 1 FROM awrrepo.dba_hist_system_event a WHERE a.dbid = x.dbid AND a.snap_id = x.snap_id)
+ AND EXISTS (SELECT 1 FROM awrrepo.dba_hist_pgastat a WHERE a.dbid = x.dbid AND a.snap_id = x.snap_id) THEN 1 END) THEN 'whole' END FROM awrrepo.dba_hist_snapshot x WHERE dbid = $PDB_DBID;"
+    is 'purge: every stored snapshot is whole' 'whole'
+    in_repo "@repo/verify.sql GONE";                                      good 'purge: verify finds the source and the repository equal'
+
+    # the newest one comes back, those between are purged and were never pulled
+    in_repo "DELETE FROM $g.gone WHERE snap_id = (SELECT MAX(snap_id) FROM $g.gone);
+COMMIT;"
+    in_repo "SELECT CASE WHEN last_snap_id > first_snap_id AND (SELECT MAX(snap_id) FROM $g.dba_hist_snapshot WHERE dbid = $PDB_DBID) > last_snap_id + 1 THEN 'hole' END FROM awrrepo.src_db WHERE alias = 'GONE';"
+    is 'hole: the source has purged snapshots that were not pulled (it needs 5 or more)' 'hole'
+    in_repo "EXEC awrrepo.awr_pull.pull('GONE')";                         says 'hole: the pull says so' 'WARNING: the source no longer has the snapshots'
+    in_repo "SELECT CASE WHEN message LIKE 'the source no longer has%' THEN status END FROM awrrepo.pull_log WHERE pull_id = (SELECT MAX(pull_id) FROM awrrepo.pull_log WHERE alias = 'GONE');"
+    is 'hole: the log says so' 'OK'
+    in_repo '@repo/status.sql GONE';                                      says 'hole: status shows it' 'HOLE       snapshots '
+    # the source loses the last pulled snapshot: more rows here than there
+    in_repo "INSERT INTO $g.gone SELECT snap_id FROM (SELECT snap_id, ROW_NUMBER() OVER (ORDER BY snap_id DESC) AS rn FROM awrrepo.dba_hist_snapshot WHERE dbid = $PDB_DBID) WHERE rn = 1;
+COMMIT;"
+    in_repo "@repo/verify.sql GONE";                                      stops 'verify: more rows here than on the source is reported too' 'differ from the source'
+    in_repo '@repo/drop_source.sql GONE FORCE';                           says 'purge: source removed' 'source GONE removed'
+    in_repo "DROP USER $g CASCADE;";                                      good 'purge: account dropped again'
+}
+
 st_small() {
     local before
     dbid_of_pdb
@@ -196,6 +245,7 @@ st_small() {
     PRE='ALTER SESSION SET GLOBAL_NAMES = TRUE;' add PDB1 "$T_PDB_SVC" AWRREPO_SRC "$SRC_PDB_PW" "$PDB_DBID"
     says 'add with GLOBAL_NAMES = TRUE: link named after the source' '@AWR_SRC_PDB1'
     in_repo '@repo/drop_source.sql PDB1 FORCE';                           says 'drop with FORCE' 'source PDB1 removed'
+    vanish
     add PDB1 "$T_PDB_SVC" AWRREPO_SRC "$SRC_PDB_PW" "$PDB_DBID";          says 'PDB source: added' 'source PDB1 added'
 
     in_repo "EXEC awrrepo.awr_pull.pull('PDB1', 1)";                      says 'PDB source: first day pulled' 'PDB1: '
@@ -217,11 +267,14 @@ st_small() {
 COMMIT;"
     # one stored name lost, one name the source does not have any more
     in_repo "DECLARE v_n NUMBER; BEGIN
- UPDATE awrrepo.dba_hist_seg_stat_obj SET object_name = '** MISSING: test' WHERE dbid = $PDB_DBID AND object_name NOT LIKE '** MISSING%' AND ROWNUM = 1;
+ UPDATE awrrepo.dba_hist_seg_stat_obj SET object_name = '** MISSING: test' WHERE dbid = $PDB_DBID AND object_name NOT LIKE '** %' AND ROWNUM = 1;
  UPDATE awrrepo.dba_hist_seg_stat_obj SET object_name = 'KEPT_NAME' WHERE dbid = $PDB_DBID AND object_name LIKE '** MISSING%' AND object_name <> '** MISSING: test' AND ROWNUM = 1;
- DBMS_OUTPUT.PUT_LINE('kept=' || SQL%ROWCOUNT); COMMIT; END;
+ v_n := SQL%ROWCOUNT;
+ UPDATE awrrepo.dba_hist_seg_stat_obj SET object_name = 'KEPT_NAME' WHERE dbid = $PDB_DBID AND object_name LIKE '** TRANSIENT%' AND ROWNUM = 1;
+ DBMS_OUTPUT.PUT_LINE('kept=' || (v_n + SQL%ROWCOUNT) || ' transient=' || SQL%ROWCOUNT); COMMIT; END;
 /"
-    KEPT=$(printf '%s\n' "$OUT" | sed -n 's/^kept=//p')
+    KEPT=$(printf '%s\n' "$OUT" | sed -n 's/^kept=\([0-9]*\) .*/\1/p')
+    printf '%s\n' "$OUT" | sed -n 's/^kept=/      placeholder names to keep: /p'
     # a second pull while the registry row is locked by another session
     printf 'ALTER SESSION SET CONTAINER = %s;\nUPDATE awrrepo.src_db SET alias = alias WHERE alias = %s;\nEXEC DBMS_SESSION.SLEEP(8)\nROLLBACK;\nEXIT\n' "$T_PDB" "'PDB1'" > "$TMP/lock.sql"
     sqlplus -S -L $T_DBA "@$TMP/lock.sql" > /dev/null 2>&1 & lock_pid=$!
@@ -233,7 +286,7 @@ COMMIT;"
     in_repo "SELECT NVL(last_error, 'none') FROM awrrepo.src_db WHERE alias = 'PDB1';"; is 'restart: the error is cleared' 'none'
     in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_seg_stat_obj WHERE dbid = $PDB_DBID AND object_name = '** MISSING: test';"; is 'segment names: a real name replaces ** MISSING' '0'
     in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_seg_stat_obj WHERE dbid = $PDB_DBID AND object_name = 'KEPT_NAME';"
-    if [ "$KEPT" = 1 ]; then is 'segment names: ** MISSING does not replace a real name' '1'; else echo 'skip  segment names: this source has no ** MISSING row'; fi
+    if [ "${KEPT:-0}" -gt 0 ]; then is 'segment names: ** MISSING and ** TRANSIENT do not replace a real name' "$KEPT"; else echo 'skip  segment names: this source has no placeholder name'; fi
     in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot;"; before=$OUT
     in_repo "EXEC awrrepo.awr_pull.pull('PDB1', 0)";                      good 'pull: a run without new snapshots'
     in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot;"; if [ "$OUT" = "$before" ]; then ok 'pull: it adds nothing'; else bad 'pull: it adds nothing'; fi
@@ -245,6 +298,16 @@ st_verify() {
         in_repo "@repo/verify.sql $a"
         if [ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$OUT" | grep -c '^equal ')" = 19 ] && ! printf '%s\n' "$OUT" | grep -q 'DIFFERS\|MISSING'; then ok "verify $a: 19 tables with the source's row counts"; else bad "verify $a"; fi
     done
+    # as if a stored SQL_ID had come up in another container after the last pull
+    in_repo "BEGIN DELETE FROM awrrepo.dba_hist_sqltext t WHERE ROWNUM = 1 AND EXISTS (SELECT 1 FROM awrrepo.dba_hist_sqlstat q WHERE q.dbid = t.dbid AND q.sql_id = t.sql_id)
+ AND NOT EXISTS (SELECT 1 FROM awrrepo.dba_hist_sqlstat q WHERE q.dbid = t.dbid AND q.sql_id = t.sql_id AND q.con_dbid = t.con_dbid)
+ AND NOT EXISTS (SELECT 1 FROM awrrepo.dba_hist_active_sess_history q WHERE q.dbid = t.dbid AND t.sql_id IN (q.sql_id, q.top_level_sql_id) AND q.con_dbid = t.con_dbid)
+ AND dbid = (SELECT dbid FROM awrrepo.src_db WHERE alias = 'CDB1');
+DBMS_OUTPUT.PUT_LINE('n=' || SQL%ROWCOUNT); COMMIT; END;
+/"
+    if printf '%s\n' "$OUT" | grep -q 'n=1'; then
+        in_repo '@repo/verify.sql CDB1';                                  good 'verify: a SQL text only another container needs is not missing'
+    else echo 'skip  verify: every SQL text belongs to a pulled statement of its container'; fi
     in_repo '@repo/status.sql';      says 'status: both sources' '=== PDB1'
     printf '%s\n' "$OUT" | grep '^===\|^snapshots\|^total\|WARNING' | sed 's/^/      /'
     if printf '%s\n' "$OUT" | grep -q WARNING; then bad 'status: no warning'; else ok 'status: no warning'; fi

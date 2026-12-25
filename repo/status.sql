@@ -33,6 +33,13 @@ BEGIN
         END IF;
         DBMS_OUTPUT.PUT_LINE('snapshots  ' || s.snaps || CASE WHEN s.snaps > 0 THEN ', ' || s.first_snap_id || ' to ' || s.last_snap_id || ', '
             || TO_CHAR(s.first_end, 'YYYY-MM-DD HH24:MI') || ' to ' || TO_CHAR(s.last_end_time, 'YYYY-MM-DD HH24:MI') END);
+        FOR g IN (SELECT prev + 1 AS lo, snap_id - 1 AS hi
+                  FROM   (SELECT snap_id, LAG(snap_id) OVER (ORDER BY snap_id) AS prev
+                          FROM   (SELECT DISTINCT snap_id FROM awrrepo.dba_hist_snapshot WHERE dbid = s.dbid))
+                  WHERE  snap_id > prev + 1 ORDER BY snap_id) LOOP
+            -- a purge that was faster than the pull, or dropped on the source
+            DBMS_OUTPUT.PUT_LINE('HOLE       snapshots ' || g.lo || ' to ' || g.hi || ' are not in the repository');
+        END LOOP;
         IF s.snaps > 0 THEN
             DBMS_OUTPUT.PUT_LINE(RPAD('table', 32) || LPAD('rows', 14) || LPAD('MB', 10));
             v_rows := 0;

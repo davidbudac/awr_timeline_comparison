@@ -6,7 +6,7 @@ B-0 spike done (`409a2ad`, `ac37a9d`): the design holds, with the changes
 in "B-0 result" below, which override the older text of Part B where they
 differ. B-1 built (`repo/README.md`): install, sources, manual pull, status,
 verify; tested on dbmint with 8 days of history, the CDB root and `PDB1` as
-two sources. B-2 to B-4 not built yet. Branch `feature/interactive-server`
+two sources; the fixes of its review are in. B-2 to B-4 not built yet. Branch `feature/interactive-server`
 (worktree). Written 2026-12-24.
 
 ## Decisions taken (owner, 2026-12-24)

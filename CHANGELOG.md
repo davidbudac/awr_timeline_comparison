@@ -15,7 +15,9 @@ release bumps `awr_version`).
   runs against a reader account per source. Install, add and remove a source,
   a manual restartable pull, `status` and `verify`; no scheduler job and no
   purge yet. New: `tools/list_awr_views.sh`, `tools/gen_repo_ddl.sh`, lint
-  check 36 (the repository carries every view the report reads).
+  check 36 (the repository carries every view the report reads). A pull stops
+  when the source purges a snapshot of the batch it is reading, and says when
+  the source purged snapshots before they were pulled.
 - **README: `CONTAINER_DATA`.** A dedicated report user in a CDB root needs it,
   or it sees only the root's own AWR rows, without an error.
 - **Server: a toolbar above the report.** `/view/<run>` shows a single-database
