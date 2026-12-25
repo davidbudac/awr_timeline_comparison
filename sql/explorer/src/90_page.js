@@ -1,6 +1,6 @@
 /* Builds and shows the page.  The file as SQL*Plus wrote it holds, besides
-   this script, the classic report's own head, scripts and footer in
-   <template> elements and the AWR rows in packed data parts.  For a selection
+   this script, the classic report's own head, scripts and footer (AWR_TPL)
+   and the AWR rows in packed data parts.  For a selection
    the classic sections (mods) print their HTML from those rows, and the
    document is replaced by the complete classic report: document.open() drops
    the old document with all its listeners, the parser runs every script in
@@ -11,20 +11,13 @@ const PAGE = (function () {
   const ORDER = ['s00_params', 's08_overview', 's09_ash_timeline', 's07_summary', 's20_load_response', 's28_release_delta', 's29_who', 's01_windows',
     's26_window_similarity', 's16_day_profile', 's25_onset', 's30_host_memory', 's02_load_profile', 's03_sysmetric', 's04_waits_fg', 's22_wait_histogram',
     's05_waits_bg', 's06_top_sql', 's11_top_sql_ash_breakdown', 's18_sqlmon', 's14_segment_io', 's15_file_io', 's12_param_changes', 's19_reference', 's17_narrative'];
-  const T = {}, tpl = {}, times = {};
+  const T = {}, tpl = window.AWR_TPL, times = {};
   let head = '';
 
-  /* text of a data part: base64 of gzip */
-  async function text_of(el) {
-    const b = atob(el.textContent.replace(/\s+/g, '')), a = new Uint8Array(b.length);
-    for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
-    return new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-  }
   async function load() {
-    const parts = [...document.querySelectorAll('script.awr-part')], t0 = performance.now();
+    const parts = [...document.querySelectorAll('script[id^="awr-part-"]')], t0 = performance.now();
     if (!parts.length) throw new Error('the file holds no data');
-    for (const s of await Promise.all(parts.map(text_of))) WORLD.parse(s, T);
-    for (const t of document.querySelectorAll('template[id^="ix-"]')) tpl[t.id.slice(3)] = t.innerHTML;
+    for (const p of await Promise.all(parts.map(AWR_Z.open))) WORLD.read(p, T);
     head = '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">\n' + '<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>'
       + document.title.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</title>\n' + tpl.head + '</head>';
     for (const n of ['snap', 'stat', 'sql', 'ashm']) if (!T[n]) throw new Error('the data part with "' + n + '" is missing');
@@ -53,7 +46,7 @@ const PAGE = (function () {
     const h = html(w), t0 = performance.now(), y = window.scrollY, view = document.body.dataset.view;
     if (window.echarts) for (const el of document.querySelectorAll('[_echarts_instance_]')) { const c = echarts.getInstanceByDom(el); if (c) c.dispose(); }
     /* what the sections left in the window would be added to */
-    for (const k of Object.keys(window)) if (k.startsWith('AWR_') && k !== 'AWR_META') { window[k] = undefined; delete window[k]; }
+    for (const k of Object.keys(window)) if (k.startsWith('AWR_') && k !== 'AWR_META' && k !== 'AWR_Z') { window[k] = undefined; delete window[k]; }
     document.open();
     document.write(h);
     document.close();

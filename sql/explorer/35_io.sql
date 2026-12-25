@@ -13,13 +13,12 @@
 -- Consumed substitution variables: those of sql/lib/ix_put.plsql.
 --
 SET DEFINE '~'
-SET SERVEROUTPUT ON SIZE UNLIMITED
 
 DECLARE
     @@sql/lib/ix_put.plsql
 BEGIN
     ix_open;
-    ix_tab('seg', 'pr,pw,rr,wr', q'[
+    ix_tab('seg', 'pr,pw,rr:z1,wr:z2', q'[
         , o AS (
             SELECT dbid, ts#, obj#, dataobj#, owner, object_name, subobject_name, tablespace_name, object_type,
                    ROW_NUMBER() OVER (PARTITION BY dbid, ts#, obj#, dataobj# ORDER BY NULL) AS rn
@@ -46,7 +45,7 @@ BEGIN
         )
         SELECT g, di, snap_id, SUM(pr) || CHR(9) || SUM(pw) || CHR(9) || SUM(rr) || CHR(9) || SUM(wr)
         FROM   n GROUP BY g, di, snap_id ORDER BY g, di, snap_id]');
-    ix_cum('file', 'rd,wr,brd,bwr', q'[(
+    ix_cum('file', 'rd,wr,brd:z1,bwr:z2', q'[(
             SELECT 'data' AS ftag, dbid, snap_id, instance_number, file#, creation_change#, filename, tsname, block_size,
                    phyrds, phywrts, phyblkrd, phyblkwrt FROM dba_hist_filestatxs WHERE dbid IN (~dbid_list)
             UNION ALL

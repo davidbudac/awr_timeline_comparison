@@ -82,6 +82,7 @@ SET LONGCHUNKSIZE 200000
 SET NUMWIDTH      20
 SET DEFINE        '~'
 SET SQLBLANKLINES ON
+SET TAB           OFF
 SET SERVEROUTPUT  ON SIZE UNLIMITED FORMAT WRAPPED
 
 WHENEVER SQLERROR EXIT SQL.SQLCODE
@@ -463,6 +464,16 @@ SET TERMOUT OFF
 SPOOL ~report_path
 
 -- -------------------------------------------------------------------
+-- The file starts with a few plain lines and the script that opens the rest.
+-- From page_head.sql to pack_page.sql the sections' output collects in the
+-- session's memory (page_open.sql); pack_page.sql then prints all of it as
+-- one packed element, five to eight times smaller, and the browser writes
+-- the page from that, unchanged.
+-- -------------------------------------------------------------------
+DEFINE page_echarts = 'sql/lib/page_echarts.sql'
+@@sql/lib/page_head.sql
+
+-- -------------------------------------------------------------------
 -- HTML prologue
 -- -------------------------------------------------------------------
 BEGIN
@@ -485,19 +496,6 @@ END;
 
 BEGIN
     DBMS_OUTPUT.PUT_LINE('</head><body>');
-    -- ECharts source: the `echarts` var picks where the library loads from.
-    -- Empty (the default) keeps the public CDN -- byte-identical to before.
-    -- A non-empty value is used verbatim as the <script src>: a URL points at
-    -- an internal mirror, while a local file path is left here as the src and
-    -- then INLINED into this report by run_awr_trend.sh after generation
-    -- (yielding a single, offline-capable, self-contained HTML file).  Either
-    -- way `onerror` flips body.no-charts so tables still render if the script
-    -- fails to load (TRIM('') is NULL in Oracle, so empty => CDN branch).
-    DBMS_OUTPUT.PUT_LINE('<script src="'
-        || CASE WHEN TRIM('~echarts') IS NULL
-                THEN 'https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js'
-                ELSE '~echarts' END
-        || '" onerror="document.body.classList.add(''no-charts'')"></script>');
     -- Fallback banner shown (via body.no-charts) only if the script fails to
     -- load.  Keep the CDN-specific wording when `echarts` is empty so the
     -- default output stays byte-identical; use generic wording otherwise so a
@@ -650,6 +648,12 @@ END;
 @@~design_tail
 BEGIN
     DBMS_OUTPUT.PUT_LINE('</body></html>');
+END;
+/
+
+@@sql/lib/pack_page.sql
+BEGIN
+    DBMS_OUTPUT.PUT_LINE('<script>AWR_Z.show();</script></body></html>');
 END;
 /
 

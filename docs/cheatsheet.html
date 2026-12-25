@@ -504,7 +504,7 @@ SQL</pre><button class="copy" type="button" data-copy="cs-nowrapper-2"><svg view
 <div class="lcode"><pre id="cs-offline-1">ECHARTS=vendor/echarts.min.js REPORT=classic ./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="cs-offline-1"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
   <p>The wrapper splices the library into the finished HTML, so the one
   <code>.html</code> opens and renders every chart with no network at all
-  (it adds roughly the size of <code>echarts.min.js</code>, ~1&nbsp;MB, to the file).</p>
+  (it adds about 0.4&nbsp;MB to the file).</p>
 
   <h3>Internal mirror (no inlining; works on the pure-SQL*Plus path too)</h3>
 <div class="lcode"><pre id="cs-offline-2">ECHARTS=<span class="s">'https://artifacts.corp/echarts@5/echarts.min.js'</span> \

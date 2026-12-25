@@ -56,7 +56,6 @@ body > section.ix-panel { max-width:1400px; margin:20px auto 0; padding:18px 24p
 .ix-top h2 { font-size:18px; }
 .ix-form { border-color:var(--rule); border-radius:6px; }
 .ix-presets button, .ix-sum { border-radius:6px; }
-#ix-boot { max-width:1400px; margin:80px auto; padding:0 40px; color:var(--dim); }
 
 /* ---- frame ---- */
 .body { display:grid; grid-template-columns:176px minmax(0,1fr); column-gap:32px; padding-bottom:72px; }

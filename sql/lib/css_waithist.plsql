@@ -10,7 +10,6 @@
 --
 BEGIN
     DBMS_OUTPUT.PUT_LINE('<style>');
-    DBMS_OUTPUT.PUT_LINE('/* css_waithist: styles of section 22_wait_histogram (Wait latency histograms). */');
     DBMS_OUTPUT.PUT_LINE('#wait-hist .whbar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s4);margin:var(--s2) 0 var(--s3);font-size:12px;color:var(--ink-3)}');
     DBMS_OUTPUT.PUT_LINE('#wait-hist .whseg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--panel)}');
     DBMS_OUTPUT.PUT_LINE('#wait-hist .whseg[hidden]{display:none}');

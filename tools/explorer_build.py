@@ -12,17 +12,16 @@ sources.  Dev-time only: the generated files are committed.
                              SQL and from demo/awrdemo/helpers.py
   sql/explorer/app.plsql     generated: the joined script as PUT_LINE blocks
   sql/explorer/src_tidy/NN_*.js, sql/explorer/tidy.plsql
-                             the same for the page script of design tidy, a
-                             second script that is loaded after app.plsql
+                             the same for design tidy: printed behind
+                             app.plsql, the end of the same script
 
 Usage:
   tools/explorer_build.py          write the generated files
   tools/explorer_build.py --check  exit 1 when one is stale (tools/check.sh)
 
 Rules, as in tools/js2plsql.sh: no tilde in a source (SET DEFINE), no line of
-2300 characters or more, blank lines dropped, single quotes doubled.  A
-"<script", "</script" or "<!--" in a source is written with \\x3c: use them
-only inside strings, regular expressions and comments.
+2300 characters or more; blank lines, leading blanks and comments that start a
+line are dropped, single quotes doubled.
 """
 import json
 import os
@@ -47,7 +46,6 @@ HEADER = """--
 -- those, not this file.
 --
 SET DEFINE '~'
-SET SERVEROUTPUT ON SIZE UNLIMITED
 """
 
 
@@ -102,23 +100,33 @@ def sources(src, lit=None):
             yield f, lit if path == LIT else open(path, encoding="utf-8").read()
 
 
+def bare(text):
+    """The lines without leading blanks and without comments that start a line."""
+    rem = False
+    for i, line in enumerate(text.split("\n"), 1):
+        line = line.strip()
+        while rem or line.startswith("/*"):
+            end = line.find("*/", 0 if rem else 2)
+            rem = end < 0
+            if rem:
+                break
+            line = line[end + 2:].lstrip()
+        if line and not rem and not line.startswith("//"):
+            yield i, line
+
+
 def script(header, texts):
-    """The sources as one <script>, printed by PUT_LINE blocks."""
-    out, n, bad = [header, "BEGIN\n    DBMS_OUTPUT.PUT_LINE('<script>');\n"], 1, []
+    """The sources as PUT_LINE blocks."""
+    out, n, bad = [header, "BEGIN\n"], 1, []
     for name, text in texts:
-        for i, line in enumerate(text.split("\n"), 1):
-            line = line.rstrip()
-            if not line:
-                continue
+        for i, line in bare(text):
             if "~" in line or len(line) >= 2300 or not line.isascii():
                 bad.append("%s:%d: a tilde, a non-ASCII character, or 2300 characters or more" % (name, i))
             if n % BLOCK == 0:
                 out.append("END;\n/\nBEGIN\n")
-            # the markup in the strings must not end (or nest) the script element
-            line = re.sub(r"<(?=!--|/?script)", r"\\x3c", line, flags=re.I)
             out.append("    DBMS_OUTPUT.PUT_LINE('%s');\n" % line.replace("'", "''"))
             n += 1
-    out.append("    DBMS_OUTPUT.PUT_LINE('</script>');\nEND;\n/\n")
+    out.append("END;\n/\n")
     if bad:
         sys.exit("explorer_build: " + "\n".join(bad))
     return "".join(out)

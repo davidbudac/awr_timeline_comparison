@@ -40,10 +40,10 @@
 -- How it works: sql/explorer/00..50 each write one packed data part, one
 -- value per AWR interval.  sql/explorer/app.plsql holds the page script
 -- (sources in sql/explorer/src): one module per section file sql/NN_*.sql
--- that prints the same HTML from those parts.  The head, scripts and footer
--- of the classic report wait in <template> elements; for every selection the
--- script writes the complete classic page from them, or with design tidy its
--- own page (sql/explorer/src_tidy).  See CONTRIBUTING.md.
+-- that prints the same HTML from those parts.  The file also holds the head,
+-- scripts and footer of the classic report; for every selection the script
+-- writes the complete classic page from them, or with design tidy its own
+-- page (sql/explorer/src_tidy).  See CONTRIBUTING.md.
 --
 
 SET ECHO          OFF
@@ -102,6 +102,7 @@ COLUMN design_head          NEW_VALUE design_head          NOPRINT
 COLUMN design_tail          NEW_VALUE design_tail          NOPRINT
 COLUMN ix_page              NEW_VALUE ix_page              NOPRINT
 COLUMN ix_look              NEW_VALUE ix_look              NOPRINT
+COLUMN page_echarts         NEW_VALUE page_echarts         NOPRINT
 COLUMN dbg_ts               NEW_VALUE dbg_ts               NOPRINT
 COLUMN ix_from              NEW_VALUE ix_from              NOPRINT
 COLUMN ix_last_snap         NEW_VALUE ix_last_snap         NOPRINT
@@ -148,7 +149,10 @@ SELECT
     CASE dsg.design_name WHEN 'tidy' THEN 'sql/explorer/page_tidy.sql'
                          ELSE 'sql/explorer/page_classic.sql' END  AS ix_page,
     CASE dsg.design_name WHEN 'tidy' THEN 'sql/explorer/tidy.plsql'
-                         ELSE 'sql/lib/no_design.sql' END          AS ix_look
+                         ELSE 'sql/lib/no_design.sql' END          AS ix_look,
+    -- tidy draws every chart itself
+    CASE dsg.design_name WHEN 'tidy' THEN 'sql/lib/no_design.sql'
+                         ELSE 'sql/lib/page_echarts.sql' END       AS page_echarts
 FROM v$database d
 CROSS JOIN v$instance i
 CROSS JOIN (
@@ -268,30 +272,31 @@ SET TERMOUT OFF
 SPOOL ~report_path
 
 -- --------------------------------------------------------------------
--- The page as written: a line of text while the data is unpacked, the parts
--- of the classic page that need no data, each in a <template> (sql/explorer/
--- src/90_page.js puts them together, in the order of awr_trend.sql), then
--- the data parts and the page script.
+-- The file: a line of text while the page is unpacked (page_head.sql), the
+-- packed page, the packed data parts.  The page holds what needs no data:
+-- the head, scripts and footer of the classic page, each after a line
+-- "<!--ix NAME-->" (sql/explorer/src/90_page.js puts them together, in the
+-- order of awr_trend.sql), then the database's own values and the page
+-- script.  Its text collects in the session's memory (page_open.sql) until
+-- pack_page.sql prints it.
 -- --------------------------------------------------------------------
-BEGIN
-    DBMS_OUTPUT.PUT_LINE('<!DOCTYPE html>');
-    DBMS_OUTPUT.PUT_LINE('<html lang="en"><head><meta charset="utf-8">');
-    DBMS_OUTPUT.PUT_LINE('<meta name="viewport" content="width=device-width, initial-scale=1">');
-    DBMS_OUTPUT.PUT_LINE('<title>AWR Timeline Comparison &mdash; run ' || '~run_id' || '</title>');
-    DBMS_OUTPUT.PUT_LINE('<style>html{color-scheme:light dark} #ix-boot{margin:40vh auto 0;max-width:40em;padding:0 24px;'
-        || 'font:15px/1.6 system-ui,sans-serif;text-align:center;opacity:.75}</style>');
-    DBMS_OUTPUT.PUT_LINE('</head><body>');
-    DBMS_OUTPUT.PUT_LINE('<p id="ix-boot">Reading the AWR history in this file&hellip;</p>');
-    DBMS_OUTPUT.PUT_LINE('<noscript><p>This report needs JavaScript.</p></noscript>');
-END;
-/
+@@sql/lib/page_head.sql
 -- the page's own parts, by design: page_classic.sql or page_tidy.sql
 @@~ix_page
+BEGIN DBMS_OUTPUT.PUT_LINE('<!--ix meta-->'); END;
+/
+@@sql/explorer/00_meta.sql
+BEGIN DBMS_OUTPUT.PUT_LINE('<!--ix app-->'); END;
+/
+@@sql/explorer/app.plsql
+-- design tidy: the rest of the page script
+@@~ix_look
+@@sql/lib/pack_page.sql
 
 -- the data parts
-DEFINE _dbg_msg = 'explorer 00 meta (database, history range)'
+DEFINE _dbg_msg = 'explorer 05 snap (snapshots of the loaded history)'
 @@sql/lib/debug_log.sql
-@@sql/explorer/00_meta.sql
+@@sql/explorer/05_snap.sql
 DEFINE _dbg_msg = 'explorer 10 counters (SYSSTAT, time model, SYSMETRIC, wait events per interval)'
 @@sql/lib/debug_log.sql
 @@sql/explorer/10_counters.sql
@@ -313,13 +318,12 @@ DEFINE _dbg_msg = 'explorer 45 host (OSSTAT, PGA, memory, undo)'
 DEFINE _dbg_msg = 'explorer 50 sqlmon (SQL Monitor captures from DBA_HIST_REPORTS; skipped when sqlmon=N)'
 @@sql/lib/debug_log.sql
 @@~sqlmon_include
-DEFINE _dbg_msg = 'all data written; writing the page scripts'
+DEFINE _dbg_msg = 'all data written'
 @@sql/lib/debug_log.sql
 
-@@sql/explorer/app.plsql
--- design tidy: its own page script
-@@~ix_look
-BEGIN DBMS_OUTPUT.PUT_LINE('</body></html>'); END;
+BEGIN
+    DBMS_OUTPUT.PUT_LINE('<script>AWR_Z.explore();</script></body></html>');
+END;
 /
 
 SPOOL OFF

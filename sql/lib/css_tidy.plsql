@@ -6,17 +6,10 @@
 --
 BEGIN
     DBMS_OUTPUT.PUT_LINE('<style>');
-    DBMS_OUTPUT.PUT_LINE('/* css_tidy.css -- design tidy of the explorer report (awr_explorer.sql).');
-    DBMS_OUTPUT.PUT_LINE('   One soft page, one row shape for everything that is compared; red only for');
-    DBMS_OUTPUT.PUT_LINE('   what moved, blue for what moved in the good direction, and the wait classes');
-    DBMS_OUTPUT.PUT_LINE('   in the colours of Oracle Enterprise Manager.  Desktop only. */');
-    DBMS_OUTPUT.PUT_LINE('/* ---- tokens ---- */');
     DBMS_OUTPUT.PUT_LINE(':root { --page:#f6f7f8; --ink:#22292f; --ink2:#3c464e; --dim:#606b74; --rule:#dde2e6; --rule2:#c5cdd3; --bar:#b7c0c8; --alarm:#b9301f; --cool:#3d6f96; --hover:#eceff1; --field:#fff; --tint:#e9edf0; --band:#dfe4e8; color-scheme:light;');
-    DBMS_OUTPUT.PUT_LINE('  --wc-cpu:#00cc00; --wc-sched:#91fe91; --wc-userio:#004ae7; --wc-sysio:#0094e7; --wc-concurrency:#8b1a00; --wc-application:#c32a00; --wc-commit:#e46800; --wc-config:#5c440b; --wc-admin:#717354; --wc-network:#9a9170; --wc-queue:#c2b69b; --wc-cluster:#c9c2af; --wc-other:#f06eaa; }');
+    DBMS_OUTPUT.PUT_LINE('--wc-cpu:#00cc00; --wc-sched:#91fe91; --wc-userio:#004ae7; --wc-sysio:#0094e7; --wc-concurrency:#8b1a00; --wc-application:#c32a00; --wc-commit:#e46800; --wc-config:#5c440b; --wc-admin:#717354; --wc-network:#9a9170; --wc-queue:#c2b69b; --wc-cluster:#c9c2af; --wc-other:#f06eaa; }');
     DBMS_OUTPUT.PUT_LINE(':root[data-theme=dark] { --page:#1c2126; --ink:#dde3e8; --ink2:#c0c9d0; --dim:#93a0aa; --rule:#30383f; --rule2:#465059; --bar:#5a6670; --alarm:#f0897a; --cool:#7fb2da; --hover:#242b31; --field:#242b31; --tint:#262e35; --band:#2f3840; color-scheme:dark; }');
-    DBMS_OUTPUT.PUT_LINE('/* the names the Compare panel (css_ix.css) uses; on body, so they follow the theme */');
     DBMS_OUTPUT.PUT_LINE('body { --muted:var(--dim); --ink-soft:var(--ink2); --ink-4:var(--bar); --line-soft:var(--rule); --hairline:var(--rule); --panel:var(--field); --panel-2:var(--page); --track:var(--tint); --skip:var(--dim); --skip-bg:var(--tint); --acc:var(--ink); --acc-ink:var(--ink); --acc-soft:var(--tint); --accent-2:var(--dim); --mk:var(--ink); --flagbg:var(--tint); --warn:var(--alarm); }');
-    DBMS_OUTPUT.PUT_LINE('/* ---- base ---- */');
     DBMS_OUTPUT.PUT_LINE('*, ::before, ::after { box-sizing:border-box; min-width:0; }');
     DBMS_OUTPUT.PUT_LINE('html { scroll-padding-top:84px; }');
     DBMS_OUTPUT.PUT_LINE('body { margin:0; background:var(--page); color:var(--ink); font:400 14px/1.45 Geist, system-ui, sans-serif; font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased; }');
@@ -36,7 +29,6 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('.lk { color:var(--dim); text-decoration:underline; text-underline-offset:3px; }');
     DBMS_OUTPUT.PUT_LINE('.lk:hover { color:var(--ink); }');
     DBMS_OUTPUT.PUT_LINE('.dim { color:var(--dim); }');
-    DBMS_OUTPUT.PUT_LINE('/* ---- header ---- */');
     DBMS_OUTPUT.PUT_LINE('header { position:sticky; top:0; z-index:20; background:var(--page); border-bottom:1px solid var(--rule); }');
     DBMS_OUTPUT.PUT_LINE('header > div, .body { max-width:1480px; margin:0 auto; padding:0 40px; }');
     DBMS_OUTPUT.PUT_LINE('header > div { display:grid; grid-template-columns:176px minmax(0,1fr) auto auto auto; column-gap:28px; align-items:center; height:56px; }');
@@ -61,8 +53,6 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('.ix-top h2 { font-size:18px; }');
     DBMS_OUTPUT.PUT_LINE('.ix-form { border-color:var(--rule); border-radius:6px; }');
     DBMS_OUTPUT.PUT_LINE('.ix-presets button, .ix-sum { border-radius:6px; }');
-    DBMS_OUTPUT.PUT_LINE('#ix-boot { max-width:1400px; margin:80px auto; padding:0 40px; color:var(--dim); }');
-    DBMS_OUTPUT.PUT_LINE('/* ---- frame ---- */');
     DBMS_OUTPUT.PUT_LINE('.body { display:grid; grid-template-columns:176px minmax(0,1fr); column-gap:32px; padding-bottom:72px; }');
     DBMS_OUTPUT.PUT_LINE('nav { position:sticky; top:56px; align-self:start; padding-top:44px; display:grid; }');
     DBMS_OUTPUT.PUT_LINE('nav a { display:flex; justify-content:space-between; color:var(--dim); text-decoration:none; padding:5px 0; }');
@@ -98,7 +88,6 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('.seg button:hover { color:var(--ink); }');
     DBMS_OUTPUT.PUT_LINE('.seg button[aria-pressed=true] { color:var(--ink); border-color:var(--ink); }');
     DBMS_OUTPUT.PUT_LINE('#span { cursor:crosshair; user-select:none; }');
-    DBMS_OUTPUT.PUT_LINE('/* ---- the one row ---- */');
     DBMS_OUTPUT.PUT_LINE('.r { position:relative; display:grid; grid-template-columns:minmax(0,1fr) 140px 76px 58px 200px 200px; column-gap:20px; align-items:center; min-height:42px; border-bottom:1px solid var(--rule); width:100%; text-align:left; }');
     DBMS_OUTPUT.PUT_LINE('.sm .r { grid-template-columns:minmax(0,1fr) 132px 70px 50px 168px 160px; column-gap:16px; }');
     DBMS_OUTPUT.PUT_LINE('.r.h { min-height:32px; color:var(--dim); border-color:var(--rule2); font-size:13px; }');
@@ -128,7 +117,6 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('.wf u i { position:absolute; top:0; height:12px; background:var(--c); min-width:2px; border-radius:1px; }');
     DBMS_OUTPUT.PUT_LINE('[data-theme=dark] .wf u i { outline:1px solid #ffffff26; outline-offset:-1px; }');
     DBMS_OUTPUT.PUT_LINE('.wf em { position:absolute; right:0; top:-4px; font-style:normal; }');
-    DBMS_OUTPUT.PUT_LINE('/* ---- change charts ---- */');
     DBMS_OUTPUT.PUT_LINE('.bn { fill:var(--band); }');
     DBMS_OUTPUT.PUT_LINE('.hs { fill:none; stroke:var(--bar); stroke-width:1.5; }');
     DBMS_OUTPUT.PUT_LINE('.st { fill:none; stroke:var(--dim); stroke-width:1.5; }');
@@ -142,7 +130,6 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('.hair { fill:none; } .pick rect, rect.pick { fill:var(--ink); fill-opacity:.14; }');
     DBMS_OUTPUT.PUT_LINE('.ser { fill:none; stroke:var(--ink); stroke-width:1.2; } .brk { stroke:var(--alarm); stroke-width:1.5; } .cls { fill:var(--dim); }');
     DBMS_OUTPUT.PUT_LINE('.dn { fill:var(--ink); stroke:var(--page); stroke-width:2; } .dp { fill:var(--page); stroke:var(--ink); stroke-width:2; }');
-    DBMS_OUTPUT.PUT_LINE('/* ---- opened rows ---- */');
     DBMS_OUTPUT.PUT_LINE('.sub, .open { border-bottom:1px solid var(--rule); background:linear-gradient(var(--rule2),var(--rule2)) 6px 0/1px calc(100% - 14px) no-repeat; }');
     DBMS_OUTPUT.PUT_LINE('.sub { padding:0 0 12px; }');
     DBMS_OUTPUT.PUT_LINE('.sub .r { min-height:32px; border:0; }');
@@ -198,7 +185,6 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('.heat span { height:26px; line-height:26px; text-align:center; white-space:nowrap; overflow:hidden; }');
     DBMS_OUTPUT.PUT_LINE('.heat .hn { text-align:left; font-size:14px; } .heat .hh { color:var(--dim); text-align:left; overflow:visible; }');
     DBMS_OUTPUT.PUT_LINE('.hk { display:flex; align-items:center; gap:8px; color:var(--dim); margin-top:14px; } .hk i { width:26px; height:12px; }');
-    DBMS_OUTPUT.PUT_LINE('/* ---- Timeline: the same rows, every window a column ---- */');
     DBMS_OUTPUT.PUT_LINE('.tl .r { grid-template-columns:var(--nw) repeat(var(--w),var(--cw)) var(--ch); column-gap:0; align-items:stretch; min-height:58px; }');
     DBMS_OUTPUT.PUT_LINE('.tl.nar .r { grid-template-columns:var(--nw) minmax(0,1fr) 84px var(--ch); min-height:44px; }');
     DBMS_OUTPUT.PUT_LINE('.tl .r > * { align-self:center; grid-row:1; }');
@@ -228,24 +214,23 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('.tl .act .nm { align-self:end; padding-bottom:10px; white-space:normal; }');
     DBMS_OUTPUT.PUT_LINE('.tl .act .chg, .tl.nar .act .now { align-self:end; padding-bottom:10px; } .tl.nar .act .gx { align-self:end; padding:12px 0 8px; }');
     DBMS_OUTPUT.PUT_LINE('.tl .open { padding-left:0; } .tl .open > :not(.r) { margin-left:18px; } .tl .open > .r > .nm { padding-left:18px; }');
-    DBMS_OUTPUT.PUT_LINE('/* ---- tooltip ---- */');
     DBMS_OUTPUT.PUT_LINE('#tip { position:fixed; z-index:40; pointer-events:none; background:var(--field); border:1px solid var(--rule2); border-radius:6px; padding:10px 12px; min-width:170px; box-shadow:0 10px 26px -14px #0008; font-size:13px; }');
     DBMS_OUTPUT.PUT_LINE('#tip div { display:flex; gap:8px; align-items:center; line-height:20px; }');
     DBMS_OUTPUT.PUT_LINE('#tip div > :last-child { margin-left:auto; padding-left:18px; }');
     DBMS_OUTPUT.PUT_LINE('#tip .t { font-weight:600; }');
     DBMS_OUTPUT.PUT_LINE('@media (max-width:1400px) {');
-    DBMS_OUTPUT.PUT_LINE('  header > div, .body { padding-left:28px; padding-right:28px; column-gap:24px; }');
-    DBMS_OUTPUT.PUT_LINE('  header > div { grid-template-columns:148px minmax(0,1fr) auto auto auto; }');
-    DBMS_OUTPUT.PUT_LINE('  .body { grid-template-columns:148px minmax(0,1fr); column-gap:28px; }');
-    DBMS_OUTPUT.PUT_LINE('  header input { width:180px; }');
-    DBMS_OUTPUT.PUT_LINE('  footer { padding-left:204px; }');
-    DBMS_OUTPUT.PUT_LINE('  .two.pls { grid-template-columns:minmax(0,1fr); }');
-    DBMS_OUTPUT.PUT_LINE('  body > section.ix-panel { margin:16px 28px 0; }');
+    DBMS_OUTPUT.PUT_LINE('header > div, .body { padding-left:28px; padding-right:28px; column-gap:24px; }');
+    DBMS_OUTPUT.PUT_LINE('header > div { grid-template-columns:148px minmax(0,1fr) auto auto auto; }');
+    DBMS_OUTPUT.PUT_LINE('.body { grid-template-columns:148px minmax(0,1fr); column-gap:28px; }');
+    DBMS_OUTPUT.PUT_LINE('header input { width:180px; }');
+    DBMS_OUTPUT.PUT_LINE('footer { padding-left:204px; }');
+    DBMS_OUTPUT.PUT_LINE('.two.pls { grid-template-columns:minmax(0,1fr); }');
+    DBMS_OUTPUT.PUT_LINE('body > section.ix-panel { margin:16px 28px 0; }');
     DBMS_OUTPUT.PUT_LINE('}');
     DBMS_OUTPUT.PUT_LINE('@media print {');
-    DBMS_OUTPUT.PUT_LINE('  header, nav, #tip, .more, .pick, .lk, .ix-panel { display:none !important; }');
-    DBMS_OUTPUT.PUT_LINE('  .body, footer { display:block; padding:0; max-width:none; }');
-    DBMS_OUTPUT.PUT_LINE('  .r, .ans, .open { break-inside:avoid; }');
+    DBMS_OUTPUT.PUT_LINE('header, nav, #tip, .more, .pick, .lk, .ix-panel { display:none !important; }');
+    DBMS_OUTPUT.PUT_LINE('.body, footer { display:block; padding:0; max-width:none; }');
+    DBMS_OUTPUT.PUT_LINE('.r, .ans, .open { break-inside:avoid; }');
     DBMS_OUTPUT.PUT_LINE('}');
     DBMS_OUTPUT.PUT_LINE('</style>');
 END;

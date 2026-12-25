@@ -11,7 +11,6 @@
 -- an .xlink whose target id is missing).
 --
 SET DEFINE '~'
-SET SERVEROUTPUT ON SIZE UNLIMITED
 
 BEGIN DBMS_OUTPUT.PUT_LINE('<!-- AWR-SECTION: 18_sqlmon BEGIN -->'); END;
 /

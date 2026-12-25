@@ -5,6 +5,7 @@
 -- design substitution variable is 'classic' (the default), so the prologue
 -- and the epilogue can always @@-include exactly one file each.  It emits
 -- nothing: a classic report is byte-identical to a report from before the
--- design option existed.  See awr_trend.sql (the dsg inline view) and
+-- design option existed.  The explorer driver also takes it for a part its
+-- page does not need (ix_look, page_echarts).  See awr_trend.sql (the dsg inline view) and
 -- sql/lib/design_head.sql / design_tail.sql for the other designs.
 --

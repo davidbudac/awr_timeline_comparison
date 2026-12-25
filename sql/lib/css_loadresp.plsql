@@ -10,9 +10,6 @@
 --
 BEGIN
     DBMS_OUTPUT.PUT_LINE('<style>');
-    DBMS_OUTPUT.PUT_LINE('/* css_loadresp: styles of section 20 (Load vs response time).  Every');
-    DBMS_OUTPUT.PUT_LINE('   selector starts with #load-response; colours are the report''s tokens,');
-    DBMS_OUTPUT.PUT_LINE('   so the theme toggle and the quiet / dashboard designs restyle it. */');
     DBMS_OUTPUT.PUT_LINE('#load-response .lr-chart{display:none;margin:var(--s3) 0 var(--s2)}');
     DBMS_OUTPUT.PUT_LINE('#load-response.lr-js .lr-chart{display:block}');
     DBMS_OUTPUT.PUT_LINE('#load-response .lr-ctl{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s4);align-items:center;margin-bottom:var(--s2)}');

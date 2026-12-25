@@ -337,13 +337,54 @@ check_oracle_env() {
 # //host/path as a URL, so only genuine local file paths get inlined.
 is_url() { local v="${1,,}"; [[ "$v" == http://* || "$v" == https://* || "$v" == //* ]]; }
 
+# pack_lib <libfile> <tmpfile> — the library as one packed element (id
+# "awr-lib"): gzip, then 9 bytes as 11 printable characters, as
+# sql/lib/pack.plsql writes the page.  AWR_Z.page() in
+# sql/lib/src/js_unpack.js opens it.  Fails, printing nothing, without gzip
+# or od.
+pack_lib() {
+    local gz="$2" n
+    command -v gzip >/dev/null 2>&1 && command -v od >/dev/null 2>&1 || return 1
+    gzip -9 < "$1" > "$gz" && [[ -s "$gz" ]] || { rm -f "$gz"; return 1; }
+    n=$(( $(wc -c < "$gz") ))
+    {
+        od -An -v -tu1 < "$gz"
+        printf '%s\n' 0 0 0 0 0 0 0 0
+    } | awk -v n="$n" '
+        BEGIN {
+            for (i = 32; i < 127; i++) if (i != 60) abc = abc sprintf("%c", i)
+            for (i = 0; i < 8836; i++) two[i] = substr(abc, int(i / 94) + 1, 1) substr(abc, i % 94 + 1, 1)
+            print "<script type=\"text/plain\" class=\"awr-z\" id=\"awr-lib\" data-n=\"" n "\">"
+        }
+        {
+            for (f = 1; f <= NF; f++) {
+                b[k++] = $f
+                if (k < 9) continue
+                k = 0
+                # 72 bits as three times 24; divided by 94 * 94 five times
+                x = (b[0] * 256 + b[1]) * 256 + b[2]
+                y = (b[3] * 256 + b[4]) * 256 + b[5]
+                z = (b[6] * 256 + b[7]) * 256 + b[8]
+                s = ""
+                for (i = 0; i < 5; i++) {
+                    q = int(x / 8836); y += (x - q * 8836) * 16777216; x = q
+                    q = int(y / 8836); z += (y - q * 8836) * 16777216; y = q
+                    q = int(z / 8836); s = two[z - q * 8836] s; z = q
+                }
+                line = line substr(abc, z + 1, 1) s
+                if (++g % 200 == 0) { print line "."; line = "" }
+            }
+        }
+        END { if (line != "") print line "."; print "</script>" }'
+    rm -f "$gz"
+}
+
 # inline_echarts <html> <libfile> — replace the single
 #   <script src="<libfile>" ...></script>
-# line that awr_trend.sql emitted with an inline  <script>...file bytes...</script>,
-# turning the report into one self-contained, offline-capable HTML file.  The
-# HTML is split at the marker line and the library is spliced between head and
-# tail; the (often 1 MB single-line) minified blob flows through `cat`, so no
-# tool ever has to parse it line-by-line.
+# line that sql/lib/page_head.sql emitted with the library itself, turning the
+# report into one self-contained, offline-capable HTML file.  The HTML is
+# split at the marker line and the packed library is spliced between head and
+# tail; without gzip its bytes go in as they are, in a plain <script>.
 inline_echarts() {
     local html="$1" lib="$2" marker lineno
     marker="src=\"$lib\""
@@ -355,9 +396,11 @@ inline_echarts() {
     fi
     {
         head -n "$((lineno - 1))" "$html"
-        printf '<script>\n'
-        cat "$lib"
-        printf '\n</script>\n'
+        pack_lib "$lib" "$html.lib" || {
+            printf '<script>\n'
+            cat "$lib"
+            printf '\n</script>\n'
+        }
         tail -n "+$((lineno + 1))" "$html"
     } > "$html.inlining" && mv "$html.inlining" "$html"
     echo "Inlined ECharts ($lib) into $(basename "$html") — report is self-contained."

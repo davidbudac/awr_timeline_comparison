@@ -71,7 +71,7 @@ smoke test that works on any generated report but a tidy one,
   driver as two separate commands.
 - **A `;` at the end of an inline `--` comment** ends a top-level SQL
   statement early (ORA-00936). Harmless inside PL/SQL blocks (lint check
-  37).
+  38).
 - **Any bare `SELECT` leaks into the HTML** (the spool is on). Emit markup
   with `DBMS_OUTPUT.PUT_LINE` and pass user-visible strings (SQL text, names)
   through `DBMS_XMLGEN.CONVERT`.
@@ -110,6 +110,23 @@ smoke test that works on any generated report but a tidy one,
 fails on a stale file). CSS alias tokens (`--surface`, `--line`, ...) are
 declared on `body`, not `:root`, or the dark theme never reaches them.
 
+## The packed page
+
+The file a report run writes holds the page compressed. `awr_trend.sql` includes
+`sql/lib/page_head.sql`, then everything prints as ever, but the lines collect in
+the session's memory; `sql/lib/pack_page.sql` packs them into one element and
+`AWR_Z` (`sql/lib/src/js_unpack.js`) writes the page from it, unchanged.
+`sql/lib/pack.plsql` describes the format.
+
+- A section prints with `DBMS_OUTPUT.PUT_LINE` and must not
+  `SET SERVEROUTPUT` (lint check 37).
+- `python3 tools/unpack_report.py report.html > plain.html` gives the plain page
+  back, for an editor, grep or diff.
+- `demo/awrdemo/pack.py` is the Python twin; `tools/js_explorer_tests.js` holds
+  the reader to it, value by value.
+- Comments and indentation in `src/` cost nothing in a report: the generators
+  drop them.
+
 ## The explorer report
 
 `awr_explorer.sql` (`REPORT=explorer`) splits the work the other way round:
@@ -117,18 +134,18 @@ SQL extracts, the page compares. With `DESIGN=classic` the result has to be the
 classic report, line by line, for any window: a change to a section is a change
 in both places. The default page, tidy, shows the same numbers as rows.
 
-- `sql/explorer/NN_*.sql` each print one data part: tab-separated tables,
-  gzipped, as base64 in a `script.awr-part` element, one row per AWR snapshot
-  interval, no windows, no scoring. `sql/lib/ix_put.plsql` describes the format
-  and holds the snapshot list, the deltas and the writer.
+- `sql/explorer/NN_*.sql` each print one data part: tables with one row per AWR
+  snapshot interval, no windows, no scoring, packed by column into one element.
+  `sql/lib/ix_put.plsql` describes the format and holds the snapshot list, the
+  deltas and the writer.
 - `sql/explorer/src/20_world.js` reads the tables and resolves the windows
   (the rules of `windows_cte.sql`). `src/NN_sXX_*.js` print the HTML of
   `sql/XX_*.sql` from it, one file per section, with the shared rules
   (`policy_bucket()`, the finding cards, the number formats) in
   `15_helpers.js` and `3x_*.js`. None of it touches the DOM; it runs in node.
 - `src/90_page.js` puts the page together and writes it, with the classic
-  report's own head, styles and scripts, which `awr_explorer.sql` prints into
-  `<template>` elements. `src/91_compare.js` is the Compare panel, `css_ix.css`
+  report's own head, styles and scripts, which `awr_explorer.sql` prints after
+  `<!--ix NAME-->` lines. `src/91_compare.js` is the Compare panel, `css_ix.css`
   its styles.
 - `python3 tools/explorer_build.py` turns `src/` into `sql/explorer/app.plsql`,
   and refreshes `src/12_literals.js`: the fixed texts and scripts of the
@@ -140,7 +157,7 @@ in both places. The default page, tidy, shows the same numbers as rows.
   `DESIGN=classic` as it does on a classic report. On a database, compare a classic report and an explorer page
   for the same window.
 - `DESIGN=tidy`, the default, is a second page on the same data: `src_tidy/` becomes
-  `sql/explorer/tidy.plsql` and is loaded after `app.plsql`; its styles are
+  `sql/explorer/tidy.plsql`, printed behind `app.plsql`; its styles are
   `sql/lib/src/css_tidy.css`; `page_tidy.sql` and `page_classic.sql` hold what
   the driver prints around either page. `10_rows.js` takes every number,
   score and severity from the functions of the classic sections and never

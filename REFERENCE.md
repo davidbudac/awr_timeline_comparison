@@ -223,8 +223,8 @@ work in both reports. In SQL\*Plus, `@awr_explorer.sql` is this report and
 
 Good to know:
 
-- The file is bigger, about 5 to 15 MB for 8 weeks, and needs a browser from
-  2023 or newer with JavaScript on.
+- The file is bigger than the classic one, about 2 to 7 MB for 8 weeks. Both
+  need a browser from 2023 or newer with JavaScript on.
 - The plan history chart of a statement covers the loaded days. Its table and
   "first seen" cover the whole AWR retention.
 - ASH samples are loaded per minute, so a window that starts between two
@@ -389,8 +389,8 @@ Notes:
   SQL\*Plus block flags this with an `# NB:` note.
 - The inlined file is read as-is; pin a version you trust. This toolkit is
   tested against ECharts 5.
-- This adds roughly the size of `echarts.min.js` (~1 MB) to each generated
-  report.
+- This adds about 0.4 MB to each generated report (the library is compressed in
+  the file; without `gzip` on the machine it goes in as it is, 1 MB).
 
 ### Archive the output (zip)
 
@@ -529,7 +529,7 @@ of the same numbers:
 The top-bar switch remembers your choice in `localStorage`; a link can
 force a view with `#view=summary|timeline|all`. Any link to a row in
 another view switches to that view, opens whatever folds it and flashes
-the row. With JavaScript off, every section shows, stacked.
+the row. The page needs JavaScript.
 
 **Activity, whole span** opens the Timeline and All sections views and
 follows the verdict in Summary: two stacked charts of ASH active sessions across the whole compared span on one time
@@ -615,7 +615,8 @@ notes.
 The finding cards are also in the page as data: one
 `<script type="application/json" id="awr-findings">` block (schema 1; it is
 never executed and nothing in the page reads it), so a scheduler or ticket
-system need not scrape the HTML. Run it with `REPORT=classic`: the default
+system need not scrape the HTML. The rest of the page is compressed in the file;
+`python3 tools/unpack_report.py report.html` prints it as plain HTML. Run it with `REPORT=classic`: the default
 report computes its findings in the browser, so they are not in the file. It holds `report` (version, run_id,
 db_name, dbid, host, target_end, win_hours, step_hours, weeks_back,
 valid_prior_windows, template, inst_num), `counts` (cards, large, moderate)
@@ -753,8 +754,7 @@ wait-event colours never change.
   finding, metric, event, SQL id, segment, file or parameter row, and can
   filter every table. Timeline and All sections are the same as classic.
 
-With JavaScript off the classic report's dashboard falls back to the quiet
-look with every section stacked. Live examples:
+Live examples:
 [tidy](https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db_explorer.html),
 [classic](https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db.html),
 [quiet](https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db_quiet.html),
@@ -997,6 +997,10 @@ SQL> @side/create_weekly_baselines.sql
 │       ├── timeline.plsql           -- Timeline lane rows
 │       ├── js_wingrid.plsql / js_timeline.plsql / js_microstrip.plsql
 │       │                            -- client scripts, generated from src/*.js by tools/js2plsql.sh
+│       ├── page_head.sql / page_open.sql / pack_page.sql
+│       │                            -- the report file around the packed page
+│       ├── page_echarts.sql         -- the tag that loads ECharts (not in the tidy page)
+│       ├── pack.plsql               -- packs text and columns of numbers into one element
 │       ├── ix_put.plsql             -- explorer: snapshots, deltas, packed output of a data part
 │       ├── css_ix.plsql             -- explorer: the Compare panel's styles (generated too)
 │       ├── js_markers.plsql         -- inits window.AWR_MARKERS + AWR_markLine()
@@ -1021,7 +1025,7 @@ SQL> @side/create_weekly_baselines.sql
 │   └── create_weekly_baselines.sql -- optional, AWR baselines (writes)
 ├── server/                          -- optional fleet scheduler web app (Python stdlib)
 ├── vendor/                          -- pinned ECharts + Geist fonts (offline use) and their licenses
-├── tools/                           -- check.sh (CI), script generators, JS unit tests
+├── tools/                           -- check.sh (CI), script generators, JS unit tests, unpack_report.py
 ├── demo/                            -- synthetic demo report generator + browser smoke test (docs only)
 ├── docs/                            -- project website (GitHub Pages), example reports
 └── reports/                         -- generated HTML files
@@ -1045,7 +1049,8 @@ SQL> @side/create_weekly_baselines.sql
   The DBIDs to read are chosen from the AWR data, see "Which AWR history
   is read".
 - Because every number is recomputed on each run, comparing the HTML of
-  two runs is the only way to look at historical output — there is no
+  two runs (`tools/unpack_report.py` prints it) is the only way to look at
+  historical output — there is no
   scratch schema to query. If you need persisted facts, pipe the
   generated HTML through a parser or spool the relevant
   `DBA_HIST_*` queries yourself.

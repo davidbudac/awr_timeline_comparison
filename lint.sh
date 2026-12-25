@@ -41,7 +41,7 @@ while IFS= read -r hit; do
     file=${hit%%:*}; rest=${hit#*:}; lineno=${rest%%:*}
     inc=$(sed -E 's/^[^:]+:[0-9]+:[[:space:]]*//' <<<"$hit")
     case "$inc" in
-        @@sql/*|@@~template_dir/*|@@~marker_include*|@@~sqlmon_include*|@@~design_head*|@@~design_tail*|@@~chk_next*|@@~ix_page*|@@~ix_look*) : ;;
+        @@sql/*|@@~template_dir/*|@@~marker_include*|@@~sqlmon_include*|@@~design_head*|@@~design_tail*|@@~chk_next*|@@~ix_page*|@@~ix_look*|@@~page_echarts*) : ;;
         *) finding include-path "$file:$lineno" \
              "include '$inc' does not resolve from the project root; use @@sql/lib/<file> or @@~template_dir/<file> (see CONTRIBUTING.md)";;
     esac
@@ -643,7 +643,25 @@ for k in req opt; do
 done
 
 # ----------------------------------------------------------------------
-# 37. A comment that ends in ";" inside a top-level SQL statement.  SQL*Plus
+# 37. The packed page.  Between sql/lib/page_open.sql and
+#     sql/lib/pack_page.sql the output collects in the session's memory, so
+#     no file included there may SET SERVEROUTPUT: SQL*Plus would print what
+#     is there, unpacked and before its place.  Only those two set it (and
+#     the drivers, once, before the page).
+# ----------------------------------------------------------------------
+while IFS= read -r line; do
+    finding serveroutput "$(cut -d: -f1,2 <<<"$line")" "SET SERVEROUTPUT inside the packed page (see sql/lib/page_open.sql)"
+done < <(find sql -type f \( -name '*.sql' -o -name '*.plsql' \) ! -path 'sql/fleet/*' ! -path 'sql/check/*' ! -name page_open.sql ! -name pack_page.sql -print \
+    | sort | xargs grep -n -i -E '^[[:space:]]*SET[[:space:]].*SERVEROUT' /dev/null 2>/dev/null)
+for f in awr_trend.sql awr_explorer.sql; do
+    [ "$(grep -c -i -E '^[[:space:]]*SET[[:space:]]+SERVEROUT' "$f")" = 1 ] || finding serveroutput "$f" "one SET SERVEROUTPUT, before the page"
+    for inc in page_head pack_page; do
+        grep -q "^@@sql/lib/$inc.sql" "$f" || finding packed-page "$f" "does not include sql/lib/$inc.sql"
+    done
+done
+
+# ----------------------------------------------------------------------
+# 38. A comment that ends in ";" inside a top-level SQL statement.  SQL*Plus
 #     ends the statement there (it does not know comments when it looks for
 #     the ";"), and the run stops with ORA-00936 and an empty log.  Inside a
 #     PL/SQL block, which ends at "/", it is harmless.  dbid_resolve.sql is

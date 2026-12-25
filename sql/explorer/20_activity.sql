@@ -22,7 +22,6 @@
 -- Consumed substitution variables: ix_cell + those of sql/lib/ix_put.plsql.
 --
 SET DEFINE '~'
-SET SERVEROUTPUT ON SIZE UNLIMITED
 
 DECLARE
     c_raw CONSTANT VARCHAR2(2000) := q'[
@@ -95,14 +94,14 @@ BEGIN
             SELECT q, di, m, tb, pb FROM c
             WHERE  q IN (SELECT q FROM c WHERE (r_t <= 5 AND tb > 0) OR (r_p <= 5 AND pb > 0)))
         ORDER BY q, di, m]');
-    ix_tab('svc', 'name', q'[
+    ix_tab('svc', 'name:x', q'[
         SELECT TO_CHAR(service_name_hash), 0, 0, MAX(service_name)
-        FROM   dba_hist_service_name WHERE dbid IN (~dbid_list) GROUP BY service_name_hash ORDER BY 1]', TRUE, TRUE);
-    ix_tab('usr', 'name', q'[
-        SELECT TO_CHAR(user_id), 0, TO_NUMBER(SYS_CONTEXT('USERENV', 'CON_ID')), username FROM all_users ORDER BY 1]', TRUE, TRUE);
-    ix_tab('con', 'name', q'[
+        FROM   dba_hist_service_name WHERE dbid IN (~dbid_list) GROUP BY service_name_hash ORDER BY 1]', TRUE);
+    ix_tab('usr:a', 'name:x', q'[
+        SELECT TO_CHAR(user_id), 0, TO_NUMBER(SYS_CONTEXT('USERENV', 'CON_ID')), username FROM all_users ORDER BY 1]', TRUE);
+    ix_tab('con', 'name:x', q'[
         SELECT TO_CHAR(con_id), 0, 0, MAX(pdb_name) KEEP (DENSE_RANK LAST ORDER BY open_time)
-        FROM   dba_hist_pdb_instance WHERE dbid IN (~dbid_list) GROUP BY con_id ORDER BY 1]', TRUE, TRUE);
+        FROM   dba_hist_pdb_instance WHERE dbid IN (~dbid_list) GROUP BY con_id ORDER BY 1]', TRUE);
     ix_close('activity');
 END;
 /

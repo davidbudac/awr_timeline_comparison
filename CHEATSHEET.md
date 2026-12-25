@@ -478,7 +478,7 @@ the local-path recipes below work out of a fresh clone with no internet. See
 ECHARTS=vendor/echarts.min.js REPORT=classic ./run_awr_trend.sh user/pw@svc
 ```
 The wrapper splices the library into the finished HTML, so the one `.html`
-renders every chart with no network at all (adds ~1 MB to the file).
+renders every chart with no network at all (adds ~0.4 MB to the file).
 
 ### Internal mirror — no inlining, works on the pure-SQL\*Plus path too
 ```bash

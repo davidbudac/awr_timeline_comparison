@@ -98,4 +98,4 @@ body.ix-busy .ix-panel { opacity:.6; pointer-events:none; }
 .ix-chips button[aria-pressed="true"] { background:repeating-linear-gradient(135deg,var(--skip-bg) 0 4px,var(--panel) 4px 8px); color:var(--muted); text-decoration:line-through; }
 .ix-chips button:disabled { cursor:default; color:var(--skip); border-style:dashed; }
 
-@media print { body > section.ix-panel, #ix-toggle, #ix-boot { display:none; } .topbar .win.ix-pill { border:0; padding:0; margin:0; } }
+@media print { body > section.ix-panel, #ix-toggle { display:none; } .topbar .win.ix-pill { border:0; padding:0; margin:0; } }

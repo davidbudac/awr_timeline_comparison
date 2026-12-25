@@ -32,6 +32,9 @@ node demo/verify_explorer.js /tmp/x.html shots/                  # and one for i
 #   T=$(mktemp -d); (cd $T && npm i playwright@1.55); NODE_PATH=$T/node_modules node demo/verify_report.js ...
 ```
 
+The files hold the page packed, as a real report does. To look at or diff the
+HTML: `python3 tools/unpack_report.py docs/examples/demo_busy_db.html`.
+
 ## How it stays faithful to the real report
 
 * **Chrome is lifted, not copied.** `awrdemo/chrome.py` evaluates the
