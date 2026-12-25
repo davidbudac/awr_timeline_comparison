@@ -156,5 +156,5 @@ mods.s12_param_changes = (function () {
     L.push('<!-- AWR-SECTION: ' + TAG + ' END -->');
     return L.join('\n');
   }
-  return { emit };
+  return { _pv_txt, emit };
 })();

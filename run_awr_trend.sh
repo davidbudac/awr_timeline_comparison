@@ -69,7 +69,7 @@
 #   ARCHIVE=zip ./run_awr_trend.sh user/pw@svc AUTO
 #   # Skip the SQL Monitor section (DBA_HIST_REPORTS can be slow to read):
 #   SQLMON=N ./run_awr_trend.sh user/pw@svc AUTO
-#   # Another look for the report (classic / quiet / dashboard):
+#   # Another look for the report (tidy / classic / quiet / dashboard):
 #   DESIGN=dashboard ./run_awr_trend.sh user/pw@svc AUTO
 #   # One fixed comparison, scored in the database (a smaller file):
 #   REPORT=classic ./run_awr_trend.sh user/pw@svc
@@ -147,9 +147,13 @@ DEF_PROFILE_DAYS='0'
 : "${SQLMON:=}"
 
 # The report's look travels in the DESIGN environment variable (an env var
-# for the same reason).  Presentation only -- every number and section is in
-# all three:
-#   empty / classic   the classic look (default; unchanged)
+# for the same reason).  Presentation only -- every number is in all of them:
+#   tidy              one quiet page of rows: every change on one shared scale,
+#                     each row opens to its evidence.  REPORT=explorer only,
+#                     and its default; draws its own charts, so ECHARTS does
+#                     not matter
+#   classic           rail, finding cards, Summary / Timeline / All sections;
+#                     the default for REPORT=classic
 #   quiet  (or a)     same layout, neutral shadcn-like skin (zinc, Geist)
 #   dashboard (c)     that skin + a scan-first Summary: KPI cards, the
 #                     findings as an expandable table, a Ctrl+K "Jump to"
@@ -249,10 +253,14 @@ Environment variables:
                 minutes on a busy DB).  Empty/Y (default) = run it.
                 e.g. SQLMON=N
   DESIGN        the report's look (presentation only, same numbers):
-                classic (default) | quiet | dashboard.  quiet = the same
-                layout in a neutral, shadcn-like skin; dashboard = that skin
-                plus KPI cards, an expandable findings table and a Ctrl+K
-                "Jump to" palette instead of the left rail.  e.g. DESIGN=quiet
+                tidy | classic | quiet | dashboard.  tidy = one quiet page of
+                rows, every change on one shared scale, each row opens to its
+                evidence (the default; REPORT=explorer only); classic = a
+                rail, finding cards and three views (the default for
+                REPORT=classic); quiet = the classic layout in a neutral,
+                shadcn-like skin; dashboard = that skin plus KPI cards, an
+                expandable findings table and a Ctrl+K "Jump to" palette
+                instead of the left rail.  e.g. DESIGN=classic
   DBIDS         which AWR DBID(s) to read, one or a comma list.  Empty
                 (default) = chosen from the data; when two histories cover
                 the same time (a PDB with its own snapshots also sees the
@@ -392,14 +400,28 @@ norm_dbids() {
     printf '%s\n' "$v"
 }
 
-# norm_design <value> -- prints classic / quiet / dashboard for DESIGN;
-# exits 1 on anything else (the driver would abort on it too).
+# def_design <report> -- the look a report gets when DESIGN is empty (the
+# drivers resolve an empty design the same way).
+def_design() {
+    if [[ "$1" == classic ]]; then echo classic; else echo tidy; fi
+}
+
+# norm_design <value> <report> -- prints tidy / classic / quiet / dashboard for
+# DESIGN; exits 1 on anything else (the driver would abort on it too), and on
+# tidy for the classic report, which has no such page.
 norm_design() {
     case "${1,,}" in
-        ''|classic)        echo classic ;;
+        '')                def_design "$2" ;;
+        classic)           echo classic ;;
         quiet|a)           echo quiet ;;
         dashboard|dash|c)  echo dashboard ;;
-        *) echo "error: DESIGN='$1' must be classic (default), quiet or dashboard." >&2
+        tidy)
+            if [[ "$2" == classic ]]; then
+                echo "error: DESIGN=tidy is a look of the explorer report; drop REPORT=classic or pick classic, quiet or dashboard." >&2
+                return 1
+            fi
+            echo tidy ;;
+        *) echo "error: DESIGN='$1' must be tidy, classic, quiet or dashboard (empty = the report's default)." >&2
            return 1 ;;
     esac
 }
@@ -436,9 +458,10 @@ report_desc() {
 
 design_desc() {
     case "$1" in
-        classic)   echo "the classic look" ;;
-        quiet)     echo "same layout, neutral shadcn-like skin" ;;
+        classic)   echo "a rail, finding cards, Summary / Timeline / All sections" ;;
+        quiet)     echo "the classic layout in a neutral, shadcn-like skin" ;;
         dashboard) echo "KPI cards, expandable findings table, Ctrl+K palette" ;;
+        tidy)      echo "one quiet page of rows, every change on one shared scale" ;;
     esac
 }
 
@@ -612,9 +635,9 @@ run_report() {
     local ARCHIVE_FMT
     ARCHIVE_FMT="$(resolve_archive_fmt "$ARCHIVE")" || return 2
     SQLMON="$(norm_sqlmon "$SQLMON")" || return 2
-    DESIGN="$(norm_design "$DESIGN")" || return 2
     DBIDS="$(norm_dbids "$DBIDS")" || return 2
     REPORT="$(norm_report "$REPORT")" || return 2
+    DESIGN="$(norm_design "$DESIGN" "$REPORT")" || return 2
     HISTORY_DAYS="$(norm_history_days "$HISTORY_DAYS")" || return 2
 
     local DRIVER='awr_trend.sql'
@@ -650,7 +673,7 @@ DEFINE profile_days = ${PROFILE_DAYS}
 DEFINE markers = '${MARKERS}'
 DEFINE echarts = '${ECHARTS}'
 DEFINE sqlmon = '${SQLMON:-Y}'
-DEFINE design = '${DESIGN:-classic}'
+DEFINE design = '${DESIGN}'
 DEFINE history_days = ${HISTORY_DAYS}
 @@${DRIVER}
 EXIT
@@ -672,8 +695,9 @@ EOF
     # When the run succeeded and `echarts` is a LOCAL FILE path (not empty,
     # not a URL), inline its bytes into the just-generated report so the HTML
     # is fully self-contained and renders charts offline.  URLs and the
-    # empty/CDN default are left exactly as the driver emitted them.
-    if [[ "$rc" -eq 0 && -n "$ECHARTS" ]] && ! is_url "$ECHARTS"; then
+    # empty/CDN default are left exactly as the driver emitted them.  Design
+    # tidy uses no ECharts at all.
+    if [[ "$rc" -eq 0 && -n "$ECHARTS" && "$DESIGN" != tidy ]] && ! is_url "$ECHARTS"; then
         if [[ -r "$ECHARTS" ]]; then
             [[ -n "$newest" ]] && inline_echarts "$newest" "$ECHARTS"
         else
@@ -726,7 +750,7 @@ v_posdec()    { { [[ "$1" =~ ^([0-9]+|[0-9]*\.[0-9]+|[0-9]+\.[0-9]*)$ ]] && [[ "
                   && return 0; echo "  -> enter a positive number (e.g. 1, or 0.25 for 15 min)." >&2; return 1; }
 v_step_unit() { case "$1" in h|d|w) return 0;; esac; echo "  -> enter h, d or w." >&2; return 1; }
 v_cadence()   { [[ "$1" =~ ^[1-4]$ ]] && return 0; echo "  -> enter 1, 2, 3 or 4." >&2; return 1; }
-v_design()    { case "$1" in 1|2|3|classic|quiet|dashboard) return 0;; esac; echo "  -> enter 1, 2 or 3 (or classic / quiet / dashboard)." >&2; return 1; }
+v_design()    { case "$1" in 1|2|3|classic|quiet|dashboard) return 0;; 4|tidy) [[ "$REPORT" == explorer ]] && return 0;; esac; echo "  -> enter one of the numbers above, or a name." >&2; return 1; }
 v_report()    { case "$1" in 1|2|classic|explorer) return 0;; esac; echo "  -> enter 1 or 2 (or classic / explorer)." >&2; return 1; }
 v_history_days() { norm_history_days "$1" >/dev/null; }
 v_dbids()     { norm_dbids "$1" >/dev/null; }
@@ -812,7 +836,7 @@ choose_cadence() {
 
 # Sets REPORT (and HISTORY_DAYS for the explorer) from a numbered menu.
 choose_report() {
-    local cur=1 choice
+    local cur=1 choice was="$REPORT"
     [[ "$REPORT" == classic ]] && cur=2
     echo "${BOLD}-- Report --${RST}"
     echo "  1) explorer   $(report_desc explorer)"
@@ -822,6 +846,8 @@ choose_report() {
         1|explorer) REPORT=explorer;;
         2|classic)  REPORT=classic;;
     esac
+    # a look left at the default follows the report
+    [[ "$DESIGN" == "$(def_design "$was")" ]] && DESIGN="$(def_design "$REPORT")"
     if [[ "$REPORT" == explorer ]]; then
         prompt_value HISTORY_DAYS "Days of AWR to load (58 = 8 weeks and 2 days)" "$HISTORY_DAYS" v_history_days
         HISTORY_DAYS="$(norm_history_days "$HISTORY_DAYS")"
@@ -831,19 +857,19 @@ choose_report() {
 
 # Sets DESIGN from a numbered menu (accepts a number or the name).
 choose_design() {
-    local cur=1 choice
-    case "$DESIGN" in quiet) cur=2;; dashboard) cur=3;; esac
+    # tidy is a page of the explorer report only
+    local -a looks=(classic quiet dashboard)
+    [[ "$REPORT" == explorer ]] && looks=(tidy "${looks[@]}")
+    local cur=1 i choice
     echo
-    echo "${BOLD}Design${RST} — the report's look (every number is in all three):"
-    echo "  1) classic    $(design_desc classic)"
-    echo "  2) quiet      $(design_desc quiet)"
-    echo "  3) dashboard  $(design_desc dashboard)"
-    prompt_value choice "Choose 1-3" "$cur" v_design
-    case "$choice" in
-        1|classic)   DESIGN=classic;;
-        2|quiet)     DESIGN=quiet;;
-        3|dashboard) DESIGN=dashboard;;
-    esac
+    echo "${BOLD}Design${RST} — the report's look (every number is in all of them):"
+    for i in "${!looks[@]}"; do
+        [[ "${looks[$i]}" == "$DESIGN" ]] && cur=$((i + 1))
+        printf '  %d) %-10s %s\n' "$((i + 1))" "${looks[$i]}" "$(design_desc "${looks[$i]}")"
+    done
+    prompt_value choice "Choose 1-${#looks[@]}" "$cur" v_design
+    [[ "$choice" == [1-4] ]] && choice="${looks[$((choice - 1))]}"
+    DESIGN="$choice"
 }
 
 # Sets TEMPLATE from a numbered menu (accepts a number or the name).
@@ -916,7 +942,7 @@ build_shell_cmd() {
     [[ -n "$ECHARTS" ]] && out+="ECHARTS=$(shq "$ECHARTS") "
     [[ -n "$ARCHIVE" ]] && out+="ARCHIVE=$(shq "$ARCHIVE") "
     [[ "$SQLMON" == N ]] && out+="SQLMON=N "
-    [[ -n "$DESIGN" && "$DESIGN" != classic ]] && out+="DESIGN=$DESIGN "
+    [[ "$DESIGN" != "$(def_design "$REPORT")" ]] && out+="DESIGN=$DESIGN "
     [[ -n "$DBIDS" ]] && out+="DBIDS=$DBIDS "
     [[ "$REPORT" != "$DEF_REPORT" ]] && out+="REPORT=$REPORT "
     [[ "$REPORT" == explorer && "$HISTORY_DAYS" != "$DEF_HISTORY_DAYS" ]] && out+="HISTORY_DAYS=$HISTORY_DAYS "
@@ -952,7 +978,7 @@ DEFINE profile_days = ${PROFILE_DAYS}
 DEFINE markers = '${MARKERS}'
 DEFINE echarts = '${ECHARTS}'
 DEFINE sqlmon = '${SQLMON:-Y}'
-DEFINE design = '${DESIGN:-classic}'
+DEFINE design = '${DESIGN}'
 DEFINE history_days = ${HISTORY_DAYS}
 @@${driver}
 EXIT
@@ -1019,7 +1045,7 @@ print_summary() {
     [[ -n "$ECHARTS" ]] && printf '  %-14s %s\n' 'echarts' "$ECHARTS"
     [[ -n "$ARCHIVE" ]] && printf '  %-14s %s\n' 'archive' "$ARCHIVE"
     printf '  %-14s %s\n' 'sqlmon' "$([[ "$SQLMON" == N ]] && echo 'N  (SQL Monitor section skipped)' || echo 'Y')"
-    printf '  %-14s %s  %s%s%s\n' 'design' "${DESIGN:-classic}" "$DIM" "$(design_desc "${DESIGN:-classic}")" "$RST"
+    printf '  %-14s %s  %s%s%s\n' 'design' "$DESIGN" "$DIM" "$(design_desc "$DESIGN")" "$RST"
     [[ -n "$DBIDS" ]] && printf '  %-14s %s\n' 'dbids' "$DBIDS"
     echo "${BOLD}=================================================================${RST}"
     print_span_hint
@@ -1046,9 +1072,9 @@ seed_defaults() {
     TEMPLATE="$DEF_TEMPLATE"; DEBUG="$DEF_DEBUG"; MARKER_FILE="$DEF_MARKER_FILE"
     PROFILE_DAYS="$DEF_PROFILE_DAYS"
     SQLMON="$(norm_sqlmon "$SQLMON")" || exit 2
-    DESIGN="$(norm_design "$DESIGN")" || exit 2
     DBIDS="$(norm_dbids "$DBIDS")" || exit 2
     REPORT="$(norm_report "$REPORT")" || exit 2
+    DESIGN="$(norm_design "$DESIGN" "$REPORT")" || exit 2
     HISTORY_DAYS="$(norm_history_days "$HISTORY_DAYS")" || exit 2
 }
 

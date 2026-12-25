@@ -160,5 +160,5 @@ mods.s15_file_io = (function () {
     put('<!-- AWR-SECTION: 15_file_io END -->');
     return out.join('\n');
   }
-  return { emit };
+  return { _values, emit };
 })();

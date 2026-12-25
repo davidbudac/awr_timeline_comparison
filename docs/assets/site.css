@@ -412,7 +412,7 @@ tr.warn td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
 .recipe > p{font-size:14.5px;color:var(--fg-2)}
 
 .recipe h3{margin:0 0 2px}
-/* terminal output (start.html) and the band glyph */
+/* terminal output (start.html) and the change scale */
 .term pre{padding-right:14px;font-size:12.5px}
 .term .ok{color:var(--ok)} .term .no{color:var(--crit);font-weight:500} .term .nt{color:var(--warn)} .term b{font-weight:500}
 .rp-q{font-size:15px;color:var(--fg-2)}
@@ -432,11 +432,11 @@ tr.warn td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
 .glyph{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px 32px;align-items:center}
 .glyph p{font-size:15px;color:var(--fg-2)}
 .glyph text{font:12.5px var(--sans);fill:var(--muted);text-anchor:middle}
-.glyph .g0{fill:var(--skip-soft)} .glyph .g2{fill:var(--rule-strong)} .glyph .g1{fill:var(--bar)}
-.glyph .gt{stroke:var(--muted);fill:none} .glyph .gd{fill:var(--crit);stroke:var(--bg);stroke-width:2}
-.glyph .gd.moderate{fill:var(--warn)} .glyph .gd.low{fill:var(--ok)} .glyph .gd.ok{fill:var(--bg);stroke:var(--fg-2)}
-.glyph svg.live{cursor:ew-resize;touch-action:pan-y} .glyph .gn{fill:var(--fg);font-weight:600}
-.glyph .gs{margin-top:8px;min-height:3.2em} .gs b{font-weight:600} .gs .large{color:var(--crit)} .gs .moderate{color:var(--warn)} .gs .low,.gs .ok{color:var(--ok)}
+.glyph .g1{fill:var(--rule-strong)} .glyph .gt{stroke:var(--muted);fill:none} .glyph .gt.l{stroke:var(--rule)}
+.glyph .gl{stroke:var(--fg-2);stroke-width:2.5} .glyph .gl.large{stroke:var(--crit);opacity:.55} .glyph .gl.low{stroke:var(--accent);opacity:.55}
+.glyph .gd{fill:var(--crit)} .glyph .gd.low{fill:var(--accent)} .glyph .gd.ok{fill:var(--fg-2)}
+.glyph svg.live{cursor:ew-resize;touch-action:pan-y}
+.glyph .gs{margin-top:8px;min-height:3.2em} .gs b{font-weight:600} .gs .large{color:var(--crit)} .gs .low{color:var(--accent)}
 
 /* examples */
 .exgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}

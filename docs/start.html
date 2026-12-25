@@ -167,34 +167,34 @@ AWR history
           <div class="lcode term"><pre><b>Loaded:</b>    up to 58 days of AWR, scored when you open the file
 <b>Compare:</b>   'Change' at the top of the page picks any other hours or days
 <b>Open:</b>      /home/oracle/awr_timeline_comparison/reports/awr_explorer_ORCLPRD_&hellip;.html</pre></div>
-          <p>Copy the file to your desktop and open it in a browser. It needs a browser from 2023 or newer with JavaScript on. With <code>REPORT=classic</code> the database does the scoring for one fixed comparison, and the verdict also appears on the terminal.</p>
+          <p>Copy the file to your desktop and open it in a browser. It needs a browser from 2023 or newer with JavaScript on. With <code>REPORT=classic</code> the database does the scoring for one fixed comparison, and the verdict also appears on the terminal. That file has the <a href="examples/demo_busy_db.html">classic look</a>; <code>DESIGN=classic</code> gives it to the default report.</p>
         </div>
       </section>
       <section class="doc" id="read">
         <div class="doc-head"><h2>4. Read it</h2></div>
         <div class="doc-body">
-          <div class="tour" id="tour"><figure><a class="screen" href="examples/demo_busy_db.html"><img class="on-light" src="assets/shot_page.jpg" width="2040" height="1290" alt="The top of the demo report: verdict, the bar of extra DB time, counts, and the activity chart with release flags."><img class="on-dark" src="assets/shot_page_dark.jpg" width="2040" height="1290" alt="The top of the demo report: verdict, the bar of extra DB time, counts, and the activity chart with release flags." loading="lazy"></a>
+          <div class="tour" id="tour"><figure><a class="screen" href="examples/demo_busy_db_explorer.html"><img class="on-light" src="assets/shot_page.jpg" width="2040" height="1290" alt="The top of the demo report: DB time is up 56%, and all of the rise is wait; four weeks of active sessions by wait class with Release 4.2 marked; and the list of what moved, every change on one scale."><img class="on-dark" src="assets/shot_page_dark.jpg" width="2040" height="1290" alt="The top of the demo report: DB time is up 56%, and all of the rise is wait; four weeks of active sessions by wait class with Release 4.2 marked; and the list of what moved, every change on one scale." loading="lazy"></a>
           <figcaption>The demo report. Point at a step to see where it is, or click the picture to open the report.</figcaption></figure>
           <ol class="ol">
-            <li data-box="19 11.2 63 14.6"><p><b>Start with the sentence at the top.</b> It names the biggest change. &ldquo;Nothing moved beyond its normal range&rdquo; is an answer too: look outside the database.</p></li>
-            <li data-box="19 27.6 63.2 13.4"><p><b>Look at the bar under it.</b> It splits the added DB time by CPU and wait class. A solid part has a finding behind it; a hatched part grew but stayed normal.</p></li>
-            <li data-box=".9 34.1 15.6 20.9"><p><b>Open the finding cards, first one first.</b> They are sorted by the time they added. On the right of each card is the evidence, and every dotted name jumps to its row.</p></li>
-            <li data-box=".9 54.6 15.6 4.1"><p><b>Read &ldquo;What changed around it&rdquo;.</b> Plan changes and parameter changes sit there. If one of them explains a finding, it moves up next to it.</p></li>
-            <li data-box="73 1.2 12.4 4.2"><p><b>Switch to Timeline</b> in the top bar when you want to know since when. All sections has every number.</p></li>
+            <li data-box="14.4 10.6 66.2 13.3"><p><b>Start with the sentence at the top.</b> It names the biggest change and its likely source. &ldquo;Nothing moved, DB time is as usual&rdquo; is an answer too: look outside the database.</p></li>
+            <li data-box="14.4 33.2 84.1 35.5"><p><b>Look at the chart.</b> The weeks you compare with, hour by hour, coloured by wait class. The vertical line is the release.</p></li>
+            <li data-box="14.4 78.3 84.1 21.2"><p><b>Go down the rows of &ldquo;What moved&rdquo;.</b> They are sorted by the active sessions each one added. Open a row to see the statement, table, file and waits behind it.</p></li>
+            <li data-box="1.5 18.1 12.1 4.9"><p><b>Read &ldquo;What changed&rdquo;.</b> New plans and parameters, with the release before them. The rest of the list on the left is every wait, statement, segment and metric.</p></li>
+            <li data-box="65.9 .4 5.1 6.6"><p><b>Switch to Timeline</b> when you want to know since when: the same rows, one column per window.</p></li>
           </ol></div>
-          <figure><a class="screen" href="examples/demo_busy_db.html#f-io"><img class="on-light" src="assets/shot_io_next.jpg" width="1551" height="421" alt="The end of a finding card: what the pattern usually means, and a SELECT on dba_hist_sqlstat ready to copy." loading="lazy"><img class="on-dark" src="assets/shot_io_next_dark.jpg" width="1551" height="421" alt="The end of a finding card: what the pattern usually means, and a SELECT on dba_hist_sqlstat ready to copy." loading="lazy"></a>
-          <figcaption>Many cards end with what the pattern usually means and the next query to run, snapshot range filled in.</figcaption></figure>
+          <figure><a class="screen" href="examples/demo_busy_db_explorer.html#moved"><img class="on-light" src="assets/shot_next.jpg" width="1332" height="458" alt="Inside an open finding: what the pattern usually means, and a SELECT on dba_hist_sqlstat for the next step." loading="lazy"><img class="on-dark" src="assets/shot_next_dark.jpg" width="1332" height="458" alt="Inside an open finding: what the pattern usually means, and a SELECT on dba_hist_sqlstat for the next step." loading="lazy"></a>
+          <figcaption>Many findings say what the pattern usually means and carry the next query to run, snapshot range filled in.</figcaption></figure>
           <h3>Compare something else</h3>
-          <figure><a class="screen" href="examples/demo_busy_db_explorer.html"><img class="on-light" src="assets/shot_compare.jpg" width="1590" height="1217" alt="The Compare panel in the demo report: presets, the current window, the baseline, eight weeks of active sessions and a strip of days to leave out." loading="lazy"><img class="on-dark" src="assets/shot_compare_dark.jpg" width="1590" height="1217" alt="The Compare panel in the demo report: presets, the current window, the baseline, eight weeks of active sessions and a strip of days to leave out." loading="lazy"></a>
+          <figure><a class="screen" href="examples/demo_busy_db_explorer.html"><img class="on-light" src="assets/shot_compare.jpg" width="1956" height="1172" alt="The Compare panel in the demo report: presets, the current window, the baseline, eight weeks of active sessions and a strip of days to leave out." loading="lazy"><img class="on-dark" src="assets/shot_compare_dark.jpg" width="1956" height="1172" alt="The Compare panel in the demo report: presets, the current window, the baseline, eight weeks of active sessions and a strip of days to leave out." loading="lazy"></a>
           <figcaption><b>Change</b>, next to the window at the top, opens this panel. Your file holds weeks of history, so a new comparison needs no new run. Click a day to leave it out of the baseline.</figcaption></figure>
           <h3>The one symbol to know</h3>
           <div class="glyph" id="glyph">
-            <svg viewBox="0 0 420 62" role="img" aria-label="Band glyph: a scale from minus 4 to plus 8 sigma, shaded around zero, with a red dot at plus 6.1">
-              <rect x="10" y="14" width="400" height="10" rx="5" class="g0"/><rect x="76.7" y="14" width="133.3" height="10" class="g2"/><rect x="110" y="14" width="66.7" height="10" class="g1"/>
-              <path class="gt" d="M143.3 9v20M76.7 11v16M210 11v16M243.3 11v16"/>
-              <text x="143.3" y="48">usual</text><text x="76.7" y="48">&minus;2&sigma;</text><text x="210" y="48">+2&sigma;</text><text x="243.3" y="48">+3&sigma;</text><text x="346.7" y="48" class="gn">now</text><circle cx="346.7" cy="19" r="8" class="gd large"/>
+            <svg viewBox="0 0 420 62" role="img" aria-label="Change scale: times 1 to times 100, a grey block around times 1, and a red dot at times 4.5">
+              <path class="gt" d="M66.0 6v26"/><path class="gt l" d="M116.0 6v26M182.1 6v26M282.1 6v26M398.2 6v26"/><rect x="56.8" y="11" width="17.4" height="16" rx="2" class="g1"/>
+              <text x="66.0" y="50">&times;1</text><text x="116.0" y="50">&times;2</text><text x="182.1" y="50">&times;5</text><text x="282.1" y="50">&times;20</text><text x="398.2" y="50">&times;100</text>
+              <line class="gl large" x1="66.0" x2="174.5" y1="19" y2="19"/><circle cx="174.5" cy="19" r="8" class="gd large"/>
             </svg>
-            <div><p>Every scored row has it. The shaded zone is where the earlier windows put this metric, the dot is the current window. Drag it.</p><p class="gs"></p></div>
+            <div><p>Every row has it. &times;1 is the normal mean, the grey block is where the earlier windows were, the dot is the current window. Each doubling is the same distance, on every row. Drag the dot.</p><p class="gs"></p></div>
           </div>
         </div>
       </section>
@@ -231,7 +231,7 @@ AWR history
               <tr><td class="k" data-l="You see">The run stopped: ORA-00942 or ORA-06550</td><td class="n" data-l="Do">A grant is missing. The check prints the line a DBA has to run.</td></tr>
               <tr><td class="k" data-l="You see">Too little history to score this window</td><td class="n" data-l="Do">Fewer than 3 earlier windows were usable. Use the comparison the check suggests.</td></tr>
               <tr><td class="k" data-l="You see">A PDB report with no load profile or verdict</td><td class="n" data-l="Do">The PDB does not collect its own AWR. Connect to the CDB root, or turn on <code>awr_pdb_autoflush_enabled</code>.</td></tr>
-              <tr><td class="k" data-l="You see">&ldquo;Charts hidden&rdquo; in the report</td><td class="n" data-l="Do">Your browser cannot reach the chart library. Run with <code>ECHARTS=vendor/echarts.min.js</code> to put it in the file.</td></tr>
+              <tr><td class="k" data-l="You see">&ldquo;Charts hidden&rdquo; in the report</td><td class="n" data-l="Do">Only in the classic looks: your browser cannot reach the chart library. Run with <code>ECHARTS=vendor/echarts.min.js</code> to put it in the file.</td></tr>
               <tr><td class="k" data-l="You see">It sits in the sqlmon step for minutes</td><td class="n" data-l="Do">SQL Monitor history is slow to read on a busy database. Run with <code>SQLMON=N</code>.</td></tr>
             </tbody>
           </table></div>

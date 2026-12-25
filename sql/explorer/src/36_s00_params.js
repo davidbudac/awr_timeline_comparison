@@ -202,6 +202,7 @@ mods.s00_params = (function () {
     st.order = HL.card_order(new Map([...lead.keys()].map((g) => [g, [gsev.get(g), gz.get(g), imp.get(g) ?? null]])));
     st.lead = lead;
     st.gsev = gsev;
+    st.imp = imp;
     return st;
   }
   /* window.AWR_WIN (00_params.sql v_win_json). */

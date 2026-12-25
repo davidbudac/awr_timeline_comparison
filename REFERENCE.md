@@ -15,6 +15,7 @@ the [cheat sheet](CHEATSHEET.md).
   - [Archive the output (zip)](#archive-the-output-zip)
   - [Which AWR history is read](#which-awr-history-is-read)
 - [Read the report](#read-the-report)
+  - [The classic page](#the-classic-page)
   - [Summary](#summary)
   - [Machine-readable result](#machine-readable-result)
   - [Timeline](#timeline)
@@ -117,10 +118,10 @@ Or pass positional arguments to the shell wrapper (it sets all substitution vars
 ./run_awr_trend.sh user/pw@svc AUTO 1 4 10 0 1 w comprehensive N my_markers.sql  # annotate timelines with milestones
 ./run_awr_trend.sh user/pw@svc AUTO 1 4 10 0 1 w comprehensive Y '' 7  # + Day profile: each hour of the last 24 h vs the 7 prior days
 MARKERS='2026-06-10 09:00|Release 2.0' ./run_awr_trend.sh user/pw@svc  # file-free inline markers
-ECHARTS=vendor/echarts.min.js ./run_awr_trend.sh user/pw@svc           # self-contained / offline HTML
+ECHARTS=vendor/echarts.min.js REPORT=classic ./run_awr_trend.sh user/pw@svc  # chart library in the file (tidy needs none)
 ARCHIVE=zip ./run_awr_trend.sh user/pw@svc                             # also zip the finished report
 SQLMON=N ./run_awr_trend.sh user/pw@svc                                # skip SQL Monitor (slow DBA_HIST_REPORTS reads)
-DESIGN=dashboard ./run_awr_trend.sh user/pw@svc                        # another look: classic (default) / quiet / dashboard
+DESIGN=dashboard ./run_awr_trend.sh user/pw@svc                        # another look: tidy (default) / classic / quiet / dashboard
 REPORT=classic ./run_awr_trend.sh user/pw@svc                          # one fixed comparison, scored in the database
 ```
 
@@ -145,12 +146,12 @@ self-contained report" below).
 | `marker_file`| *(empty)*        | Optional path to a timeline-marker config file (milestones drawn as vertical dashed lines on the dated charts). Empty = no markers. See "Timeline markers" below |
 | `profile_days`| `0`             | Optional **Day profile** section: `N > 0` scores **each hour of the 24 h ending at `target_end`** against the same hour-of-day on the N prior days (1-day cadence, independent of `step`/`step_unit`) — an hour-of-day × metric heatmap, a per-metric line vs its prior-day band, and a 24-row table — so you can see *which hour of the day* changed. `0` = off (report byte-identical). z-scores need `N ≥ 3`. See "Day profile" below |
 | `MARKERS` *(env var)* | *(empty)* | File-free alternative to `marker_file`: inline `WHEN\|LABEL` milestones joined by `;;`. `marker_file` wins when both are set. See "Timeline markers" below |
-| `ECHARTS` *(env var)* | *(empty)* | Where the ECharts chart library loads from. Empty = public CDN (`cdn.jsdelivr.net`). An `http(s)` URL = used as-is (internal mirror). A local file path = inlined into the report for a single self-contained, offline-capable HTML file. See "Offline / self-contained report" below |
+| `ECHARTS` *(env var)* | *(empty)* | Where the ECharts chart library loads from; the default look, tidy, does not use it. Empty = public CDN (`cdn.jsdelivr.net`). An `http(s)` URL = used as-is (internal mirror). A local file path = inlined into the report for a single self-contained, offline-capable HTML file. See "Offline / self-contained report" below |
 | `ARCHIVE` *(env var)* | *(empty)* | Also zip/tar the finished report. Empty/`0`/`N`/`no`/`off` = disabled. `1`/`Y`/`yes`/`on`/`auto` = auto-pick zip, else tar+gzip, else plain tar. `zip`/`tgz`/`tar` force that format. See "Archive the output (zip)" below |
 | `SQLMON` *(env var)* / `sqlmon` *(DEFINE)* | `Y` | `N`/`no`/`0`/`off` skips the SQL Monitor section (18) and the verdict's SQL Monitor pills, so `DBA_HIST_REPORTS` is never read (its XML parsing can take minutes on a busy DB). The About line notes the skip |
 | `DBIDS` *(env var)* / `dbids` *(DEFINE)* | *(empty)* | Which AWR DBID(s) to read, one or a comma list. Empty = chosen from the data. See "Which AWR history is read" below |
 | `REPORT`, `HISTORY_DAYS` *(env vars)* | `explorer`, `58` | `explorer` loads that many days of AWR and compares in the page; the arguments above only set what it opens on. `REPORT=classic` writes one fixed comparison. See "Pick the comparison in the page" below |
-| `DESIGN` *(env var)* / `design` *(DEFINE)* | `classic` | The report's look; presentation only, every number, section and view is in all three. `classic` = the report as before (byte-identical). `quiet` = the same layout in a neutral, shadcn-like skin (zinc greys, the Geist typeface embedded, hairline borders, release flags without boxes, severity as a dot). `dashboard` = that skin plus a scan-first Summary: the verdict and KPI cards on top, the Activity charts one at a time (or both), every moved metric as a row you open in place with "What changed around it" beside the table, and a Ctrl+K "Jump to" palette instead of the left rail. An unknown name aborts the run. See "Report designs" below |
+| `DESIGN` *(env var)* / `design` *(DEFINE)* | `tidy`; `classic` with `REPORT=classic` | The report's look; presentation only, every number is in all of them. `tidy` (`REPORT=explorer` only) = one quiet page of rows, every change on one shared scale, each row opens to its evidence. `classic` = a rail, finding cards and three views. `quiet` = the same layout in a neutral, shadcn-like skin (zinc greys, the Geist typeface embedded, hairline borders, release flags without boxes, severity as a dot). `dashboard` = that skin plus a scan-first Summary: the verdict and KPI cards on top, the Activity charts one at a time (or both), every moved metric as a row you open in place with "What changed around it" beside the table, and a Ctrl+K "Jump to" palette instead of the left rail. An unknown name aborts the run. See "Report designs" below |
 
 `step` × `step_unit` defines the gap between adjacent comparison
 windows. `step=1, step_unit=w` (the default) reproduces the original
@@ -204,7 +205,7 @@ A change recomputes the whole report in a second or two.
 
 `REPORT=classic` writes `reports/awr_trend_….html` instead: the same report for
 one comparison, scored in the database. Same sections, policy table, floors and
-finding cards. Take it for a smaller file, or when a script reads the findings
+findings, in the [classic look](#the-classic-page). Take it for a smaller file, or when a script reads the findings
 from the HTML (see "Machine-readable result" below).
 
 | Setting | Default | Meaning |
@@ -276,7 +277,7 @@ Notes:
 - A malformed datetime is skipped (it becomes an HTML comment) rather than
   failing the run. Labels containing a single quote must double it
   (`'Bob''s change'`).
-- With the ECharts CDN blocked, markers still draw on the Timeline view and
+- In the classic looks with the ECharts CDN blocked, markers still draw on the Timeline view and
   the window bars (inline SVG) but not on the ECharts charts; the tables'
   micro strips never carry them.
 
@@ -304,11 +305,10 @@ SQL> @awr_trend.sql
 
 Output: `reports/awr_explorer_<DB>_<DBID>_<YYYYMMDDHH24MI>_run<run_id>.html`,
 or `awr_trend_…` for the classic report. Open it in a browser. The report is
-self-contained (one HTML file with inline CSS, JS and SVG for the Summary and
-Timeline views; by default the larger All-sections charts load ECharts from
-`cdn.jsdelivr.net` and degrade gracefully when the CDN is blocked).
-For a **fully offline** report — charts and all — see "Offline /
-self-contained report" below.
+self-contained: one HTML file with its styles, scripts and data. The default
+look needs no network. The classic looks load the library for their larger
+charts from `cdn.jsdelivr.net` and still show every table without it; see
+"Offline / self-contained report" below.
 
 ### Day profile (which hour of the day changed?)
 
@@ -345,26 +345,28 @@ console has the same feature as a per-DB heatmap band via
 
 ### Offline / self-contained report
 
-By default only one thing in the report reaches the network: the Apache
+The default look, tidy, draws every chart itself and never reaches the
+network; `ECHARTS` changes nothing in it. In the other looks and in
+`REPORT=classic` one thing does: the Apache
 ECharts library that draws the larger All-sections charts (wait stacked
 bars, top-SQL bump chart, per-SQL ASH cards, I/O trends, SQL Monitor
 scatter). The Summary and Timeline views — finding
 cards, window bars, band glyphs, micro strips, the Activity charts
 — are inline SVG/CSS and never need it. When the CDN is blocked the report
 still opens and every table renders; an amber "Charts hidden" banner
-explains why. To make the report render its charts with **no network at
+explains why. To make such a report render its charts with **no network at
 all**, set the `ECHARTS` environment variable (wrapper) or the `echarts`
 substitution variable (pure SQL\*Plus):
 
 ```bash
 # 1. Self-contained single file — inline a local ECharts into the report:
-ECHARTS=vendor/echarts.min.js ./run_awr_trend.sh user/pw@svc
+ECHARTS=vendor/echarts.min.js REPORT=classic ./run_awr_trend.sh user/pw@svc
 #    The wrapper splices the file's bytes into the finished HTML, so the
 #    one .html opens and charts offline with nothing else alongside it.
 
 # 2. Internal mirror — point the <script src> at your own host (no inlining):
 ECHARTS=https://artifacts.corp.example/echarts@5/echarts.min.js \
-    ./run_awr_trend.sh user/pw@svc
+    REPORT=classic ./run_awr_trend.sh user/pw@svc
 ```
 
 | `echarts` value | What happens |
@@ -466,6 +468,53 @@ To choose yourself: `DBIDS=3730626044 ./run_awr_trend.sh user/pw@pdb`, or
 itself.
 
 ## Read the report
+
+The page that opens by default (the **tidy** look) reads from the top:
+
+- **The answer.** One sentence with the biggest change, then its likely source.
+  A note follows when the baseline is thin or some windows were skipped.
+- **Active sessions**, hour by hour over the compared weeks, by wait class or by
+  wait event. Drag to zoom, click a name under the chart to see it alone.
+- **What moved.** One row per finding, ordered by the active sessions it added.
+  A row opens to its evidence (the statement, segment, file, waits and metrics
+  behind it), what the pattern usually means, a read-only query for the next
+  step, and its value in every window.
+- **What changed.** Plans and parameters that differ between the windows, with
+  the release before the change.
+- **Waits, Statements, Segments and files, Load and metrics.** Everything the
+  report compared, the moved rows first and the rest behind *Show the other N*.
+  The lists above each block choose what is ranked and by what: statements by
+  elapsed time, CPU, gets, reads or executions, in total or per run, also
+  grouped by schema, module or action.
+- **Diagnosis.** Questions with a one-line answer, each opening to its chart and
+  table: see [Diagnostic views](#diagnostic-views).
+- **How this is compared.** The rules, the snapshots behind each window and the
+  AWR view behind each figure.
+
+**One row, one scale.** *Normal range* is the mean of the earlier windows plus
+and minus 2 standard deviations, *Now* the current window. The chart starts at
+×1, the normal mean; each doubling is the same distance, on every row, so a
+longer line is a bigger change. The grey block is the normal range. Red means
+moved (moderate or large, see [the policy](#per-metric-policy-direction-and-floors)),
+blue moved in the good direction, grey inside the range or too small to matter.
+The bars on the right share one scale too: active sessions added, the full width
+is the rise in DB time.
+
+**Timeline**, the second view, shows the same rows with one column per window
+and the releases between them.
+
+**Search** (press `/`) finds any event, statement, segment, file, metric or
+parameter. **Copy summary** copies the findings as Markdown for a ticket.
+**Change** picks [another comparison](#pick-the-comparison-in-the-page). An
+address can open one row: `report.html#s-<sql_id>`, `#c-<sql_id>` for its plan,
+`#d-who`, `#view=timeline`. The page needs JavaScript and a screen about
+1280 px wide or more.
+
+### The classic page
+
+`DESIGN=classic`, `quiet` or `dashboard`, and every `REPORT=classic` file, show
+the same numbers as finding cards, sections and three views. The rest of this
+chapter, up to [Report designs](#report-designs-design), describes that page.
 
 A sticky **top bar** names the database and the **Current** window ("vs N
 prior windows, every 1w") and carries the view switch, **Copy summary**
@@ -624,7 +673,8 @@ and the Day profile.
 
 ### Diagnostic views
 
-Seven views answer the questions the tables leave open. Each is a row of the
+Seven views answer the questions the tables leave open. In tidy they are the
+rows of *Diagnosis*. In the classic page each is a row of the
 Summary's evidence library (one-line answer; open it in place) and a full
 section in All sections, next to the table it extends. All are inline SVG /
 HTML, so they work offline; each carries a computed **Reads as:** sentence
@@ -673,15 +723,19 @@ network or a re-run.
 
 ### Report designs (`DESIGN`)
 
-The same report comes in three looks, picked when you create it
+The same report comes in four looks, picked when you create it
 (`DESIGN=quiet ./run_awr_trend.sh …`, `DEFINE design = 'quiet'` in
 SQL\*Plus, or the configurator's Output step). Only the presentation
-changes: every number, section and view is in all three, and the Oracle
-wait-class / wait-event colours never change.
+changes: every number is in all of them, and the Oracle wait-class /
+wait-event colours never change.
 
-- **classic** (default): the report described above, byte-identical to a
-  run without the option.
-- **quiet**: the same layout, rail and views in a neutral, shadcn-like
+- **tidy** (default, `REPORT=explorer` only; the wrapper refuses it for the
+  classic report): the page described at the start of
+  [Read the report](#read-the-report). Light and dark. It draws every chart
+  itself, so `ECHARTS` changes nothing.
+- **classic** (default of `REPORT=classic`): the left rail, the finding cards
+  and the Summary, Timeline and All sections views described above.
+- **quiet**: the classic layout, rail and views in a neutral, shadcn-like
   skin: zinc greys, the Geist / Geist Mono typefaces (embedded, about
   70 KB, SIL OFL, `vendor/fonts/`), one border weight and no shadows,
   sentence-case labels, release flags without boxes, the verdict counts as
@@ -699,8 +753,10 @@ wait-class / wait-event colours never change.
   finding, metric, event, SQL id, segment, file or parameter row, and can
   filter every table. Timeline and All sections are the same as classic.
 
-With JavaScript off the dashboard falls back to the quiet look with every
-section stacked. Live examples:
+With JavaScript off the classic report's dashboard falls back to the quiet
+look with every section stacked. Live examples:
+[tidy](https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db_explorer.html),
+[classic](https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db.html),
 [quiet](https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db_quiet.html),
 [dashboard](https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db_dashboard.html).
 

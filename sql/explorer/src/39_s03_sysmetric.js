@@ -71,5 +71,5 @@ mods.s03_sysmetric = (function () {
     out.push('<!-- AWR-SECTION: 03_sysmetric END -->');
     return out.join('\n');
   }
-  return { emit };
+  return { usage, emit };
 })();

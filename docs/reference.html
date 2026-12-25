@@ -92,12 +92,12 @@
                 <tr><td class="k" data-l="Item">Platform</td><td class="m" data-l="Value">Oracle 19c</td><td class="n" data-l="Notes">Diagnostic + Tuning Pack licence required.</td></tr>
                 <tr><td class="k" data-l="Item">Runtime</td><td class="m" data-l="Value">SQL*Plus</td><td class="n" data-l="Notes">Optional bash wrapper; plain SQL*Plus works too (Windows). No Python, no agent.</td></tr>
                 <tr><td class="k" data-l="Item">Grants</td><td class="m" data-l="Value">18 views</td><td class="n" data-l="Notes">Any DBA account, or a dedicated user. 9 more are optional. <code>--check</code> prints what is missing; <a href="https://github.com/davidbudac/awr_timeline_comparison/blob/main/REFERENCE.md#grants">full list</a>.</td></tr>
-                <tr><td class="k" data-l="Item">Output</td><td class="m" data-l="Value">1 HTML file</td><td class="n" data-l="Notes">Self-contained. Charts from a CDN, a mirror, or inlined from <code>vendor/</code> for offline use. Tables never need the charts.</td></tr>
+                <tr><td class="k" data-l="Item">Output</td><td class="m" data-l="Value">1 HTML file</td><td class="n" data-l="Notes">Self-contained, opens with no network. The classic looks load a chart library from a CDN or a mirror, or carry it in the file.</td></tr>
                 <tr><td class="k" data-l="Item">Cadence</td><td class="m" data-l="Value">h, d, w &times; step</td><td class="n" data-l="Notes">Weekly by default; daily, hourly or any multiple.</td></tr>
                 <tr><td class="k" data-l="Item">Window</td><td class="m" data-l="Value">0.25 h to 24 h+</td><td class="n" data-l="Notes">A window more than 15 min off the snapshot grid is skipped, not guessed.</td></tr>
                 <tr><td class="k" data-l="Item">Prior windows</td><td class="m" data-l="Value">1 or more</td><td class="n" data-l="Notes">Scores need at least 3 valid ones.</td></tr>
-                <tr><td class="k" data-l="Item">Report sections</td><td class="m" data-l="Value">about 25</td><td class="n" data-l="Notes">Verdict, finding cards, Timeline, activity, load, time model, metrics, waits, Top SQL, SQL Monitor, I/O, host and memory, parameters and more.</td></tr>
-                <tr><td class="k" data-l="Item">In the browser</td><td class="m" data-l="Value">Summary, Timeline, All</td><td class="n" data-l="Notes">Three views, links from every finding to its evidence, dark mode, row filter, sortable columns, CSV/Markdown export.</td></tr>
+                <tr><td class="k" data-l="Item">Report sections</td><td class="m" data-l="Value">about 25</td><td class="n" data-l="Notes">The answer, findings, Timeline, activity, load, time model, metrics, waits, Top SQL, SQL Monitor, I/O, host and memory, parameters and more.</td></tr>
+                <tr><td class="k" data-l="Item">In the browser</td><td class="m" data-l="Value">Report, Timeline</td><td class="n" data-l="Notes">Two views, every finding opens to its evidence, search, zoom, dark mode, findings as Markdown.</td></tr>
                 <tr><td class="k" data-l="Item">RAC, multitenant</td><td class="m" data-l="Value">supported</td><td class="n" data-l="Notes">Per-instance window checks; PDB and migrated-PDB handling.</td></tr>
                 <tr><td class="k" data-l="Item">Markers</td><td class="m" data-l="Value">inline or file</td><td class="n" data-l="Notes">Releases, patches and incidents drawn on the timeline, the window bars and every dated chart.</td></tr>
                 <tr><td class="k" data-l="Item">Licence</td><td class="m" data-l="Value">MIT</td><td class="n" data-l="Notes">Bundled ECharts is Apache-2.0, the Geist fonts SIL OFL 1.1.</td></tr>
@@ -116,9 +116,9 @@
                 <h3>Scoring</h3>
                 <p>Counters are differenced per window and divided by its length. The current value is compared with the mean and standard deviation of the valid prior windows: z = (current &minus; mean) &divide; sd.</p>
                 <h3>Views</h3>
-                <p><b>Summary</b> answers first: verdict and likely source, finding cards, what changed around it, and every other section as a one-line evidence library. <b>Timeline</b> lines up every window side by side. <b>All sections</b> shows every table and chart in full. Every named segment, event, SQL or parameter links to its row.</p>
+                <p><b>Report</b> answers first: what changed most and its likely source, then every finding as a row that opens to its evidence, what changed around it, the full lists, and a set of diagnostic questions. <b>Timeline</b> shows the same rows with one column per window. <code>DESIGN=classic</code>, <code>quiet</code> and <code>dashboard</code> show the same numbers as cards and sections.</p>
                 <h3>Charts</h3>
-                <p>Each chart is drawn from the same query as its table, so the plotted numbers are the printed numbers. Every scored row shows its normal range (mean &plusmn; 2&sigma;), a dot on a &sigma; axis, z and the change vs the mean. The method notes close the report.</p>
+                <p>Each chart is drawn from the same data as its table, so the plotted numbers are the printed numbers. Every row shows its normal range (mean &plusmn; 2&sigma;), its value now, and the change on one scale that all rows share, each doubling the same distance. The method notes close the report.</p>
               </div>
               <div style="display:grid;gap:12px;align-content:start;margin-top:6px">
                 <div class="tw"><table class="dt">
@@ -135,12 +135,12 @@
               </div>
             </div>
             <figure>
-              <a class="screen" href="examples/demo_busy_db.html#f-dbtime"><img class="on-light" src="assets/shot_dbtime.jpg" width="1590" height="1001" alt="The DB time finding card: 20.35 average active sessions against a normal 8.378 to 14.27, one stacked bar per week, and evidence rows for CPU, wait ratio, response time, the module behind the load, the busiest minute and CPU capacity." loading="lazy"><img class="on-dark" src="assets/shot_dbtime_dark.jpg" width="1590" height="1001" alt="The DB time finding card: 20.35 average active sessions against a normal 8.378 to 14.27, one stacked bar per week, and evidence rows for CPU, wait ratio, response time, the module behind the load, the busiest minute and CPU capacity." loading="lazy"></a>
-              <figcaption>A finding card: the value and its normal range, one bar per window, and the evidence.</figcaption>
+              <a class="screen" href="examples/demo_busy_db_explorer.html#moved"><img class="on-light" src="assets/shot_moved.jpg" width="1776" height="977" alt="The list of what moved. Physical I/O is open: 16.0 k requests per second against a normal 3,360 to 3,697, with the statement, segment, file, wait events and metrics behind it, each with its change on the shared scale." loading="lazy"><img class="on-dark" src="assets/shot_moved_dark.jpg" width="1776" height="977" alt="The list of what moved. Physical I/O is open: 16.0 k requests per second against a normal 3,360 to 3,697, with the statement, segment, file, wait events and metrics behind it, each with its change on the shared scale." loading="lazy"></a>
+              <figcaption>A finding opened: each row with its normal range, its value now and its change on one scale.</figcaption>
             </figure>
             <figure>
-              <a class="screen" href="examples/demo_busy_db.html#activity"><img class="on-light" src="assets/shot_activity.jpg" width="1590" height="567" alt="Activity chart: hourly active sessions over twelve weeks stacked by wait class, release flags on top, the compared windows striped, a dashed line at cpu_count 16." loading="lazy"><img class="on-dark" src="assets/shot_activity_dark.jpg" width="1590" height="567" alt="Activity chart: hourly active sessions over twelve weeks stacked by wait class, release flags on top, the compared windows striped, a dashed line at cpu_count 16." loading="lazy"></a>
-              <figcaption>Activity across the whole span. Drag to zoom; at 6 hours or less the compared windows show minute by minute.</figcaption>
+              <a class="screen" href="examples/demo_busy_db_explorer.html"><img class="on-light" src="assets/shot_answer.jpg" width="1776" height="816" alt="The one-sentence answer, the likely source, a note on the thin baseline, and four weeks of active sessions hour by hour, stacked by wait class, with Release 4.2 marked." loading="lazy"><img class="on-dark" src="assets/shot_answer_dark.jpg" width="1776" height="816" alt="The one-sentence answer, the likely source, a note on the thin baseline, and four weeks of active sessions hour by hour, stacked by wait class, with Release 4.2 marked." loading="lazy"></a>
+              <figcaption>The answer, and active sessions over the compared weeks. Drag to zoom.</figcaption>
             </figure>
           </div>
         </section>
@@ -205,7 +205,7 @@ reporting | reporting_ro/@RPT</pre><button class="copy" type="button" data-copy=
                 <tr><td class="m idx" data-l="#">12</td><td class="m" data-l="Name">profile_days</td><td class="m" data-l="Default">0</td><td class="n" data-l="Meaning">Day profile: each hour of the last 24 h vs N prior days</td></tr>
               </tbody>
             </table></div>
-            <p class="note">Environment variables: <code>MARKERS</code> (inline events), <code>ECHARTS</code> (CDN, mirror or local file), <code>ARCHIVE</code> (zip, tgz, tar), <code>SQLMON</code> (<code>N</code> skips SQL Monitor), <code>DESIGN</code> (classic, quiet, dashboard), <code>DBIDS</code> (which AWR history), <code>REPORT</code> (<code>explorer</code>, the default, compares in the page; <code>classic</code> writes one fixed comparison), <code>HISTORY_DAYS</code> (days of AWR the default loads, 58). More in the <a href="cheatsheet.html">cheat sheet</a>.</p>
+            <p class="note">Environment variables: <code>MARKERS</code> (inline events), <code>ECHARTS</code> (CDN, mirror or local file), <code>ARCHIVE</code> (zip, tgz, tar), <code>SQLMON</code> (<code>N</code> skips SQL Monitor), <code>DESIGN</code> (<code>tidy</code>, the default, or <code>classic</code>, <code>quiet</code>, <code>dashboard</code>), <code>DBIDS</code> (which AWR history), <code>REPORT</code> (<code>explorer</code>, the default, compares in the page; <code>classic</code> writes one fixed comparison), <code>HISTORY_DAYS</code> (days of AWR the default loads, 58). More in the <a href="cheatsheet.html">cheat sheet</a>.</p>
 
             <h3>Common runs</h3>
             <div class="recipes">
@@ -217,8 +217,8 @@ reporting | reporting_ro/@RPT</pre><button class="copy" type="button" data-copy=
               <div class="recipe"><p>Event markers on every chart; a day profile against the seven prior days.</p>
                 <div class="lcode"><pre id="r3"><span class="p">$ </span>MARKERS='2026-04-20 14:00|Applied patch 19.22' ./run_awr_trend.sh user/pw@svc
 <span class="p">$ </span>./run_awr_trend.sh user/pw@svc AUTO 1 4 10 0 1 w comprehensive Y '' 7</pre><button class="copy" type="button" data-copy="r3"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div></div>
-              <div class="recipe"><p>Fully offline file, charts included.</p>
-                <div class="lcode"><pre id="r4"><span class="p">$ </span>ECHARTS=vendor/echarts.min.js ./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="r4"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div></div>
+              <div class="recipe"><p>A classic report with its chart library in the file, for offline use.</p>
+                <div class="lcode"><pre id="r4"><span class="p">$ </span>ECHARTS=vendor/echarts.min.js REPORT=classic ./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="r4"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div></div>
               <div class="recipe"><p>Plain SQL*Plus, no shell. Load the defaults and the driver as two separate commands.</p>
                 <div class="lcode"><pre id="r5"><span class="p">SQL&gt; </span>@sql/defaults.sql
 <span class="p">SQL&gt; </span>DEFINE target_end = '2026-04-15 09:00'
@@ -259,16 +259,16 @@ reporting | reporting_ro/@RPT</pre><button class="copy" type="button" data-copy=
           <span id="examples"></span>
           <div class="doc-head"><h2 id="h-ex">Example reports</h2></div>
           <div class="doc-body">
-            <p>Real output files. The first uses generated data so every section has something to show; the others are runs on a small, mostly idle lab database made before the report was last shortened (four prior hours, hourly cadence).</p>
+            <p>Real output files. The demos use generated data so every part has something to show; the others are runs on a small, mostly idle lab database made before the report was last shortened (four prior hours, hourly cadence).</p>
             <div class="exgrid">
-              <a class="ex feat" href="examples/demo_busy_db.html">
-                <b>Demo: busy database, twelve weeks, four releases</b>
-                <span>The latest release changed an execution plan: physical reads &times;5, User I/O &times;4, graded large.</span>
-                <em>demo_busy_db.html</em>
+              <a class="ex feat" href="examples/demo_busy_db_explorer.html">
+                <b>Demo: what a run writes by default</b>
+                <span>A busy database, eight weeks in one file. The latest release changed an execution plan: reads &times;4.5, User I/O &times;3.7. Pick any other comparison in the page.</span>
+                <em>demo_busy_db_explorer.html</em>
               </a>
-              <a class="ex" href="examples/demo_busy_db_quiet.html"><b>Demo, quiet design</b><span>Same layout, neutral skin: <code>DESIGN=quiet</code></span><em>demo_busy_db_quiet.html</em></a>
+              <a class="ex" href="examples/demo_busy_db.html"><b>Demo, classic report</b><span>Twelve weeks, scored in the database: <code>REPORT=classic</code></span><em>demo_busy_db.html</em></a>
+              <a class="ex" href="examples/demo_busy_db_quiet.html"><b>Demo, quiet design</b><span>The classic layout, neutral skin: <code>DESIGN=quiet</code></span><em>demo_busy_db_quiet.html</em></a>
               <a class="ex" href="examples/demo_busy_db_dashboard.html"><b>Demo, dashboard design</b><span>KPI cards, findings table, Ctrl+K: <code>DESIGN=dashboard</code></span><em>demo_busy_db_dashboard.html</em></a>
-              <a class="ex" href="examples/demo_busy_db_explorer.html"><b>Demo, default run</b><span>Eight weeks in one file, pick the comparison in the page</span><em>demo_busy_db_explorer.html</em></a>
               <a class="ex" href="examples/hourly_comprehensive.html"><b>Lab database</b><span>Default template, hourly cadence.</span><em>hourly_comprehensive.html</em></a>
               <a class="ex" href="examples/hourly_simple_template.html"><b>Short template</b><span><code>template=simple</code></span><em>hourly_simple_template.html</em></a>
               <a class="ex" href="examples/hourly_with_markers.html"><b>With markers</b><span>Events drawn on every chart.</span><em>hourly_with_markers.html</em></a>

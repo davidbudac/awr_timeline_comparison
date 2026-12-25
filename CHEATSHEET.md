@@ -451,9 +451,13 @@ value would stop for an "Enter value" prompt.)
 
 ## Self-contained / offline report (`echarts`)
 
-The report is almost entirely self-contained already — inline CSS and JS,
+The default page needs no network: it draws every chart itself, and `ECHARTS`
+changes nothing in it. This section is about the classic looks
+(`DESIGN=classic`, `quiet`, `dashboard`, and `REPORT=classic`).
+
+They are almost entirely self-contained too — inline CSS and JS,
 and the Summary / Timeline views (finding cards, window bars, band glyphs,
-micro strips, the Activity charts) are inline SVG. Its one network
+micro strips, the Activity charts) are inline SVG. Their one network
 dependency is the Apache ECharts library that draws the larger All-sections
 charts (wait-class bars, top-SQL bump chart, per-SQL ASH cards, I/O trends). When it can't load, the tables still render every number and
 an amber "Charts hidden" banner explains why. The `echarts` var (env var `ECHARTS` in the wrapper) picks
@@ -471,14 +475,14 @@ the local-path recipes below work out of a fresh clone with no internet. See
 
 ### Single self-contained file — wrapper inlines a local copy
 ```bash
-ECHARTS=vendor/echarts.min.js ./run_awr_trend.sh user/pw@svc
+ECHARTS=vendor/echarts.min.js REPORT=classic ./run_awr_trend.sh user/pw@svc
 ```
 The wrapper splices the library into the finished HTML, so the one `.html`
 renders every chart with no network at all (adds ~1 MB to the file).
 
 ### Internal mirror — no inlining, works on the pure-SQL\*Plus path too
 ```bash
-ECHARTS='https://artifacts.corp/echarts@5/echarts.min.js' ./run_awr_trend.sh user/pw@svc
+ECHARTS='https://artifacts.corp/echarts@5/echarts.min.js' REPORT=classic ./run_awr_trend.sh user/pw@svc
 ```
 
 ### Straight from SQL\*Plus

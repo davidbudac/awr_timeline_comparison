@@ -24,12 +24,13 @@ NODE_PATH=<node_modules with playwright> node docs/gen_shots.js [name ...]
 ```
 
 CI checks the first three. Screenshots are not checked: retake them when the
-Summary or the Timeline looks different.
+pages look different.
 
 Every SQL change should also be run against a real Oracle 19c database
 (Diagnostic + Tuning Pack). `demo/verify_report.js` is a headless browser
-smoke test that works on any generated report, `demo/verify_explorer.js` on
-any explorer page (see `demo/README.md`).
+smoke test that works on any generated report but a tidy one,
+`demo/verify_explorer.js` on an explorer page with `DESIGN=classic`,
+`demo/verify_tidy.js` on one with the default look (see `demo/README.md`).
 
 ## Ground rules
 
@@ -69,7 +70,8 @@ any explorer page (see `demo/README.md`).
 - **Two `@file`s on one line** run only the first. Load defaults and the
   driver as two separate commands.
 - **A `;` at the end of an inline `--` comment** ends a top-level SQL
-  statement early (ORA-00936). Harmless inside PL/SQL blocks.
+  statement early (ORA-00936). Harmless inside PL/SQL blocks (lint check
+  37).
 - **Any bare `SELECT` leaks into the HTML** (the spool is on). Emit markup
   with `DBMS_OUTPUT.PUT_LINE` and pass user-visible strings (SQL text, names)
   through `DBMS_XMLGEN.CONVERT`.
@@ -111,8 +113,9 @@ declared on `body`, not `:root`, or the dark theme never reaches them.
 ## The explorer report
 
 `awr_explorer.sql` (`REPORT=explorer`) splits the work the other way round:
-SQL extracts, the page compares. The result has to be the classic report, line
-by line, for any window: a change to a section is a change in both places.
+SQL extracts, the page compares. With `DESIGN=classic` the result has to be the
+classic report, line by line, for any window: a change to a section is a change
+in both places. The default page, tidy, shows the same numbers as rows.
 
 - `sql/explorer/NN_*.sql` each print one data part: tab-separated tables,
   gzipped, as base64 in a `script.awr-part` element, one row per AWR snapshot
@@ -133,9 +136,19 @@ by line, for any window: a change to a section is a change in both places.
   either side; `tools/check.sh` fails on a stale file.
 - `node tools/js_explorer_tests.js` compares every section with its Python twin
   (`demo/awrdemo/sections/`) for a weekly and a daily comparison, and tries odd
-  snapshot grids. `demo/verify_report.js` runs on an explorer page as it does on
-  a classic one. On a database, compare a classic report and an explorer page
+  snapshot grids. `demo/verify_report.js` runs on an explorer page with
+  `DESIGN=classic` as it does on a classic report. On a database, compare a classic report and an explorer page
   for the same window.
+- `DESIGN=tidy`, the default, is a second page on the same data: `src_tidy/` becomes
+  `sql/explorer/tidy.plsql` and is loaded after `app.plsql`; its styles are
+  `sql/lib/src/css_tidy.css`; `page_tidy.sql` and `page_classic.sql` hold what
+  the driver prints around either page. `10_rows.js` takes every number,
+  score and severity from the functions of the classic sections and never
+  scores by itself, `20_draw.js` holds formats and marks, `30_parts.js` what a
+  row opens to and the diagnosis, `35_charts.js` its charts, `40_page.js` the
+  page and its events. A new number in a section has to be reachable there
+  too: `node tools/js_explorer_tests.js` compares the rows with the classic
+  tables, `demo/verify_tidy.js` the names.
 
 ## Scoring
 

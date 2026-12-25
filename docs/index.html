@@ -129,8 +129,8 @@
         <a class="screen" href="examples/demo_busy_db.html#view=timeline"><img class="on-light" src="assets/shot_timeline.jpg" width="1590" height="960" alt="Timeline view: thirteen weekly windows as columns with release flags on the ruler, and rows for active sessions by wait class, DB time, CPU, wait ratio and reads." loading="lazy"><img class="on-dark" src="assets/shot_timeline_dark.jpg" width="1590" height="960" alt="Timeline view: thirteen weekly windows as columns with release flags on the ruler, and rows for active sessions by wait class, DB time, CPU, wait ratio and reads." loading="lazy"></a>
       </li>
     </ol></div>
-    <figure class="whole"><a class="screen" href="examples/demo_busy_db.html"><img class="on-light" src="assets/shot_page.jpg" width="2040" height="1290" alt="The top of the demo report: verdict, the bar of extra DB time, counts, and the activity chart with release flags." loading="lazy"><img class="on-dark" src="assets/shot_page_dark.jpg" width="2040" height="1290" alt="The top of the demo report: verdict, the bar of extra DB time, counts, and the activity chart with release flags." loading="lazy"></a>
-    <figcaption>All of it is in one HTML file. Click to open the demo report.</figcaption></figure>
+    <figure class="whole"><a class="screen" href="examples/demo_busy_db_explorer.html"><img class="on-light" src="assets/shot_page.jpg" width="2040" height="1290" alt="The top of the default page: DB time is up 56%, and all of the rise is wait; four weeks of active sessions by wait class with Release 4.2 marked; and the list of what moved, every change on one scale." loading="lazy"><img class="on-dark" src="assets/shot_page_dark.jpg" width="2040" height="1290" alt="The top of the default page: DB time is up 56%, and all of the rise is wait; four weeks of active sessions by wait class with Release 4.2 marked; and the list of what moved, every change on one scale." loading="lazy"></a>
+    <figcaption>The page you get, here with the same hour against the last 4 weeks. Every finding is a row that opens to its evidence, in one HTML file. Click to open the demo report.</figcaption></figure>
   </div>
 </section>
 
@@ -138,7 +138,7 @@
   <div class="wrap">
     <div class="sec-head"><h2 id="c-t">Ask again without running it again</h2>
     <p>The file holds eight weeks of history, or as much as your database keeps. Pick another hour, a whole day, or another baseline in the page, and the browser recomputes the whole report in a second or two.</p></div>
-    <figure><a class="screen" href="examples/demo_busy_db_explorer.html"><img class="on-light" src="assets/shot_compare.jpg" width="1590" height="1217" alt="The Compare panel in the demo report: presets such as current hour vs last 4 weeks and entire day vs last 8 weeks, the current window and baseline, eight weeks of active sessions by wait class with release flags, and a strip of days to leave out." loading="lazy"><img class="on-dark" src="assets/shot_compare_dark.jpg" width="1590" height="1217" alt="The Compare panel in the demo report: presets such as current hour vs last 4 weeks and entire day vs last 8 weeks, the current window and baseline, eight weeks of active sessions by wait class with release flags, and a strip of days to leave out." loading="lazy"></a>
+    <figure><a class="screen" href="examples/demo_busy_db_explorer.html"><img class="on-light" src="assets/shot_compare.jpg" width="1956" height="1172" alt="The Compare panel in the demo report: presets such as current hour vs last 4 weeks and entire day vs last 8 weeks, the current window and baseline, eight weeks of active sessions by wait class with release flags, and a strip of days to leave out." loading="lazy"><img class="on-dark" src="assets/shot_compare_dark.jpg" width="1956" height="1172" alt="The Compare panel in the demo report: presets such as current hour vs last 4 weeks and entire day vs last 8 weeks, the current window and baseline, eight weeks of active sessions by wait class with release flags, and a strip of days to leave out." loading="lazy"></a>
     <figcaption>In the demo, press Change at the top. Click the chart to move the window, or click a day to leave a holiday or an incident out of the baseline. <a href="examples/demo_busy_db_explorer.html">Try it in the demo</a></figcaption></figure>
   </div>
 </section>
@@ -147,18 +147,18 @@
   <div class="wrap">
     <div class="sec-head"><h2 id="q-t">Questions it answers</h2><p>Each one opens the place in the demo report that answers it.</p></div>
     <div class="ask">
-      <a href="examples/demo_busy_db.html#overview"><b>Is it slower than usual, or does it only feel slow?</b><span>DB time for every compared window, next to its normal range.</span></a>
-      <a href="examples/demo_busy_db.html#f-dbtime"><b>Where did the extra time go?</b><span>The added DB time, split into CPU and each wait class.</span></a>
-      <a href="examples/demo_busy_db.html#who"><b>Who added the load?</b><span>Active sessions by service, module, machine, program and user.</span></a>
-      <a href="examples/demo_busy_db.html#topsql"><b>Which statement got worse?</b><span>Top SQL by biggest change, with time per run split into CPU, I/O and waits.</span></a>
-      <a href="examples/demo_busy_db.html#f-plan-7k2m9dx4qp1zb"><b>Did a plan change?</b><span>Old and new plan hash, the window it changed in, and the query to compare them.</span></a>
-      <a href="examples/demo_busy_db.html#onset"><b>When did it start?</b><span>Trend breaks: when each headline metric left its normal level.</span></a>
-      <a href="examples/demo_busy_db.html#release-delta"><b>Did the release do this?</b><span>Your release as a flag on the charts, and every metric before and after it.</span></a>
-      <a href="examples/demo_busy_db.html#wait-hist"><b>Is storage slower, or are we reading more?</b><span>Wait latency histograms, next to I/O per segment and file.</span></a>
-      <a href="examples/demo_busy_db.html#host-memory"><b>Is it the database or the host?</b><span>CPU, paging, SGA, PGA and undo for the same windows.</span></a>
-      <a href="examples/demo_busy_db.html#load-response"><b>Is it busy, or is it saturated?</b><span>Response time against load for every interval in the span.</span></a>
-      <a href="examples/demo_busy_db.html#param-changes"><b>Did someone change a parameter?</b><span>Each parameter that differs between the windows, with the date.</span></a>
-      <a href="examples/demo_busy_db.html#win-sim"><b>Can I trust this baseline?</b><span>Which earlier windows look unlike the rest, and what the findings are without them.</span></a>
+      <a href="examples/demo_busy_db_explorer.html#f-DBTIME"><b>Is it slower than usual, or does it only feel slow?</b><span>DB time for every compared window, next to its normal range.</span></a>
+      <a href="examples/demo_busy_db_explorer.html#moved"><b>Where did the extra time go?</b><span>The active sessions each finding added, on one scale. DB time opens to CPU and every wait class.</span></a>
+      <a href="examples/demo_busy_db_explorer.html#d-who"><b>Who added the load?</b><span>Active sessions by service, module, machine, program and user.</span></a>
+      <a href="examples/demo_busy_db_explorer.html#sql"><b>Which statement got worse?</b><span>Statements by time, CPU, gets or reads, in total or per run. A row opens to its windows and its text.</span></a>
+      <a href="examples/demo_busy_db_explorer.html#c-7k2m9dx4qp1zb"><b>Did a plan change?</b><span>Old and new plan hash, and the window it changed in.</span></a>
+      <a href="examples/demo_busy_db_explorer.html#d-onset"><b>When did it start?</b><span>Trend breaks: when each headline metric left its normal level.</span></a>
+      <a href="examples/demo_busy_db_explorer.html#d-release-delta"><b>Did the release do this?</b><span>Your release as a flag on the charts, and every metric before and after it.</span></a>
+      <a href="examples/demo_busy_db_explorer.html#d-wait-hist"><b>Is storage slower, or are we reading more?</b><span>Wait latency histograms, next to I/O per segment and file.</span></a>
+      <a href="examples/demo_busy_db_explorer.html#d-host-memory"><b>Is it the database or the host?</b><span>CPU, paging, SGA, PGA and undo for the same windows.</span></a>
+      <a href="examples/demo_busy_db_explorer.html#d-load-response"><b>Is it busy, or is it saturated?</b><span>Response time against load for every interval in the span.</span></a>
+      <a href="examples/demo_busy_db_explorer.html#c-optimizer_adaptive_plans"><b>Did someone change a parameter?</b><span>Each parameter that differs between the windows, with the date.</span></a>
+      <a href="examples/demo_busy_db_explorer.html#d-win-sim"><b>Can I trust this baseline?</b><span>Which earlier windows look unlike the rest, and what the findings are without them.</span></a>
     </div>
   </div>
 </section>
@@ -206,7 +206,7 @@
     <dl class="kv">
       <dt>Queries</dt><dd><code>SELECT</code> on the AWR history and a few instance views. No DDL, no DML, no scratch schema. It also runs on an open physical standby.</dd>
       <dt>Install</dt><dd>Nothing in the database, no agent, no Python. SQL*Plus and a shell; without a shell, SQL*Plus alone is enough.</dd>
-      <dt>Output</dt><dd>One HTML file of 5 to 15 MB you can mail or attach to a ticket. It can carry its chart library with it and open with no network.</dd>
+      <dt>Output</dt><dd>One HTML file of 5 to 15 MB you can mail or attach to a ticket. It opens with no network.</dd>
       <dt>Your data</dt><dd>Stays in that file. The tool sends nothing anywhere.</dd>
       <dt>You need</dt><dd>Oracle 19c, the Diagnostic and Tuning Pack licences, and a user that can read the AWR views.</dd>
     </dl>

@@ -41,6 +41,16 @@ release bumps `awr_version`).
   `REPORT=classic` writes the report of one fixed comparison as before; use it
   when a script reads the findings from the HTML. `@awr_trend.sql` in SQL\*Plus
   is unchanged. New DEFINEs `history_days`, `explorer_sql`.
+- **The report has a new look, `DESIGN=tidy`, and opens in it by default.** One
+  quiet page of rows instead of cards and sections: every wait, statement,
+  segment and metric shows its normal range, its value now and its change on
+  one scale that all rows share, and opens to its evidence. A Timeline view has
+  one column per window. It loads nothing from the network, and an address can
+  open one row (`report.html#s-<sql_id>`). The numbers, scoring and findings are
+  the same. `DESIGN=classic` brings the earlier look back; `quiet` and
+  `dashboard` are unchanged. `REPORT=classic` and `@awr_trend.sql` keep the
+  classic look. In SQL\*Plus, `design` in `sql/defaults.sql` is now empty, which
+  means the report's own look.
 - **Fixed in the report:** File I/O by file type left out "Data File" and
   "Temp File" in a CDB root. The day profile never marked an hour with only
   moderate changes. Some round values printed a stray dot ("52. MB",

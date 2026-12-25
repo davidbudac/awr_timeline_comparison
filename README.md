@@ -15,7 +15,7 @@ the database and nothing is written to it.
 <a href="https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db_explorer.html">
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="docs/assets/shot_page_dark.jpg">
-<img src="docs/assets/shot_page.jpg" alt="The top of a report. The verdict reads: Physical reads 5.4 times normal, most of it on ORDERS_APP.ORDER_LINES; DB time up 79.7%, mostly wait. Likely source: a statement that ran with a new plan after Release 4.2.">
+<img src="docs/assets/shot_page.jpg" alt="The top of a report. DB time is up 56%, and all of the rise is wait. Read I/O requests are 4.5 times normal, most of them on ORDERS_APP.ORDER_LINES. Likely source: a statement that ran with a new plan after Release 4.2. Below it, four weeks of active sessions by wait class and the list of what moved.">
 </picture>
 </a>
 
@@ -68,49 +68,51 @@ and builds the command.
 
 ## What a report tells you
 
-The demo database got slower two days after a release. Reading its report from
-the top:
+The demo database got slower two days after a release. Its report compares
+Thursday 09:00 with the same hour on the four Thursdays before. From the top:
 
-**1. The verdict says what happened.** Physical reads are 5.4 times normal, most
-of them on one table, and DB time is up 79.7%. The bar shows where the 9
-extra active sessions went: 70% to user I/O, 15% to CPU, 10% to the network.
+**1. The first sentence says what happened.** DB time is up 56%, and all of the
+rise is wait. Reads are 4.5 times normal, most of them on one table, and the
+likely source is a statement that got a new plan with Release 4.2. The chart
+shows every hour of the four weeks by wait class.
 
 <picture>
-<source media="(prefers-color-scheme: dark)" srcset="docs/assets/shot_verdict_dark.jpg">
-<img src="docs/assets/shot_verdict.jpg" alt="Verdict sentence, likely source, a bar splitting the extra DB time by wait class, and counts: 5 findings, 1 plan change, 4 parameters differ, 30 metrics normal.">
+<source media="(prefers-color-scheme: dark)" srcset="docs/assets/shot_answer_dark.jpg">
+<img src="docs/assets/shot_answer.jpg" alt="The top of the page: DB time is up 56%, and all of the rise is wait. Read I/O requests are 4.5 times normal, most of them on ORDERS_APP.ORDER_LINES. Likely source: 7k2m9dx4qp1zb ran with a new plan, after Release 4.2. Below it, active sessions hour by hour, by wait class.">
 </picture>
 
-**2. Each finding brings its evidence.** One card per problem, with twelve weeks
-of the same hour as bars and the segment, file, statement and wait events
-behind the change. It also says what the pattern usually means and gives you a
-read-only query for the next step.
+**2. Everything that moved is a row, and all rows share one scale.** A row has
+its normal range, its value now, and a line from one to the other: the longer
+the line, the bigger the change. The bars show how many active sessions each
+one added. A row opens to its evidence: the statement, the segment, the file and
+the waits behind it, what the pattern usually means, and a read-only query for
+the next step.
 
 <picture>
-<source media="(prefers-color-scheme: dark)" srcset="docs/assets/shot_io_dark.jpg">
-<img src="docs/assets/shot_io.jpg" alt="Finding card: Physical reads 5.4 times normal, 22.24 k per second against a normal range of 3,003 to 5,284, with the segment, file, SQL and two wait events behind it.">
+<source media="(prefers-color-scheme: dark)" srcset="docs/assets/shot_moved_dark.jpg">
+<img src="docs/assets/shot_moved.jpg" alt="The list of what moved. Physical I/O is open: 16.0 k requests per second against a normal 3,360 to 3,697, with the statement, segment, file, wait events and metrics behind it, each with its change on the shared scale.">
 </picture>
 
 **3. What changed around it is on the same page.** The statement behind the reads
-switched plans after Release 4.2 and went from 38 to 700 buffer gets per
-execution while returning the same number of rows.
+switched plans after Release 4.2. A run takes 9 ms instead of 2, and needs 700
+buffer gets where it used to need 38.
 
 <picture>
-<source media="(prefers-color-scheme: dark)" srcset="docs/assets/shot_plan_dark.jpg">
-<img src="docs/assets/shot_plan.jpg" alt="Plan change card: statement 7k2m9dx4qp1zb, new plan after Release 4.2, elapsed 7 h 45 m against a normal 1 h 36 m to 2 h 6 m, with the old and new plan hash on a step line.">
+<source media="(prefers-color-scheme: dark)" srcset="docs/assets/shot_changed_dark.jpg">
+<img src="docs/assets/shot_changed.jpg" alt="What changed: the plan of statement 7k2m9dx4qp1zb went from 3197245811 to 2088341150 after Release 4.2, and the parameter optimizer_adaptive_plans from FALSE to TRUE.">
 </picture>
 
-**4. The Timeline lines every window up.** Load, waits, segments, SQL and
-parameters, one column per week, release flags on top. Click a date to compare
-against that week instead.
+**4. The Timeline lines every window up.** Load, waits, statements, segments and
+parameters, one column per week, with the release drawn where it happened.
 
 <picture>
-<source media="(prefers-color-scheme: dark)" srcset="docs/assets/shot_timeline_dark.jpg">
-<img src="docs/assets/shot_timeline.jpg" alt="Timeline view: thirteen weekly windows as columns, release flags on the ruler, rows for active sessions, DB time, CPU, reads.">
+<source media="(prefers-color-scheme: dark)" srcset="docs/assets/shot_windows_dark.jpg">
+<img src="docs/assets/shot_windows.jpg" alt="Timeline view: five weekly windows as columns, active sessions by wait class on top, then plan and parameter changes, then load and metrics, each row with its value in every window.">
 </picture>
 
-Behind these views, *All sections* holds the full tables: load profile, time
-model, system metrics, foreground and background waits, Top SQL, SQL Monitor,
-segments, files, host and memory, and parameters.
+Below that the page lists every wait, statement, segment, file, metric and
+parameter it compared, and answers the usual next questions, each with its own
+chart. The search box finds any of them by name.
 
 ## Pick another comparison in the page
 
@@ -126,15 +128,15 @@ database keeps. **Change** at the top of the page opens this panel:
 
 Take a whole day against the last 8 weeks, or click any point on the chart.
 Leave out a public holiday, an incident or all Mondays, and the baseline is
-scored without them. The browser recomputes the verdict, the cards and every
-table in a second or two. *Copy link* keeps the comparison, so a colleague
+scored without them. The browser recomputes every number on the page in a
+second or two. *Copy link* keeps the comparison, so a colleague
 with the same file sees what you see.
 
 ## Questions it answers
 
 | You ask | The report has |
 |---|---|
-| Is the database slower than usual, or does it only feel slow? | A verdict, and a DB time bar for every compared window |
+| Is the database slower than usual, or does it only feel slow? | A one-sentence answer, and DB time in every compared window |
 | Where did the extra time go? | The extra DB time split by CPU and wait class |
 | Who added the load? | Active sessions by service, module, machine, program and user |
 | Which statement got worse? | Top SQL by *biggest change*, and time per execution split into CPU, I/O and waits |
@@ -184,8 +186,11 @@ MARKERS='2026-04-14 22:00|Release 4.2' ./run_awr_trend.sh user/pw@svc AUTO 1 8 1
 # One fixed comparison, scored in the database: a smaller file, findings as JSON
 REPORT=classic ./run_awr_trend.sh user/pw@svc
 
-# A file that needs no network at all, zipped for the ticket
-ECHARTS=vendor/echarts.min.js ARCHIVE=zip ./run_awr_trend.sh user/pw@svc
+# Zip the page for the ticket
+ARCHIVE=zip ./run_awr_trend.sh user/pw@svc
+
+# The earlier look: finding cards, a rail and three views
+DESIGN=classic ./run_awr_trend.sh user/pw@svc
 ```
 
 There is a `dev` template that shows application teams what their code drives,
@@ -217,8 +222,9 @@ an open physical standby. One script can write, and only if you call it yourself
 [`side/create_weekly_baselines.sql`](side/create_weekly_baselines.sql) creates
 AWR baselines.
 
-The tool does not send your data anywhere. By default some detail charts load
-their library from a public CDN when you open the page; the
+The tool does not send your data anywhere, and the page loads nothing from the
+network. Only the [other looks](REFERENCE.md#report-designs-design) and
+`REPORT=classic` fetch a chart library from a public CDN when you open them; the
 [offline option](REFERENCE.md#offline--self-contained-report) puts it in the file.
 
 ## Documentation

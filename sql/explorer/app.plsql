@@ -5797,6 +5797,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('    st.order = HL.card_order(new Map([...lead.keys()].map((g) => [g, [gsev.get(g), gz.get(g), imp.get(g) ?? null]])));');
     DBMS_OUTPUT.PUT_LINE('    st.lead = lead;');
     DBMS_OUTPUT.PUT_LINE('    st.gsev = gsev;');
+    DBMS_OUTPUT.PUT_LINE('    st.imp = imp;');
     DBMS_OUTPUT.PUT_LINE('    return st;');
     DBMS_OUTPUT.PUT_LINE('  }');
     DBMS_OUTPUT.PUT_LINE('  /* window.AWR_WIN (00_params.sql v_win_json). */');
@@ -6039,10 +6040,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('  const _BYTES = new Set([''redo size'', ''physical read total bytes'', ''physical write total bytes'', ''bytes sent via SQL*Net to client'', ''bytes received via SQL*Net from client'']);');
     DBMS_OUTPUT.PUT_LINE('  const _CS = new Set([''DB time'', ''DB CPU'', ''CPU used by this session'']);');
     DBMS_OUTPUT.PUT_LINE('  function emit(w) {');
-    DBMS_OUTPUT.PUT_LINE('    const out = [''\x3c!-- AWR-SECTION: 02_load_profile BEGIN -->''];');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('    const out = [''\x3c!-- AWR-SECTION: 02_load_profile BEGIN -->''];');
     DBMS_OUTPUT.PUT_LINE('    out.push(''<section id="load" class="vw in-s in-a lib" style="--os:7"><h2>Load profile<small class="h2sub">System statistics per second, Current against its normal range</small></h2>'');');
     DBMS_OUTPUT.PUT_LINE('    out.push(''<table id="load-profile">'' + header(w, true) + ''<tbody>'');');
     DBMS_OUTPUT.PUT_LINE('    for (const stat of sorted(w.load_targets, (s) => [_ORDER[s] ?? 99, s])) {');
@@ -6262,7 +6263,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('    out.push(''\x3c!-- AWR-SECTION: 03_sysmetric END -->'');');
     DBMS_OUTPUT.PUT_LINE('    return out.join(''\n'');');
     DBMS_OUTPUT.PUT_LINE('  }');
-    DBMS_OUTPUT.PUT_LINE('  return { emit };');
+    DBMS_OUTPUT.PUT_LINE('  return { usage, emit };');
     DBMS_OUTPUT.PUT_LINE('})();');
     DBMS_OUTPUT.PUT_LINE('/* Twin of sql/04_waits_fg.sql -- foreground wait events (DBA_HIST_SYSTEM_EVENT');
     DBMS_OUTPUT.PUT_LINE('deltas per window): stacked wait-class chart, top-N events by time waited');
@@ -6542,10 +6543,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('    }');
     DBMS_OUTPUT.PUT_LINE('    /* per_exec / delta_ranked');
     DBMS_OUTPUT.PUT_LINE('       (sid, off) -> per_exec_us | None */');
-    DBMS_OUTPUT.PUT_LINE('    const per_exec = new TMap();');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('    const per_exec = new TMap();');
     DBMS_OUTPUT.PUT_LINE('    for ([off, rows] of agg) {');
     DBMS_OUTPUT.PUT_LINE('      for ([sid, r] of rows) {');
     DBMS_OUTPUT.PUT_LINE('        per_exec.set([sid, off], r.execs > 0 ? r.ela / r.execs : null);');
@@ -7045,10 +7046,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('    const keep = w.sql_points(sid).filter((p) => p.phv > 0 || phv_count === 0);');
     DBMS_OUTPUT.PUT_LINE('    if (keep.length === 0) {');
     DBMS_OUTPUT.PUT_LINE('      return null;');
-    DBMS_OUTPUT.PUT_LINE('    }');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('    }');
     DBMS_OUTPUT.PUT_LINE('    const t0 = Math.floor(keep[0].end / 60) * 60;');
     DBMS_OUTPUT.PUT_LINE('    const [pidx, plist, lines] = [new Map(), [], []];');
     DBMS_OUTPUT.PUT_LINE('    for (const { end, phv, execs, ela } of keep) {');
@@ -7496,7 +7497,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('    put(''\x3c!-- AWR-SECTION: 06_top_sql END -->'');');
     DBMS_OUTPUT.PUT_LINE('    return o.join(''\n'');');
     DBMS_OUTPUT.PUT_LINE('  }');
-    DBMS_OUTPUT.PUT_LINE('  return { emit };');
+    DBMS_OUTPUT.PUT_LINE('  return { _agg, _picked, _split_block, emit };');
     DBMS_OUTPUT.PUT_LINE('})();');
     DBMS_OUTPUT.PUT_LINE('/* Twin of sql/08_overview.sql -- the Summary view''s hero strip (v1.6.0):');
     DBMS_OUTPUT.PUT_LINE('DB time per compared window on the window component (ruler, one column');
@@ -7548,10 +7549,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('  const MAX_CHARTS = 30;');
     DBMS_OUTPUT.PUT_LINE('  const MIN_SAMPLES = 5;');
     DBMS_OUTPUT.PUT_LINE('  function bucket_label(bh) {');
-    DBMS_OUTPUT.PUT_LINE('    if (bh === 1) {');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('    if (bh === 1) {');
     DBMS_OUTPUT.PUT_LINE('      return ''1-hour'';');
     DBMS_OUTPUT.PUT_LINE('    }');
     DBMS_OUTPUT.PUT_LINE('    if (bh < 1 && mod(bh * 60, 1) === 0) {');
@@ -7889,7 +7890,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('    L.push(''\x3c!-- AWR-SECTION: '' + TAG + '' END -->'');');
     DBMS_OUTPUT.PUT_LINE('    return L.join(''\n'');');
     DBMS_OUTPUT.PUT_LINE('  }');
-    DBMS_OUTPUT.PUT_LINE('  return { emit };');
+    DBMS_OUTPUT.PUT_LINE('  return { _pv_txt, emit };');
     DBMS_OUTPUT.PUT_LINE('})();');
     DBMS_OUTPUT.PUT_LINE('/* sql/14_segment_io.sql: Segment I/O, top-N per dimension and window: four');
     DBMS_OUTPUT.PUT_LINE('dimensions (PREADS / PWRITES / RREQ / WREQ), each with a per-segment detail');
@@ -8031,7 +8032,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('    put(''\x3c!-- AWR-SECTION: 14_segment_io END -->'');');
     DBMS_OUTPUT.PUT_LINE('    return out.join(''\n'');');
     DBMS_OUTPUT.PUT_LINE('  }');
-    DBMS_OUTPUT.PUT_LINE('  return { emit };');
+    DBMS_OUTPUT.PUT_LINE('  return { _segment_values, emit };');
     DBMS_OUTPUT.PUT_LINE('})();');
     DBMS_OUTPUT.PUT_LINE('/* sql/15_file_io.sql: File I/O, top-N per dimension and window: four');
     DBMS_OUTPUT.PUT_LINE('dimensions (READMB / WRITEMB / RREQ / WREQ) of the data and temp files, each');
@@ -8051,10 +8052,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('  function _parse(t) {');
     DBMS_OUTPUT.PUT_LINE('    return Number(t);');
     DBMS_OUTPUT.PUT_LINE('  }');
-    DBMS_OUTPUT.PUT_LINE('  function _file_short(name) {');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('  function _file_short(name) {');
     DBMS_OUTPUT.PUT_LINE('    return name.slice(Math.max(name.lastIndexOf(''/''), name.lastIndexOf(''\\'')) + 1);');
     DBMS_OUTPUT.PUT_LINE('  }');
     DBMS_OUTPUT.PUT_LINE('  /* deltas -> agg, for the files and for the file types: [by_win, ft_by_win] */');
@@ -8198,7 +8199,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('    put(''\x3c!-- AWR-SECTION: 15_file_io END -->'');');
     DBMS_OUTPUT.PUT_LINE('    return out.join(''\n'');');
     DBMS_OUTPUT.PUT_LINE('  }');
-    DBMS_OUTPUT.PUT_LINE('  return { emit };');
+    DBMS_OUTPUT.PUT_LINE('  return { _values, emit };');
     DBMS_OUTPUT.PUT_LINE('})();');
     DBMS_OUTPUT.PUT_LINE('/* sql/16_day_profile.sql + sql/lib/day_profile_cte.sql: every hour of the 24 h');
     DBMS_OUTPUT.PUT_LINE('ending at target_end against the same hour of the profile_days days before.');
@@ -8554,10 +8555,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('    const st = new _Stats();');
     DBMS_OUTPUT.PUT_LINE('    const series = new Map();');
     DBMS_OUTPUT.PUT_LINE('    for (const s of _STATS) {');
-    DBMS_OUTPUT.PUT_LINE('      series.set(s, w.window_series((m) => m.dur_sec > 0 && m.load.has(s) ? m.load.get(s) / m.dur_sec : null));');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('      series.set(s, w.window_series((m) => m.dur_sec > 0 && m.load.has(s) ? m.load.get(s) / m.dur_sec : null));');
     DBMS_OUTPUT.PUT_LINE('    }');
     DBMS_OUTPUT.PUT_LINE('    for (const [name, vals] of series) {');
     DBMS_OUTPUT.PUT_LINE('      const cur = vals[0];');
@@ -9057,10 +9058,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('    const t_hi = w.target_end + 900;');
     DBMS_OUTPUT.PUT_LINE('    const pts = w.metric_points(METRICS, t_lo, t_hi).map((p) => [minutes(Math.floor(p.end) - t_lo), p.cur, _ms(p.m)]);');
     DBMS_OUTPUT.PUT_LINE('    const nb = pts.length;');
-    DBMS_OUTPUT.PUT_LINE('    const p_cnt = new Map();');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('    const p_cnt = new Map();');
     DBMS_OUTPUT.PUT_LINE('    let [best, dflt] = [0, -1];');
     DBMS_OUTPUT.PUT_LINE('    for (p = 0; p < 6; p++) {');
     DBMS_OUTPUT.PUT_LINE('      p_cnt.set(p, pts.filter(([, , m]) => lr_yv(p, m) != null).length);');
@@ -9560,10 +9561,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('      }');
     DBMS_OUTPUT.PUT_LINE('      const aid = HL.anchor_id(''we'', e.name);');
     DBMS_OUTPUT.PUT_LINE('      const [labs, rngs] = [[], []];');
-    DBMS_OUTPUT.PUT_LINE('      const [jcc, jct, jnc, jnt, jlc, jhc, jlt, jht] = range(8).map((_) => []);');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('      const [jcc, jct, jnc, jnt, jlc, jhc, jlt, jht] = range(8).map((_) => []);');
     DBMS_OUTPUT.PUT_LINE('      for (let b = lo; b <= hi; b++) {');
     DBMS_OUTPUT.PUT_LINE('        const ks = range(b === lo ? KMIN : b, (b === hi ? KMAX : b) + 1);');
     DBMS_OUTPUT.PUT_LINE('        const s = [cc, ct, nc, nt, lc, hc, lt, ht].map((d) => fsum(ks.map((k) => d.get(k) || 0)));');
@@ -10063,10 +10064,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('        sps.push(_tok(r.sp.get(i) ?? null, r.dec + 1));');
     DBMS_OUTPUT.PUT_LINE('        const c = cc.get(i) ?? null;');
     DBMS_OUTPUT.PUT_LINE('        cs.push(c == null ? '''' : String(Math.trunc(HL.ora_round(c * 10, 0))));');
-    DBMS_OUTPUT.PUT_LINE('      }');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('      }');
     DBMS_OUTPUT.PUT_LINE('      js += '',x:['' + xs.join('','') + ''],md:['' + mds.join('','') + ''],s:['' + sps.join('','') + ''],c:['' + cs.join('','') + '']}'';');
     DBMS_OUTPUT.PUT_LINE('    }');
     DBMS_OUTPUT.PUT_LINE('    js += '']}'';');
@@ -10566,10 +10567,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('      for ([si, [kind, st]] of enumerate(sets)) {');
     DBMS_OUTPUT.PUT_LINE('        if (schg[si] > 0 && np_ - st.size >= 3 && (bs == null || schg[si] > schg[bs])) {');
     DBMS_OUTPUT.PUT_LINE('          bs = si;');
-    DBMS_OUTPUT.PUT_LINE('        }');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('        }');
     DBMS_OUTPUT.PUT_LINE('      }');
     DBMS_OUTPUT.PUT_LINE('      if (bs != null) {');
     DBMS_OUTPUT.PUT_LINE('        [kind, st] = sets[bs];');
@@ -11069,10 +11070,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('    return a / b;');
     DBMS_OUTPUT.PUT_LINE('  }');
     DBMS_OUTPUT.PUT_LINE('  /* The SQL''s ''Dy DD Mon HH24:MI'' of the window''s start. */');
-    DBMS_OUTPUT.PUT_LINE('  function _label(dt) {');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('  function _label(dt) {');
     DBMS_OUTPUT.PUT_LINE('    return '''' + fx(dt, ''%a'') + '' '' + fx(dt, ''%d'') + '' '' + fx(dt, ''%b'') + '' '' + fx(dt, ''%H'') + '':'' + fx(dt, ''%M'');');
     DBMS_OUTPUT.PUT_LINE('  }');
     DBMS_OUTPUT.PUT_LINE('  function emit(w) {');
@@ -11461,7 +11462,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('      times[n] = performance.now() - t0;');
     DBMS_OUTPUT.PUT_LINE('    }');
     DBMS_OUTPUT.PUT_LINE('  }');
+    DBMS_OUTPUT.PUT_LINE('  /* another look (design tidy: tidy.plsql sets window.IX.look) fills an empty page itself */');
+    DBMS_OUTPUT.PUT_LINE('  const look = () => window.IX && window.IX.look;');
     DBMS_OUTPUT.PUT_LINE('  function html(w) {');
+    DBMS_OUTPUT.PUT_LINE('    if (look()) return head + ''<body>'' + tpl.libs + tpl.foot + ''</body></html>'';');
     DBMS_OUTPUT.PUT_LINE('    const lib = (s) => s.replace(/\x3cscript data-lib="(\w+)"><\/script>/g, (m, n) => tpl[''lib-'' + n] || '''');');
     DBMS_OUTPUT.PUT_LINE('    return head + ''<body'' + (window.echarts ? '''' : '' class="no-charts"'') + ''>\n'' + tpl.libs + ORDER.map((n) => lib(section(n, w))).join(''\n'') + ''</main>'' + tpl.foot + ''</body></html>'';');
     DBMS_OUTPUT.PUT_LINE('  }');
@@ -11473,6 +11477,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('    document.open();');
     DBMS_OUTPUT.PUT_LINE('    document.write(h);');
     DBMS_OUTPUT.PUT_LINE('    document.close();');
+    DBMS_OUTPUT.PUT_LINE('    if (look()) look().start(w);');
     DBMS_OUTPUT.PUT_LINE('    if (view && document.body.dataset.view !== view && window.AWR_setView) window.AWR_setView(view);');
     DBMS_OUTPUT.PUT_LINE('    if (y) window.scrollTo(0, y);');
     DBMS_OUTPUT.PUT_LINE('    times.write = performance.now() - t0;');
@@ -11568,14 +11573,14 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('  }');
     DBMS_OUTPUT.PUT_LINE('  function query() {');
     DBMS_OUTPUT.PUT_LINE('    const a = [''end='' + f_iso(sel.end) + ''T'' + f_hm(sel.end), ''len='' + num(sel.win), ''step='' + num(sel.step), ''n='' + sel.n];');
+END;
+/
+BEGIN
     DBMS_OUTPUT.PUT_LINE('    if (sel.xw.length) a.push(''xw='' + sel.xw.join('',''));');
     DBMS_OUTPUT.PUT_LINE('    if (sel.xd.length) a.push(''xd='' + sel.xd.map((d) => f_iso(d * DAY)).join('',''));');
     DBMS_OUTPUT.PUT_LINE('    if (sel.dow.length) a.push(''dow='' + sel.dow.join('',''));');
     DBMS_OUTPUT.PUT_LINE('    if (sel.top !== meta.top_n) a.push(''top='' + sel.top);');
     DBMS_OUTPUT.PUT_LINE('    if (sel.prof !== meta.profile_days) a.push(''profile='' + sel.prof);');
-END;
-/
-BEGIN
     DBMS_OUTPUT.PUT_LINE('    return ''?'' + a.join(''&'');');
     DBMS_OUTPUT.PUT_LINE('  }');
     DBMS_OUTPUT.PUT_LINE('  /* ---- selection -> world ---- */');

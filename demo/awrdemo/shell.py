@@ -55,8 +55,10 @@ def _walk(src: str, var: dict, part, markers: str) -> list[str]:
 def render(part, run_id: str, version: str, design: str = "classic", echarts: str = "", markers: str = "",
            sqlmon: bool = True) -> str:
     """part(name) -> the text SQL*Plus prints for sql/explorer/<name>.sql."""
-    plain = design == "classic"
+    plain, tidy = design == "classic", design == "tidy"
     var = {"run_id": run_id, "awr_version": version, "echarts": echarts, "design_name": design,
+           "ix_page": "sql/explorer/page_tidy.sql" if tidy else "sql/explorer/page_classic.sql",
+           "ix_look": "sql/explorer/tidy.plsql" if tidy else "sql/lib/no_design.sql",
            "design_head": "sql/lib/no_design.sql" if plain else "sql/lib/design_head.sql",
            "design_tail": "sql/lib/no_design.sql" if plain else "sql/lib/design_tail.sql",
            "marker_include": "sql/lib/no_markers.sql",

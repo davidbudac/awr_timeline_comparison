@@ -4,15 +4,16 @@
  *
  *   NODE_PATH=<any node_modules with playwright> node docs/gen_shots.js [name ...]
  *
- * Writes docs/assets/shot_<name>.jpg and shot_<name>_dark.jpg from
- * docs/examples/demo_busy_db.html (shot_compare: demo_busy_db_explorer.html).  Run it after regenerating the demo when a
- * cropped part changed.  Docs-only tooling, like demo/ -- the toolkit never
+ * Writes docs/assets/shot_<name>.jpg and shot_<name>_dark.jpg from the default
+ * report, docs/examples/demo_busy_db_explorer.html (LIVE), and from the classic
+ * one, docs/examples/demo_busy_db.html (SHOTS).  Run it after regenerating the
+ * demo when a cropped part changed.  Docs-only tooling, like demo/ -- the toolkit never
  * needs it.
  */
 var path = require('path');
 var chromium = require('playwright').chromium;
 var OUT = path.join(__dirname, 'assets');
-var URL = 'file://' + path.join(__dirname, 'examples', 'demo_busy_db.html');
+var CLASSIC = 'file://' + path.join(__dirname, 'examples', 'demo_busy_db.html');
 var LIVE = 'file://' + path.join(__dirname, 'examples', 'demo_busy_db_explorer.html');
 
 /* sel: the element; to: cut below this element's bottom (inside sel);
@@ -20,12 +21,21 @@ var LIVE = 'file://' + path.join(__dirname, 'examples', 'demo_busy_db_explorer.h
 var SHOTS = [
   { name: 'verdict',  view: 'summary',  sel: '#verdict', to: '#pills', pad: 28 },
   { name: 'io',       view: 'summary',  sel: '#f-io', to: '#f-io .fc-b' },
-  { name: 'io_next',  view: 'summary',  sel: '#f-io .fc-hint', to: '#f-io .fc-hint', pad: 20, end: 0 },
   { name: 'plan',     view: 'summary',  sel: '#f-plan-7k2m9dx4qp1zb', to: '#f-plan-7k2m9dx4qp1zb .fc-b' },
   { name: 'dbtime',   view: 'summary',  sel: '#f-dbtime', to: '#f-dbtime .fc-b' },
-  { name: 'activity', view: 'timeline', sel: '#activity', to: '#ax-cls', pad: 0 },
-  { name: 'timeline', view: 'timeline', sel: '#tl', h: 640 },
-  { name: 'page',     view: 'summary',  page: true }
+  { name: 'timeline', view: 'timeline', sel: '#tl', h: 640 }
+];
+
+/* the default page: hash opens it there; from / to: the first and the last
+   element of the crop, a screenful without them, end: room below; open: a fold to open first */
+var LIVES = [
+  { name: 'page' },
+  { name: 'answer',  from: '#top', to: '#activity' },
+  { name: 'moved',   from: '#moved', to: '#moved .hint summary', end: 12 },
+  { name: 'next',    from: '#moved .hint .say', to: '#moved .hint pre', open: '#moved .hint details', pad: 14, w: 860 },
+  { name: 'changed', hash: '#c-7k2m9dx4qp1zb', from: '#changes', to: '#changes' },
+  { name: 'windows', hash: '#view=timeline' },
+  { name: 'compare', click: '#ix-toggle', from: '#ix-compare', to: '#ix-compare', pad: 0 }
 ];
 
 (async function () {
@@ -35,7 +45,7 @@ var SHOTS = [
     var ctx = await browser.newContext({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 1.5, colorScheme: theme });
     var page = await ctx.newPage();
     await page.addInitScript(function (t) { localStorage.setItem('awr-theme', t); }, theme);
-    await page.goto(URL);
+    await page.goto(CLASSIC);
     await page.addStyleTag({ content: '#to-top,.to-top,.totop{display:none!important}' });
     await page.waitForTimeout(1200);
     for (var i = 0; i < SHOTS.length; i++) {
@@ -53,7 +63,6 @@ var SHOTS = [
         window.scrollTo(0, 0);
       }, s);
       await page.waitForTimeout(500);
-      if (s.page) { await page.screenshot({ path: file, type: 'jpeg', quality: 82 }); continue; }
       var clip = await page.evaluate(function (s) {
         var pad = s.pad || 0, r = document.querySelector(s.sel).getBoundingClientRect();
         var bottom = s.to ? document.querySelector(s.to).getBoundingClientRect().bottom + (s.end === 0 ? 0 : 14) : r.bottom;
@@ -62,14 +71,30 @@ var SHOTS = [
       }, s);
       await page.screenshot({ path: file, type: 'jpeg', quality: 82, clip: clip, fullPage: true });
     }
-    if (only.length && only.indexOf('compare') < 0) return;
-    await page.setViewportSize({ width: 1360, height: 1100 });
-    await page.goto(LIVE);
-    await page.waitForSelector('#ix-toggle');
-    await page.waitForTimeout(1200);
-    await page.click('#ix-toggle');
-    await page.waitForTimeout(700);
-    await page.locator('#ix-compare').screenshot({ path: path.join(OUT, 'shot_compare' + (theme === 'dark' ? '_dark' : '') + '.jpg'), type: 'jpeg', quality: 82 });
+    for (i = 0; i < LIVES.length; i++) {
+      s = LIVES[i];
+      if (only.length && only.indexOf(s.name) < 0) continue;
+      await page.setViewportSize({ width: 1360, height: s.click ? 1100 : 860 });
+      await page.goto('about:blank');
+      await page.goto(LIVE + (s.hash || ''));
+      await page.waitForSelector('#ix-toggle');
+      if (s.click) await page.click(s.click);
+      await page.evaluate(function (s) {
+        if (s.open) document.querySelector(s.open).open = true;
+        document.activeElement.blur();
+        if (s.from) document.querySelector('#topbar').style.visibility = 'hidden';
+      }, s);
+      await page.waitForTimeout(900);
+      var opt = { path: path.join(OUT, 'shot_' + s.name + (theme === 'dark' ? '_dark' : '') + '.jpg'), type: 'jpeg', quality: 86 };
+      if (s.from) {
+        opt.fullPage = true;
+        opt.clip = await page.evaluate(function (s) {
+          var pad = s.pad == null ? 28 : s.pad, a = document.querySelector(s.from).getBoundingClientRect(), b = document.querySelector(s.to).getBoundingClientRect();
+          return { x: a.left + scrollX - pad, y: a.top + scrollY - pad, width: (s.w || a.width) + 2 * pad, height: b.bottom - a.top + pad + (s.end || pad) };
+        }, s);
+      }
+      await page.screenshot(opt);
+    }
   }));
   await browser.close();
 })().catch(function (e) { console.error(e); process.exit(1); });
