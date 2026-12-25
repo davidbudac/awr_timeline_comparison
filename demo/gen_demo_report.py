@@ -138,8 +138,9 @@ def epilogue(w, design: str = "classic") -> str:
             "</footer>\n" + tail + "</body></html>\n")
 
 
-def render(w, echarts_src: str, only: set | None = None, design: str = "classic") -> str:
-    parts = [prologue(w, echarts_src, design)]
+def sections(w, only: set | None = None) -> str:
+    """the body: the same in every design"""
+    parts = []
     for mod_name, tag in SECTIONS:
         if only and tag not in only:
             continue
@@ -154,8 +155,11 @@ def render(w, echarts_src: str, only: set | None = None, design: str = "classic"
         if not body.endswith("\n"):
             body += "\n"
         parts.append(body)
-    parts.append(epilogue(w, design))
     return "".join(parts)
+
+
+def render(w, echarts_src: str, only: set | None = None, design: str = "classic", body: str | None = None) -> str:
+    return prologue(w, echarts_src, design) + (sections(w, only) if body is None else body) + epilogue(w, design)
 
 
 def inline_echarts(html: str, src_rel: str) -> str:
@@ -192,8 +196,9 @@ def main(argv):
         if f.startswith("--only="):
             only = set(f[len("--only="):].split(","))
     rc = 0
+    body = sections(w, only)
     for design, out_path in jobs:
-        html = shell.classic(render(w, src, only, design), w.run_id, "" if src.startswith("http") else src)
+        html = shell.classic(render(w, src, only, design, body), w.run_id, "" if src.startswith("http") else src)
         if "--cdn" not in flags and "--no-inline" not in flags:
             html = inline_echarts(html, src)
         if "--check" in flags:
