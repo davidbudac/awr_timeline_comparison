@@ -246,7 +246,7 @@ const classic_names = () => {
     await page.click('#copysum');
     await page.waitForFunction(() => document.getElementById('copysum').textContent === 'Copied');
     const sum = await clip();
-    if (sum.length < 200 || !/What moved/.test(sum) || /<[a-z\/]|undefined|NaN|\bAAS\b/i.test(sum)) fail('Copy summary: ' + sum.slice(0, 300));
+    if (sum.length < 200 || !/What moved/.test(sum) || /<[A-Za-z\/]|\b(?:undefined|NaN|AAS)\b/.test(sum)) fail('Copy summary: ' + sum.slice(0, 300));
     if (shots) fs.writeFileSync(path.join(shots, 'summary.txt'), sum);
     await page.evaluate(open_all);
     const nb = await page.locator('main [data-copy]').count();
