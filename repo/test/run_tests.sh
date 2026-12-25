@@ -19,8 +19,10 @@
 #   jobs      the scheduler jobs, with two new snapshots of the PDB, a source
 #             that is disabled and one that does not answer (6 min)
 #   verify    repo/verify.sql and repo/status.sql for both, and the counts of
-#             status against counts made on the source
-#   isolation each reader sees its own rows only, one name per segment key
+#             status against counts made on the source.  Deletes one SQL text that
+#             no row of its container names; otherwise it only reads
+#   isolation each reader sees its own rows only, one name per segment key, and
+#             the state of its own source.  Reads only
 #   report    source 1: a pull, then the report on the source against the
 #             reader's (10 min)
 #   report_pdb  the same for source 2; needs T_PDB_ARGS, the report arguments of
@@ -596,6 +598,8 @@ st_small() {
     in_repo '@repo/drop_source.sql PDB1 FORCE';                           says 'drop with FORCE' 'source PDB1 removed'
     add PDB1 "$T_PDB_SVC" AWRREPO_SRC "$SRC_PDB_PW" "$PDB_DBID";          says 'PDB source: added' 'source PDB1 added'
     job_off PDB1
+    in_repo '@repo/reader_views.sql PDB1';                                says 'reader views: made again' 'AWR_PDB1: 28 views'
+    in_repo '@repo/reader_views.sql NO_SUCH';                             stops 'reader views: unknown alias' 'there is no source NO_SUCH'
 
     in_repo "EXEC awrrepo.awr_pull.pull('PDB1', 1)";                      says 'PDB source: first day pulled' 'PDB1: '
     small_state; before=$OUT
@@ -683,7 +687,7 @@ st_isolation() {
         case $a in CDB1) pw=$RDR_ROOT_PW;; PDB1) pw=$RDR_PDB_PW;; esac
         in_repo "SELECT TO_CHAR(dbid) FROM awrrepo.src_db WHERE alias = '$a';"; id=$(printf '%s' "$OUT" | tr -d ' \n')
         # rows of another DBID through any view, and own rows against the tables
-        printf 'SET FEEDBACK OFF SERVEROUTPUT ON PAGESIZE 0\nWHENEVER SQLERROR EXIT FAILURE\nCONNECT AWR_%s/%s@%s\n%s\nEXIT\n' "$a" "$pw" "$T_PDB_SVC" "DECLARE n NUMBER; o NUMBER; t NUMBER; v PLS_INTEGER := 0; x NUMBER := 0; d NUMBER := 0; BEGIN
+        printf 'SET FEEDBACK OFF SERVEROUTPUT ON PAGESIZE 0 LINESIZE 200\nWHENEVER SQLERROR EXIT FAILURE\nCONNECT AWR_%s/%s@%s\n%s\nEXIT\n' "$a" "$pw" "$T_PDB_SVC" "DECLARE n NUMBER; o NUMBER; t NUMBER; v PLS_INTEGER := 0; x NUMBER := 0; d NUMBER := 0; s VARCHAR2(20); BEGIN
  FOR w IN (SELECT view_name FROM user_views WHERE view_name LIKE 'DBA%') LOOP
   EXECUTE IMMEDIATE 'SELECT COUNT(*), COUNT(CASE WHEN dbid <> $id THEN 1 END) FROM ' || w.view_name INTO n, o;
   EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM awrrepo.' || w.view_name || ' WHERE dbid = $id' INTO t;
@@ -691,11 +695,12 @@ st_isolation() {
  END LOOP;
  SELECT COUNT(*) INTO n FROM (SELECT 1 FROM dba_hist_seg_stat_obj GROUP BY dbid, ts#, obj#, dataobj# HAVING COUNT(*) > 1);
  SELECT COUNT(*) INTO o FROM v\$database d, v\$instance i;
- DBMS_OUTPUT.PUT_LINE('views ' || v || ', foreign rows ' || x || ', lost rows ' || d || ', double names ' || n || ', v\$ rows ' || o); END;
+ SELECT COUNT(CASE WHEN source_alias = '$a' AND last_pull IS NOT NULL AND last_snap_end IS NOT NULL THEN 1 END) || ' of ' || COUNT(*) INTO s FROM awrrepo_source;
+ DBMS_OUTPUT.PUT_LINE('views ' || v || ', foreign rows ' || x || ', lost rows ' || d || ', double names ' || n || ', v\$ rows ' || o || ', own source rows ' || s); END;
 /
 SELECT 'privileges ' || LISTAGG(privilege, ',') WITHIN GROUP (ORDER BY 1) FROM session_privs;" > "$TMP/r.sql"
         OUT=$(sqlplus -S /nolog "@$TMP/r.sql" 2>&1 | sed '/^ *$/d'); RC=0
-        says "reader AWR_$a: own rows only, one name per segment" 'views 24, foreign rows 0, lost rows 0, double names 0, v$ rows 1'
+        says "reader AWR_$a: own rows only, one name per segment" 'views 24, foreign rows 0, lost rows 0, double names 0, v$ rows 1, own source rows 1 of 1'
         says "reader AWR_$a: CREATE SESSION only" 'privileges CREATE SESSION'
     done
 }
@@ -772,7 +777,7 @@ stages=("$@")
 for s in "${stages[@]}"; do
     case $s in
         fresh|install|users|negative|big|small|gone|jobs|verify|isolation|report|report_pdb) echo "== $s"; "st_$s" ;;
-        *) sed -n '3,46p' "$0"; exit 2 ;;
+        *) sed -n '3,47p' "$0"; exit 2 ;;
     esac
 done
 echo

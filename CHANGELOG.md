@@ -29,6 +29,16 @@ release bumps `awr_version`).
   interrupted is finished by the next one, the unused SQL texts included, and
   `status.sql` warns of a pull that has been running for 3 hours. To upgrade, run
   `repo/install.sql` again: it makes the jobs of the sources that exist.
+- **AWR repository in the server and the fleet.** A reader has one more view,
+  `AWRREPO_SOURCE` (source, newest snapshot, last pull, last error). The server
+  reads it with the snapshot calendar and shows "repository copy of PROD1, last pull
+  4 min ago" on the home page, `/db/<alias>` and above the report, with a warning when
+  the last pull failed or the newest snapshot is older than two snapshot
+  intervals. A direct database shows nothing. For readers that exist: run
+  `repo/install.sql`, then the new `repo/reader_views.sql`. The fleet report was compared,
+  readers against sources (`repo/README.md`). The README warns
+  that a first pull can fill the recovery area. The scripts of the feasibility
+  spike are removed, its record stays (`repo/spike/RESULT.md`).
 - **README: `CONTAINER_DATA`.** A dedicated report user in a CDB root needs it,
   or it sees only the root's own AWR rows, without an error.
 - **Server: a toolbar above the report.** `/view/<run>` shows a single-database

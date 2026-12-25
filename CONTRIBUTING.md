@@ -29,7 +29,9 @@ smoke test that works on any generated report (see `demo/README.md`).
 - **Read-only.** The driver and every numbered section issue `SELECT` only:
   no DDL, DML, `COMMIT` or scratch schema. Shared SQL lives in `@@`-included
   files under `sql/lib/`, or in a `BULK COLLECT`-ed collection inside one
-  section.
+  section. Only two directories write to a database, both optional and never
+  part of a report run: `side/` (AWR baselines) and `repo/` (the repository
+  database, never a source).
 - **No new required grants.** A view not in the README's grant list
   (`DBA_HIST_EVENT_HISTOGRAM`, `DBA_HIST_SQL_PLAN`, ...) is read only
   through dynamic SQL inside a handler for ORA-00942 / ORA-01031 that shows a
@@ -45,11 +47,13 @@ smoke test that works on any generated report (see `demo/README.md`).
   `run_awr_fleet.sh` parses for scoring: change both sides together.
 - **The server edits no generator file.** `server/` makes reports only by
   running the wrappers. It owns exactly one SQL file, `server/sql/probe.sql`
-  (the snapshot calendar): SELECT only, no grant beyond the report's, and it
-  includes `sql/lib/dbid_resolve.sql` instead of copying its rule.
-- **The repository changes no report.** `repo/` holds all DDL and DML and
-  runs only in the repository database; sources are read over a link, and
-  `repo/source_user.sql` is the one script a DBA runs on a source. When a
+  (the snapshot calendar, and the pull state of a repository reader): SELECT
+  only, no grant beyond the report's, and it includes
+  `sql/lib/dbid_resolve.sql` instead of copying its rule.
+- **The repository changes no report and never writes to a source.** `repo/`
+  holds all its DDL and DML and runs only in the repository database; sources
+  are read over a link. `repo/source_user.sql`, which makes the account for that
+  link, is the one script a DBA runs on a source. When a
   section starts to read another `DBA_HIST_*` view, add it to
   `repo/ddl/views.conf`, run `tools/gen_repo_ddl.sh --columns <connect>` against
   a 19c database and add the grant to `repo/source_user.sql` (lint check 36).

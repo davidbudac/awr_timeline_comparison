@@ -170,6 +170,9 @@ button.link:hover { text-decoration:underline; filter:none; }
 .cal-head { display:flex; align-items:baseline; gap:12px; margin-bottom:8px; font-size:13px; }
 .cal-head form { margin-left:auto; }
 .cal-old { color:var(--warn); }
+.repo-warn { color:var(--warn); }
+p.repo { margin:0 0 10px; font-size:13px; overflow-wrap:anywhere; }
+td.alias .repo { display:block; font-size:12px; font-weight:400; }
 .cal { max-height:330px; overflow-y:auto; font-size:11px; font-variant-numeric:tabular-nums; }
 .cal .d { display:grid; grid-template-columns:104px repeat(24,1fr); gap:2px; margin-bottom:2px; align-items:center; }
 .cal .h { position:sticky; top:0; z-index:1; background:var(--panel); color:var(--muted); text-align:center; padding-bottom:2px; }
@@ -698,6 +701,65 @@ def _presets_table(alias, active):
     return "\n".join(out)
 
 
+def _fmt_span(seconds):
+    """'15 min', '3 h', '4 days': the largest unit that fits."""
+    if seconds < 2 * 3600:
+        return "%d min" % (seconds // 60)
+    if seconds < 2 * 86400:
+        return "%d h" % (seconds // 3600)
+    return "%d days" % (seconds // 86400)
+
+
+def _repo_note(ctx, alias, short=False):
+    """'repository copy of PROD1, last pull 4 min ago' and what is wrong with
+    it, as HTML. Empty for a database that is read directly, and while the
+    calendar of the alias was never read. `short`: for the home page."""
+    now = time.time()
+    state = rerun.repo_state(snapcal.load(ctx.data_dir, alias), now)
+    if state is None:
+        return ""
+    if state["pulled_at"] is None:
+        pull = "nothing pulled yet"
+    else:
+        # An old calendar knows only the pulls up to then.
+        which = ("" if state["fresh"] else "known ") + ("good " if state["error"] else "")
+        pull = "last %spull %s" % (which, _fmt_age(state["pulled_at"], now))
+    out = ["repository copy of %s, %s" % (html.escape(state["source"]), pull)]
+    warnings = []  # (short text, full text)
+    if state["error"]:
+        warnings.append(("the last pull failed", "The last pull failed: %s" % state["error"]))
+    if state["behind"]:
+        lag = _fmt_span(state["lag_s"])
+        warnings.append(
+            (
+                "newest snapshot %s old" % lag,
+                "The newest snapshot ended %s, %s before the calendar was read; that is more than two snapshot "
+                "intervals (%s each). %s"
+                % (
+                    rerun.format_time(state["snap_end"]),
+                    lag,
+                    _fmt_span(state["interval_s"]),
+                    "Pulls do run: the source had no newer snapshot to give."
+                    if state["pulls_run"]
+                    else "No pull has worked since: see repo/status.sql.",
+                ),
+            )
+        )
+    if short:
+        out += [
+            '<span class="repo-warn" title="%s">%s</span>' % (html.escape(full, quote=True), html.escape(text))
+            for text, full in warnings
+        ]
+        return '<span class="repo muted">%s</span>' % "; ".join(out)
+    if not state["fresh"]:
+        out[0] += ' (<a href="%s#calendar">refresh the calendar</a> to see newer ones)' % html.escape(
+            db_url(alias), quote=True
+        )
+    out = [out[0] + "."]
+    out += ['<span class="repo-warn">%s</span>' % html.escape(full) for _text, full in warnings]
+    return " ".join(out)
+
+
 def _cal_level(ash, top):
     """0-5. Square root, so one very busy hour does not blank the others."""
     if not ash or not top:
@@ -775,7 +837,9 @@ def render_calendar(ctx, alias, recs=None):
         None,
     )
 
-    out = ['<div class="cal-head"%s>' % (" data-pending" if pending else "")]
+    repo = _repo_note(ctx, alias)
+    out = ['<p class="repo">%s</p>' % repo] if repo else []
+    out.append('<div class="cal-head"%s>' % (" data-pending" if pending else ""))
     if cal is None:
         out.append("<span>No snapshot calendar yet. Type the window end below, or read the calendar.</span>")
     else:
@@ -1012,7 +1076,7 @@ def render_home(ctx, error=None):
             else:
                 status_cell = '<span class="muted">&ndash;</span>'
             parts.append(
-                '<tr><td class="alias"><a href="%s">%s</a></td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>'
+                '<tr><td class="alias"><a href="%s">%s</a>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>'
                 '<td class="act"><form class="inline" method="post" action="/api/single/run">'
                 '<input type="hidden" name="alias" value="%s">'
                 '<button type="submit" title="Single-database report with the [single] defaults">Run report</button>'
@@ -1022,6 +1086,7 @@ def render_home(ctx, error=None):
                 % (
                     html.escape(db_url(alias), quote=True),
                     html.escape(alias),
+                    _repo_note(ctx, alias, short=True),
                     status_cell,
                     _latest_single_cell(latest_single.get(alias)),
                     "yes" if entry.detail else "no",
@@ -1362,6 +1427,9 @@ def render_view(ctx, rec, reused=False, message=None):
         )
     )
     out.append(_toolbar(ctx, rec))
+    repo = _repo_note(ctx, alias)
+    if repo:
+        out.append('<div class="row"><span class="repo">%s</span></div>' % repo)
     if message:
         out.append('<div class="row"><div class="error-banner" role="alert">%s</div></div>' % html.escape(message))
     if reused and has_report:

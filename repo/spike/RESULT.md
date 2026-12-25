@@ -325,37 +325,18 @@ HTML text was compared).
 
 ## Files
 
-| File | |
-|---|---|
-| `01_source_user.sql`, `01b_container_data.sql` | source user |
-| `02_repo_schema.sql` | repository schema |
-| `04c_reader_seg_names.sql` | segment views with one key per container |
-| `06_seg_names.sql` | check of the segment names, fails when they are unsafe |
-| `07_reader_as_purged.sql` | trial reader, cut to what the source still has |
-| `con_dbid_report.patch` | proposed fix of sections 14 and 17, not applied |
-| `03_pull.sql` | link, tables, first pull. Has no upper bound: see change 2 |
-| `04_reader.sql`, `04b_reader_con_id.sql` | reader as planned, then the `CON_ID` change |
-| `05_top_up.sql` | incremental pull and check against the source |
-| `run_pair.sh`, `compare.py` | the comparison |
-| `cleanup.sql` | not run |
+Only this record and `con_dbid_report.patch` are kept: the proposed fix of
+sections 14 and 17, **not applied**, the owner decides. The scripts named above
+(`01_source_user.sql` to `07_reader_as_purged.sql`, `run_pair.sh`, `compare.py`,
+`cleanup.sql`) were replaced by `repo/*.sql` and `repo/test/`; the last
+commit that has them is `7f61683`.
 
-Passwords are arguments. The ones used are in `~/.awrspk.env` (0600) on the VM;
-the reports and logs are in `~/awrspk_out`. `~/awr_isrv_b0_con` is a copy of the
-tree with `con_dbid_report.patch` applied.
+## Database objects
 
-## Database objects left in place
-
-`cleanup.sql` removes all of them.
-
-- Root: common user `C##AWRSPK_SRC` (it also exists in `PDB1`, without
-  privileges there).
-- `PDB1`: tablespace `AWR_SPK_TS` (6 GB limit). Its datafile and redo also reach
-  the standby through Data Guard; the standby was not looked at.
-- `PDB1`, `AWRREPO_SPK` (2.9 GB): database link `AWR_SPK_SRC`; 24 `DBA_HIST_*`
-  tables, each with one index named after it (`SYSSTAT_IX`); `SRC_DB`,
-  `SRC_INSTANCE`, `SRC_USERS`; `AWR_SPK_LOG`, `AWR_SPK_STATE`; the compression
-  test tables `AWR_SPK_CMP_SYSSTAT`, `_EVHIST`, `_PARAM`, `_SQLSTAT`, `_ASH`.
-- `PDB1`, `AWR_SPK_CDB1`: 24 `DBA_HIST_*` views, `V$DATABASE`, `V$INSTANCE`,
-  `ALL_USERS`.
-- `PDB1`, `AWR_SPK_CDB1T` (trial reader): the same 27 views, table
-  `AWR_SPK_LOST`.
+All gone. The spike's users (`C##AWRSPK_SRC`, `AWRREPO_SPK`, `AWR_SPK_CDB1`,
+`AWR_SPK_CDB1T`) and its tablespace `AWR_SPK_TS` were dropped on 2026-12-25. Checked the
+same day in `CDB_OBJECTS`, `CDB_USERS`, `CDB_TABLESPACES`, `CDB_DB_LINKS`,
+`V$TABLESPACE` and `V$DATAFILE`: the only names with `SPK` left are Oracle's own
+(`CRC$_RCSTATSPK`, `DBMSZEXP_SYSPKGGRNT`, a Java class `SPKIData`, `OLSPK1`). The
+AWR history still names the dropped segments. The directories `~/awrspk_out`,
+`~/awr_isrv_b0` and `~/awr_isrv_b0_con` on the VM are removed too.

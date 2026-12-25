@@ -801,8 +801,20 @@ tailnet — see `server/README.md` for the full security notes, deployment examp
 Edition with Partitioning) that keeps the AWR history of several databases for
 longer than they do, copied over database links. Each source gets a reader
 account, and the unchanged report runs against that account. It installs and
-writes only in the repository database; a source is only read. Install, grants
-and what differs from a run on the source: `repo/README.md`.
+writes only in the repository database; a source is only read.
+
+```sh
+sqlplus dba@repo @repo/install.sql AWRREPO_TS
+sqlplus "sys@prod1 as sysdba" @repo/source_user.sql C##AWRREPO_SRC       # on the source, once
+sqlplus dba@repo @repo/add_source.sql PROD1 "//prodhost:1521/prod1" C##AWRREPO_SRC
+./run_awr_trend.sh awr_prod1/password@repo AUTO                          # after the first pull
+```
+
+A scheduler job per source then copies each new snapshot a few minutes after it
+ended. Readers work in `fleet.conf` and in the server, which shows how old the copy is.
+The first pull writes a lot of redo in the repository database: read "Before the
+first pull" in `repo/README.md` first. It also has the grants, the
+limits and what differs from a run on the source.
 
 ## Does it write to the database?
 

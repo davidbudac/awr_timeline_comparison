@@ -150,6 +150,35 @@ def snapshot_interval_s(calendar):
     return statistics.median((b - a).total_seconds() for a, b in zip(hours, hours[1:]))
 
 
+def repo_state(calendar, now):
+    """How far the repository copy behind this alias is, or None for a
+    database that is read directly.
+
+    A calendar read shows one moment. `fresh` says it is younger than one
+    snapshot interval; an older one cannot tell what was pulled since. The
+    lag is counted at the read, by the clock of the database."""
+    repo = (calendar or {}).get("repo")
+    if not repo:
+        return None
+    read_at = _parse(calendar["db_now"], _SECOND)
+    pulled, snap_end = _parse(repo["last_pull"], _SECOND), _parse(repo["last_snap_end"], _SECOND)
+    interval = snapshot_interval_s(calendar)
+    lag = None if snap_end is None else max(0.0, (read_at - snap_end).total_seconds())
+    return {
+        "source": repo["source"],
+        "error": repo["last_error"],
+        "fresh": now - calendar["started_at"] <= interval,
+        # server time of the last pull, None before the first one
+        "pulled_at": None if pulled is None else calendar["started_at"] - (read_at - pulled).total_seconds(),
+        "snap_end": snap_end,
+        "interval_s": interval,
+        "lag_s": lag,
+        "behind": lag is not None and lag > 2 * interval,
+        # The job of a source runs at least hourly, also when it finds nothing.
+        "pulls_run": pulled is not None and (read_at - pulled).total_seconds() <= max(2 * interval, 7200),
+    }
+
+
 # ---------------------------------------------------------------------------
 # Reuse
 # ---------------------------------------------------------------------------
@@ -207,6 +236,8 @@ def find_report(recs, alias, params, reports_dir, root, calendar, now):
         end = _parse((findings.get("target_end") or "")[:16])
         if end is None or report_key(rec.get("alias"), given, wanted) != key:
             continue
+        if end != wanted and (calendar or {}).get("repo"):
+            continue  # a repository copy: the missing snapshots may have been pulled since
         if end != wanted:
             # No snapshot at the time asked for: the report went back to the
             # one before. The same request ends there again, unless the

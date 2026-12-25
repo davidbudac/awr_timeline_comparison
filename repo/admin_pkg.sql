@@ -68,7 +68,10 @@ CREATE OR REPLACE PACKAGE awrrepo.awr_admin AUTHID DEFINER AS
     -- is running stops before its next batch.
     PROCEDURE set_enabled(p_alias VARCHAR2, p_enabled VARCHAR2);
 
-    -- SELECT text of a reader view.
+    -- The views a reader has: those the report reads, and AWRREPO_SOURCE, which
+    -- says whose copy this is and when it was last pulled (for server/).
+    FUNCTION view_names RETURN sys.odcivarchar2list;
+    -- SELECT text of one of them.
     FUNCTION view_text(p_alias VARCHAR2, p_view VARCHAR2) RETURN VARCHAR2;
 
     -- Removes the job, the rows, the registry row and the link of a source.  Raises
@@ -481,6 +484,16 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_admin AS
         COMMIT;
     END refresh_identity;
 
+    FUNCTION view_names RETURN sys.odcivarchar2list IS
+        v_out sys.odcivarchar2list;
+    BEGIN
+        SELECT table_name BULK COLLECT INTO v_out FROM (
+            SELECT table_name FROM repo_tables UNION ALL
+            SELECT 'V$DATABASE' FROM dual UNION ALL SELECT 'V$INSTANCE' FROM dual UNION ALL
+            SELECT 'ALL_USERS' FROM dual UNION ALL SELECT 'AWRREPO_SOURCE' FROM dual) ORDER BY table_name;
+        RETURN v_out;
+    END view_names;
+
     FUNCTION view_text(p_alias VARCHAR2, p_view VARCHAR2) RETURN VARCHAR2 IS
         s      src_db%ROWTYPE;
         v_cols VARCHAR2(32000);
@@ -494,6 +507,8 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_admin AS
                 RETURN 'SELECT instance_number, instance_name, host_name, version FROM awrrepo.src_instance WHERE dbid = ' || s.dbid;
             WHEN 'ALL_USERS' THEN
                 RETURN 'SELECT username, user_id, created FROM awrrepo.src_users WHERE dbid = ' || s.dbid;
+            WHEN 'AWRREPO_SOURCE' THEN
+                RETURN 'SELECT alias AS source_alias, last_end_time AS last_snap_end, last_pull, last_error FROM awrrepo.src_db WHERE dbid = ' || s.dbid;
             ELSE NULL;
         END CASE;
         FOR c IN (SELECT column_name FROM user_tab_columns WHERE table_name = p_view AND column_name <> 'REPO_DATE' ORDER BY column_id) LOOP

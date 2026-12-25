@@ -1,6 +1,6 @@
 -- repo/add_source.sql -- adds one source database to the repository.
 --   sqlplus <dba>@<repository PDB> @repo/add_source.sql <alias> <connect> <user> [dbid] [days] [NOPDB]
--- from the project root (the file it includes is found from there).
+-- from the project root (the files it includes are found from there).
 --
 --   alias    1 to 20 letters, digits or _, e.g. PROD1.  The reader is AWR_PROD1
 --   connect  what the REPOSITORY database resolves: "//host:1521/service" or a
@@ -19,7 +19,8 @@
 -- Creates, in this database only: the private link AWR_SRC_<ALIAS> of AWRREPO,
 -- a row in SRC_DB and SRC_LOCK, the names V$INSTANCE and ALL_USERS show, and
 -- the account AWR_<ALIAS> with CREATE SESSION, SELECT on the repository tables,
--- and the views the report reads; the scheduler job AWR_PULL_<ALIAS>.
+-- the views the report reads and AWRREPO_SOURCE (last pull, for server/); the
+-- scheduler job AWR_PULL_<ALIAS>.
 -- Pulls nothing: run  EXEC awrrepo.awr_pull.pull('<ALIAS>')  next.  The job
 -- waits for that first pull, and does all later ones.
 SET VERIFY OFF FEEDBACK OFF ECHO OFF SERVEROUTPUT ON SIZE UNLIMITED FORMAT WRAPPED LINESIZE 200 DEFINE '&'
@@ -62,6 +63,7 @@ DECLARE
     BEGIN
         RAISE_APPLICATION_ERROR(-20100, p_msg);
     END stop;
+@@repo/lib/make_views.sql
 BEGIN
     IF v_alias IS NULL OR NOT REGEXP_LIKE(v_alias, '^[A-Z][A-Z0-9_]{0,19}$') THEN
         stop('the alias must be 1 to 20 letters, digits or _, starting with a letter');
@@ -89,16 +91,7 @@ BEGIN
         v_user := TRUE;
         EXECUTE IMMEDIATE 'GRANT CREATE SESSION TO ' || v_reader;
         awrrepo.awr_admin.register(v_alias, v_link, v_src, TO_NUMBER(v_days, '99999D99', 'NLS_NUMERIC_CHARACTERS=''.,'''));
-        FOR t IN (SELECT table_name AS n FROM awrrepo.repo_tables UNION ALL
-                  SELECT 'SRC_DB' FROM dual UNION ALL SELECT 'SRC_INSTANCE' FROM dual UNION ALL SELECT 'SRC_USERS' FROM dual) LOOP
-            EXECUTE IMMEDIATE 'GRANT SELECT ON awrrepo.' || t.n || ' TO ' || v_reader;
-        END LOOP;
-        v_n := 0;
-        FOR t IN (SELECT table_name AS n FROM awrrepo.repo_tables UNION ALL
-                  SELECT 'V$DATABASE' FROM dual UNION ALL SELECT 'V$INSTANCE' FROM dual UNION ALL SELECT 'ALL_USERS' FROM dual) LOOP
-            EXECUTE IMMEDIATE 'CREATE VIEW ' || v_reader || '.' || t.n || ' AS ' || awrrepo.awr_admin.view_text(v_alias, t.n);
-            v_n := v_n + 1;
-        END LOOP;
+        v_n := make_views(v_alias, v_reader);
         awrrepo.awr_admin.make_job(v_alias);
     EXCEPTION
         WHEN OTHERS THEN

@@ -12,13 +12,20 @@
 -- report uses, so the calendar shows the hours a report with the same
 -- parameters would read.  Never copy that rule here.
 --
+-- A reader of the AWR repository (repo/) also owns the view AWRREPO_SOURCE:
+-- whose copy it reads, the last snapshot pulled, the last pull and its error.
+-- USER_VIEWS says whether it is there, and the FROM clause is set accordingly.
+-- Any other database gives "repo":null.
+--
 -- Run by server/app/runner.py from the project root (the include path is
 -- relative to it), after sql/defaults.sql and these DEFINEs:
 --   target_end win_hours weeks_back step step_unit inst_num dbids
 --   probe_days   how many days back to look
 --
 -- Output (parsed by server/app/snapcal.py), one short line per hour:
---   {"schema":1,"db_now":"...","dbid":"...","dbid_list":"...","dbid_skipped":"...","hours":[
+--   {"schema":1,"db_now":"...","dbid":"...","dbid_list":"...","dbid_skipped":"...",
+--    "repo":{"source":"...","last_snap_end":"...","last_pull":"...","last_error":"..."},
+--    "hours":[
 --    ["YYYY-MM-DD HH24",snapshots,restart,closed,ash_samples]
 --   ,[...]
 --   ],"db_end":"..."}
@@ -55,6 +62,7 @@ COLUMN probe_now          NEW_VALUE probe_now          NOPRINT
 COLUMN probe_dbid         NEW_VALUE probe_dbid         NOPRINT
 COLUMN probe_dbid_list    NEW_VALUE probe_dbid_list    NOPRINT
 COLUMN probe_dbid_skipped NEW_VALUE probe_dbid_skipped NOPRINT
+COLUMN probe_repo_from    NEW_VALUE probe_repo_from    NOPRINT
 
 -- A single @ on purpose: that path is relative to the working directory,
 -- while @@ would look next to this file first.
@@ -69,12 +77,34 @@ FROM (
 @sql/lib/dbid_resolve.sql
 ) dbr;
 
+SELECT CASE COUNT(*)
+         WHEN 0 THEN '(SELECT NULL AS source_alias, SYSDATE AS last_snap_end, SYSDATE AS last_pull,'
+                     || ' NULL AS last_error FROM dual WHERE 1 = 0)'
+         ELSE 'awrrepo_source'
+       END AS probe_repo_from
+FROM   user_views
+WHERE  view_name = 'AWRREPO_SOURCE';
+
 SELECT '{"schema":1,"db_now":"' || '~probe_now'
        || '","dbid":"' || '~probe_dbid'
        || '","dbid_list":"' || '~probe_dbid_list'
        || '","dbid_skipped":"' || '~probe_dbid_skipped'
-       || '","hours":['
+       || '",'
 FROM   dual;
+
+-- The error is free text: control characters become blanks, and ASCIISTR with
+-- its backslashes turned into JSON escapes leaves plain ASCII.
+SELECT CASE COUNT(*)
+         WHEN 0 THEN '"repo":null,"hours":['
+         ELSE '"repo":{"source":"' || MAX(r.source_alias)
+              || '","last_snap_end":"' || TO_CHAR(MAX(r.last_snap_end), 'YYYY-MM-DD HH24:MI:SS')
+              || '","last_pull":"' || TO_CHAR(MAX(r.last_pull), 'YYYY-MM-DD HH24:MI:SS')
+              || '","last_error":"'
+              || REPLACE(REPLACE(ASCIISTR(REGEXP_REPLACE(SUBSTR(MAX(r.last_error), 1, 400), '[[:cntrl:]]+', ' ')),
+                                 '\', '\u'), '"', '\"')
+              || '"},"hours":['
+       END
+FROM   ~probe_repo_from r;
 
 WITH snap AS (
     SELECT s.dbid, s.instance_number, s.snap_id, s.startup_time,

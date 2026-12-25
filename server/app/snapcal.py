@@ -28,6 +28,7 @@ _HOUR_FMT = "%Y-%m-%d %H"
 _NOW_FMT = "%Y-%m-%d %H:%M:%S"
 _HOUR_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}")
 _NOW_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}")
+_SOURCE_RE = re.compile(r"[A-Z][A-Z0-9_]{0,19}")  # an alias of repo/add_source.sql
 _DBID_RE = re.compile(r"[0-9]+")
 _DBID_LIST_RE = re.compile(r"[0-9]+(,[0-9]+)*")
 _FIRST_LINE = '{"schema":'
@@ -67,6 +68,25 @@ def _reject_constant(name):
     raise ValueError("%s is not valid JSON" % name)
 
 
+def _check_repo(repo):
+    """What a reader of the AWR repository says about its source. The two
+    times are empty until the first pull."""
+    if not (isinstance(repo, dict) and isinstance(repo.get("source"), str) and _SOURCE_RE.fullmatch(repo["source"])):
+        raise CalendarError("unexpected repo")
+    out = {"source": repo["source"]}
+    for key in ("last_snap_end", "last_pull"):
+        try:
+            if repo.get(key) != "":
+                datetime.datetime.strptime(repo.get(key), _NOW_FMT)
+        except (TypeError, ValueError):
+            raise CalendarError("unexpected repo %s" % key)
+        out[key] = repo[key]
+    if not isinstance(repo.get("last_error"), str):
+        raise CalendarError("unexpected repo last_error")
+    out["last_error"] = repo["last_error"][:400]
+    return out
+
+
 def _check(data):
     """`data` reduced to the known fields, or CalendarError."""
 
@@ -88,6 +108,7 @@ def _check(data):
         "dbid": text("dbid", _DBID_RE),
         "dbid_list": text("dbid_list", _DBID_LIST_RE),
         "dbid_skipped": text("dbid_skipped", _DBID_LIST_RE, empty=True),
+        "repo": None,
         "hours": [],
     }
     for key in ("db_now", "db_end"):
@@ -95,6 +116,9 @@ def _check(data):
             datetime.datetime.strptime(out[key], _NOW_FMT)
         except ValueError:
             raise CalendarError("unexpected %s" % key)
+    # A calendar cached by an older version has no "repo".
+    if data.get("repo") is not None:
+        out["repo"] = _check_repo(data["repo"])
     need(isinstance(data.get("hours"), list), "hours")
     first = prev = None
     for row in data["hours"]:

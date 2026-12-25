@@ -10,7 +10,11 @@ two sources; the fixes of its two reviews are in. B-2 built: a pull job per
 source, gaps, lag and comparison in `status`, daily purge by batched deletes
 (`awr_purge.remove_old` is where B-3 puts the partition drops); both dbmint
 jobs ran unattended for 95 minutes, 12 pulls, no difference to the source.
-B-3 and B-4 not built yet.
+B-3 in progress (`7f61683`): new index layout installed, purge by partition drop
+written but never run, no tests, sizing chapter open; it waits for dbmint's
+recovery area to drain. B-4 done, before the rest of B-3: fleet report from the
+readers compared with the sources, pull lag in the server, documentation except the
+purge and sizing chapters, spike files removed.
 Branch `feature/interactive-server` (worktree). Written 2026-12-24.
 
 ## Decisions taken (owner, 2026-12-24)

@@ -210,7 +210,8 @@ hour.
 - Times are database time.
 
 `server/sql/probe.sql` is the only SQL the server owns. It only selects, from
-`DBA_HIST_SNAPSHOT` and `DBA_HIST_ACTIVE_SESS_HISTORY` (and `V$DATABASE`), so it
+`DBA_HIST_SNAPSHOT` and `DBA_HIST_ACTIVE_SESS_HISTORY` (and `V$DATABASE`,
+`USER_VIEWS` and a repository reader's own `AWRREPO_SOURCE`), so it
 needs no grant the report does not need. The server runs it with `sqlplus`
 from its `PATH` and hands over the connect string on standard input, so it does
 not show in `ps`. The result is cached in `server/data/calendar/<alias>.json`.
@@ -221,6 +222,29 @@ never waits for it: waiting reports go first, and one that arrives during a
 read stops the read, which starts again afterwards. Of the finished reads only
 the newest record per database is kept; they do not count towards
 `keep_run_records`.
+
+### A copy in the AWR repository
+
+An alias can connect as a reader of the AWR repository (`repo/`) instead of the
+database itself. The calendar read recognises it by the reader's view
+`AWRREPO_SOURCE`. From then on the home page, the page of the database and the bar above
+its reports say
+
+> repository copy of PROD1, last pull 4 min ago
+
+- **"The last pull failed"**, with the message: from the last pull until one works.
+  The time shown is then that of the last good pull.
+- **"The newest snapshot ended ..."**: at the calendar read it was older than two snapshot
+  intervals. A report cannot reach past it. The text says whether pulls run (the
+  source has taken no snapshot since) or not. The interval is estimated from the calendar.
+- **"last known pull"**: the calendar is older than one snapshot interval, so newer
+  pulls are not known. Press "Refresh". The server does not read by itself, and warnings
+  are those of the last read.
+- Nothing is shown for a database that is read directly, and for a reader until its
+  calendar was read once. Readers made before the view existed need
+  `repo/reader_views.sql` once.
+- A report that ended at an earlier snapshot than asked for is not opened again for such
+  an alias: the missing snapshots may have been pulled since.
 
 ## How it runs the wrapper
 

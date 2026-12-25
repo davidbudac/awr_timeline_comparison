@@ -36,6 +36,16 @@ two system privileges, `CREATE DATABASE LINK` and `CREATE JOB`. It reads no AWR
 of this database. Running it again replaces the packages, leaves tables and data
 alone, and makes the pull jobs of sources that have none yet.
 
+**Update.** After an update of `repo/`, run `install.sql` again, then make the
+views of the existing readers again:
+
+```sh
+sqlplus dba@repo @repo/reader_views.sql              # [alias], default all sources
+```
+
+It creates or replaces the views and repeats the grants; no history is touched
+and no source is read.
+
 ## Add a source
 
 **1. On the source**, once, **as SYSDBA**: make the account the link uses.
@@ -94,6 +104,23 @@ can be registered only once.
 With `GLOBAL_NAMES = TRUE` Oracle wants the source's global name there, so it
 becomes `PROD1.EXAMPLE.COM@AWR_SRC_PROD1`. The script does that by itself.
 
+**Before the first pull: room for redo.** A first backfill writes much more redo
+and flashback logs, in the repository database, than the data it stores. On the
+test database it was **about 120 to 138 MB of redo per day of 15-minute
+history** of one quiet source (96 snapshots a day). 35 days are then 4 to 5 GB,
+plus flashback logs where flashback is on. If the
+recovery area fills up, the **whole database** stops (ORA-19809, "archiver
+error"), not only the pull. This has happened: while history was loaded into the test
+repository, its 10 GB recovery area filled and the database hung for 50 minutes.
+Oracle did not give up the flashback logs inside their retention to make room.
+So:
+
+- look at `V$RECOVERY_FILE_DEST` and `V$RECOVERY_AREA_USAGE` first;
+- pull in steps, `pull('PROD1', 3)`, and look again after each one;
+- see that archived logs are backed up and removed in between, and that a
+  standby database keeps up;
+- the same holds for every other large load or removal in the repository.
+
 **3. Pull once by hand:**
 
 ```sql
@@ -127,6 +154,8 @@ that was dropped on the source by hand looks the same.
 ```
 
 In `fleet.conf`: `prod1_repo|awr_prod1/password@repo`. `DBIDS` is not needed.
+`run_awr_fleet.sh` and the server (`server/`) take the reader like any other
+database, detailed reports and day profile included. See "In the server" below.
 
 ## The jobs
 
@@ -159,6 +188,11 @@ EXEC DBMS_SCHEDULER.DISABLE('AWRREPO.AWR_PULL_PROD1')   -- only by hand
 once. A pull that is running stops before its next day and is logged as `FAILED`,
 "source PROD1 is disabled"; what it has stored stays.
 
+> The rest of this chapter, and "How it is stored" below, are **to be completed
+> with phase B-3**: the purge is being changed to drop whole monthly partitions.
+> The new code is in `purge_pkg.sql` but has never run. The text still describes
+> the version before it.
+
 **Retention** is one number for all sources, 400 days (13 months):
 
 ```sql
@@ -181,6 +215,7 @@ emptied monthly partitions.
 | | |
 |---|---|
 | `@repo/status.sql [alias] [QUICK]` | jobs, last pull, last error, lag, holes; rows and MB per table and the comparison with the source. Counts all rows; `QUICK` leaves the tables out |
+| `@repo/reader_views.sql [alias]` | makes the reader views again, after an update |
 | `@repo/verify.sql <alias>` | only the comparison, for scripts; exit code 1 when a count differs in either direction or keys are missing |
 | `@repo/drop_source.sql <alias>` | asks for the alias again, then removes the reader, link and **all history** of that source. `<alias> <alias>` or `<alias> FORCE` does not ask. Refused while a pull of it runs or its reader is connected |
 | `AWRREPO.PULL_LOG`, `PULL_LOG_TABLE` | one row per pull; rows and seconds per table |
@@ -191,6 +226,13 @@ source still has, between the first and the last pulled one, counted on both
 sides. What the source has purged since is no difference. Names, SQL texts and
 reports: the keys the source has and the repository lacks. `new` is a name that
 came up after the last pull, not an error.
+
+**When a source took no snapshot** (it was down, or hung), nothing is missing in
+the repository, and `status.sql` shows neither `GAP` nor `HOLE`: the snapshot
+numbers go on without a break. The report leaves out the windows that have no
+snapshot at an edge, as it does on the source. The test database hung from about 09:37
+to 10:27; it has snapshot 7208 of 09:30 and 7209 of 10:24, and so has the
+repository.
 
 Only one pull of a source runs at a time; a second one by hand stops with
 "another pull of PROD1 is running", the job just ends. The lock is a row of
@@ -211,34 +253,98 @@ without it fails:
 
 The reader views can stay as they are, they list the columns they had.
 
+## In the server
+
+Each reader has one view more than the report reads, `AWRREPO_SOURCE`: the alias
+of the source, the end of the last snapshot pulled, the last pull and the last
+error. The server reads it together with the snapshot calendar. The home page, `/db/<alias>` and the bar
+above a report then say
+
+> repository copy of PROD1, last pull 4 min ago
+
+and warn when the last pull failed, or when the newest snapshot is older than
+two snapshot intervals. For a database that is read directly they say nothing.
+Nothing is known until the calendar of the alias was read once, and an old
+calendar says "last known pull"; see `server/README.md`, "A copy in the AWR
+repository".
+
+A long pause between snapshots on the source gives the warning too. When pulls run, the text says
+that the source had no newer snapshot to give.
+
 ## What a reader sees differently
 
 - **`AUTO`** is the last full hour of the repository's clock, and ends at the
   last pulled snapshot. The report says so when it moved the end. Sources and
   repository must share a time zone.
 - **Top bar:** `PROD1 / REPOPDB`. The report adds the container it runs in.
+- **A PDB source with two histories.** The reader has only the registered one. On
+  the source the report chooses for each run, and takes the root's when the
+  PDB's own snapshots do not cover the windows. Such a run shows other windows
+  and fewer numbers than the reader's.
 - **The state of the last pull.** The report looks past the end of its window
   in a few places. AWR stores a 10-minute undo row with the first snapshot
   after it: the row that crosses the end of the newest window arrives with the
   next pull, and until then undo and transactions in "Host and memory" can be a
   little off from the source's. And the schema that ran a statement last
   decides whether it is marked as a system statement.
-- **More history than the source.** Once the source purges, Top SQL's "first
-  seen", execution counts and plan lists, and the day profile can differ from
-  a run on the source. Both are right for the history they have.
-- **Segment I/O can differ from a run on a CDB root, and is right here.** Two
+- **Another length of history.** Once the source purges, or when the first pull
+  did not take everything (`days`), Top SQL (section 06: "first seen",
+  execution counts, plan lists) differs from a run on the source, and so does the
+  day profile (section 16) when its days reach back before one of the two. Both
+  are right for the history they have.
+- **Segment I/O (section 14) can differ from a run on a CDB root, and is right here.** Two
   containers can use the same object number. The report on the source adds
   such segments up under one of the names; the reader keeps them apart. The
   repository also keeps names the source has replaced by `** MISSING` or `** TRANSIENT`.
 - **Users** that were dropped on the source keep their name.
+- **Order of equal rows.** Lists without a tiebreaker (section 06 plans, 18, 29)
+  can show rows with equal values in another order, and where a list is cut, another
+  one of them. Two runs on the source can do that too.
 - **Copyable commands** in the report (`AWR_REPORT_HTML`, `DISPLAY_AWR`) must be
-  run on the source, while it still has those snapshots.
-- **File name** of the report: the same pattern as on the source.
+  run on the source, while it still has those snapshots. In the repository they
+  do not work.
+- **File name** of the report: `awr_trend_<database>_<dbid>_...`, exactly as for a run
+  on the source, so the name does not tell the two apart. The top bar does.
 - `side/create_weekly_baselines.sql` does not apply.
 
 A reader has `CREATE SESSION` and `SELECT` on the tables of `AWRREPO`. Its views
 show one source, but a person who logs in as a reader can select from
 `awrrepo.*` directly and see all of them.
+
+### Checked: the fleet report, readers against sources
+
+2026-12-25, `run_awr_fleet.sh` with `FLEET_DETAIL=all` and `FLEET_PROFILE_DAYS=7`; four
+aliases, the readers `AWR_CDB1` and `AWR_PDB1` and the two sources direct.
+Fleet rows were compared line by line, after masking the alias, the connect
+string, the run id and "CDB1 / PDB1". The repository had 8 days of the CDB root, the source
+35. Both windows and all their prior windows and profile days are inside the 8 days.
+
+| Window | Source | Score reader / direct | Fleet row |
+|---|---|---|---|
+| 1 h to 08:00, 6 prior hours | CDB root | 11 / 11 | identical, 253 lines |
+| | PDB | 0 / 3 | different, see below |
+| 15 min to 02:00, 3 prior | CDB root | 12 / 12 | identical, 237 lines |
+| | PDB | 3 / 3 | identical but for one note |
+
+- **The PDB, first window.** Its own snapshots do not cover these hours. The direct run
+  took the root's history: all 7 windows valid, but no system statistics, so only
+  Top SQL scored. The reader has only the PDB's own history, ended at its
+  snapshot of 07:19, and had one valid window.
+- **The note, second window.** The direct run says which of the two histories it
+  reads. The reader sees one, so there is nothing to say.
+- **Detailed reports, CDB root.** All sections equal except 06 (35 days of history
+  against 8), 14 (segment names the source has lost, and object numbers shared by two
+  containers), the caller's name in 19, and the order of equal rows in 18 and 29.
+- **Detailed report, PDB, second window.** The same: 06 (the source has purged the
+  snapshot of 11-27, the reader has it), the note, and the order in 18.
+
+**A report run writes redo in some databases.** It changes no data. But with
+`DB_LOST_WRITE_PROTECT` on (`AUTO` on the test database, which has a standby), Oracle
+logs each block it reads into the buffer cache. These two fleet runs and two
+single reports fell between two snapshots with 541 MB of redo, 519 MB of it "redo size
+for lost write detection" (`DBA_HIST_SYSSTAT`). That holds for the report on any such
+database, not only for a repository. Plan the archived logs of a fleet schedule
+accordingly.
 
 ## How it is stored
 
@@ -257,7 +363,7 @@ show one source, but a person who logs in as a reader can select from
   writes all tables in one local transaction. That transaction locks the
   tables against other writers: pulls of two sources take turns there. Reports
   are not blocked.
-- **Size** on a quiet test database: 0.35 MB per snapshot for a CDB with one
+- **Size (to be completed with B-3)** on a quiet test database: 0.35 MB per snapshot for a CDB with one
   PDB, half of the 0.86 MB measured without compression, plus the SQL texts
   (109 MB for 2,800 statements, in a UTF-8 database two bytes per character).
 - **SQL texts** are fetched for the statements that the pulled SQL statistics,
@@ -268,11 +374,15 @@ show one source, but a person who logs in as a reader can select from
 All tests ran on one quiet test database: a CDB root and its PDB as sources, the
 repository in the same PDB, snapshots every 15 minutes in the root. Not tried:
 
-- a source on another host, or a link that hangs in the middle of a pull;
+- a RAC source;
+- a busy source: how long a pull takes there, and how much space ASH and SQL texts need;
+- a source on another host over a real network, or a link that hangs in the
+  middle of a pull;
 - a source with hourly snapshots, or with AWR baselines (they keep single old
   snapshots, which `status.sql` should then show between holes);
 - the time a purge takes in a large repository. The search for unused SQL texts
   reads all ASH and SQL statistics of the source in one statement;
+- the purge by partition drop (phase B-3);
 - a repository in a non-CDB.
 
 ## Tests
@@ -286,4 +396,7 @@ test database: the CDB root as the first source, the PDB with the repository
 itself as the second. It removes and adds the second source on every run (the
 run counts of its job start again at 0), takes
 two snapshots in the PDB, and adds and removes a third source made of views.
-Do not run it against a repository in use.
+Do not run it against a repository in use. The stages `verify` and `isolation`
+only read, except that `verify` deletes one SQL text no row of its container
+names. The others load history: look at the recovery area first (see "Before the
+first pull").
