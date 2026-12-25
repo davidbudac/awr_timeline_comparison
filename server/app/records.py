@@ -121,14 +121,16 @@ def list_records(data_dir):
     return out
 
 
-def recover_stuck_running(data_dir):
-    """Startup recovery: any record left in 'running' (server died mid-run)
-    flips to 'failed'. Returns the list of run_ids that were recovered."""
+def recover_unfinished(data_dir):
+    """Startup recovery: the queue is only in memory, so nothing will finish a
+    record left in 'running' or 'queued' by the previous server. Both flip to
+    'failed'. Returns the list of run_ids that were recovered."""
     recovered = []
     for rec in list_records(data_dir):
-        if rec.get("state") == STATE_RUNNING:
+        if rec.get("state") in (STATE_RUNNING, STATE_QUEUED):
+            queued = rec["state"] == STATE_QUEUED
             rec["state"] = STATE_FAILED
-            rec["error"] = "server restarted mid-run"
+            rec["error"] = "not started: the server was restarted" if queued else "server restarted mid-run"
             rec["ended_at"] = rec.get("ended_at") or time.time()
             if rec.get("started_at"):
                 rec["duration_s"] = rec["ended_at"] - rec["started_at"]

@@ -117,10 +117,10 @@ class ChangeTest(unittest.TestCase):
             self.change("nope")
 
 
-def calendar(snaps=1, hours=20, taken_at=0.0, db_now="2026-01-10 12:30", step=1):
+def calendar(snaps=1, hours=20, taken_at=0.0, db_now="2026-01-10 12:30:00", step=1, probe_s=0):
     start = datetime.datetime(2026, 1, 9)
     rows = [[(start + datetime.timedelta(hours=i * step)).strftime("%Y-%m-%d %H"), snaps, 0, 1, 5] for i in range(hours)]
-    return {"hours": rows, "taken_at": taken_at, "db_now": db_now}
+    return {"hours": rows, "started_at": taken_at - probe_s, "taken_at": taken_at, "db_now": db_now}
 
 
 class ClockTest(unittest.TestCase):
@@ -134,14 +134,19 @@ class ClockTest(unittest.TestCase):
 
     def test_database_clock(self):
         now = time.mktime(NOW.timetuple())
-        self.assertEqual(rerun.db_now([], "db1", None, now), NOW)
+        self.assertEqual(rerun.db_clock([], "db1", None, now), (NOW, NOW))
         rec = record(made_at="2026-01-10 08:30:00")  # 2 h ahead of the server
-        rec["started_at"] = now - 6 * 3600
-        ahead = NOW + datetime.timedelta(hours=2)
-        self.assertEqual(rerun.db_now([rec], "db1", None, now), ahead)
-        self.assertEqual(rerun.db_now([rec], "db2", None, now), NOW)
-        newer = calendar(taken_at=now, db_now="2026-01-10 11:30")
-        self.assertEqual(rerun.db_now([rec], "db1", newer, now), NOW - datetime.timedelta(hours=1))
+        rec.update(started_at=now - 6 * 3600, ended_at=now - 6 * 3600 + 40)
+        ahead, delta = NOW + datetime.timedelta(hours=2), datetime.timedelta
+        # read some time in the 40 s of the run, and cut to the second
+        self.assertEqual(rerun.db_clock([rec], "db1", None, now), (ahead - delta(seconds=40), ahead + delta(seconds=1)))
+        self.assertEqual(rerun.db_clock([rec], "db2", None, now), (NOW, NOW))
+        newer = calendar(taken_at=now, db_now="2026-01-10 11:26:03", probe_s=240)
+        there = NOW - delta(hours=1)
+        self.assertEqual(
+            rerun.db_clock([rec], "db1", newer, now), (there - delta(seconds=237), there + delta(seconds=4))
+        )
+        self.assertEqual(rerun.db_clock([dict(rec, ended_at=None)], "db1", None, now), (NOW, NOW))
 
 
 class ViewTestBase(unittest.TestCase):
@@ -244,6 +249,30 @@ class ReuseTest(ViewTestBase):
             self.assertEqual(self.ask(target_end="AUTO"), "1-a")
             self.now += 3600  # 13:30: AUTO is another hour now
             self.assertIsNone(self.ask(target_end="AUTO"))
+
+    def test_just_after_a_full_hour(self):
+        """The calendar was read in the hour before, by a probe that took up
+        to its limit: AUTO is the new hour from its first second on, and the
+        age of a window is never counted too high."""
+        self.add("1-a", end="2026-01-10 12:00", made="2026-01-10 12:20:00", target_end="AUTO")
+        at_13 = self.now + 1800
+        for probe_s in (1, 49, 90, 240, 300):
+            started = at_13 - 1200  # 12:40:00, the clock was read 1 s later
+            cal = calendar(4, taken_at=started + probe_s, db_now="2026-01-10 12:40:01", probe_s=probe_s)
+            with mock.patch.object(snapcal, "load", return_value=cal):
+                for second in (0, 10, 60, 270):
+                    self.now = at_13 + second
+                    with self.subTest(probe_s=probe_s, second=second):
+                        self.assertIsNone(self.ask(target_end="AUTO"))
+                        rec = records.load_record(self.data_dir, "1-a")
+                        got = rerun.changed_params(rec, "later", self.rm.db_now("db1"))
+                        self.assertEqual(got["target_end"], "2026-01-10 13:00")
+                self.now = at_13 - 60
+                self.assertEqual(self.ask(target_end="AUTO"), "1-a")
+                with self.assertRaises(rerun.ChangeError):
+                    rerun.changed_params(rec, "later", self.rm.db_now("db1"))
+                self.now = at_13 - 45 * 60 - 1  # 14 min 59 s old, snapshots every 15 min
+                self.assertIsNone(self.ask(target_end="AUTO"))
 
     def test_end_without_a_snapshot(self):
         asked, snapped = "2026-01-09 10:00", "2026-01-09 07:12"

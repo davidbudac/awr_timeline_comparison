@@ -97,7 +97,7 @@ class RunManager:
         paths.ensure_data_dirs(self.data_dir)
         self._purge_stale_detail_confs()
         self.reports_dir.mkdir(parents=True, exist_ok=True)
-        recovered = records.recover_stuck_running(self.data_dir)
+        recovered = records.recover_unfinished(self.data_dir)
         self._prune()
         self._worker_thread = threading.Thread(
             target=self._worker_loop, name="awrserve-worker", daemon=True
@@ -275,10 +275,10 @@ class RunManager:
         )
 
     def db_now(self, alias, recs=None):
-        """The clock of the database, as far as the server knows it."""
+        """The latest time the clock of the database can show now."""
         if recs is None:
             recs = records.list_records(self.data_dir)
-        return rerun.db_now(recs, alias, snapcal.load(self.data_dir, alias), time.time())
+        return rerun.db_clock(recs, alias, snapcal.load(self.data_dir, alias), time.time())[1]
 
     def request_single(self, alias, params, force=False):
         """A manual request: (record, reused). `reused` is True when a
@@ -780,7 +780,7 @@ class RunManager:
                 rec["state"] = records.STATE_FAILED
                 rec["error"] = "\n".join(["no calendar: %s" % exc] + tail)
                 return
-            snapcal.save(self.data_dir, alias, calendar, job["params"])
+            snapcal.save(self.data_dir, alias, calendar, job["params"], rec["started_at"])
             rec["state"] = records.STATE_SUCCESS
             # The calendar is in the cache now: the log keeps the rest.
             _block, rest = snapcal.split_output(log_text)

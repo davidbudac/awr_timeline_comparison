@@ -22,7 +22,7 @@ from app import records, retention, runner, snapcal, webapp
 
 FAKE_BIN = Path(__file__).resolve().parent / "fake_bin"
 SECRET = "scott/s3cret&x@db1"
-HEAD = '{"schema":1,"db_now":"2026-01-02 11:07","dbid":"42","dbid_list":"42","dbid_skipped":"","hours":['
+HEAD = '{"schema":1,"db_now":"2026-01-02 11:07:09","dbid":"42","dbid_list":"42","dbid_skipped":"","hours":['
 ROWS = ['["2026-01-01 23",1,0,1,400]', '["2026-01-02 09",4,1,1,0]', '["2026-01-02 10",1,0,0,25]']
 PARAMS = snapcal.resolver_params(config_mod.SINGLE_DEFAULTS)
 
@@ -52,7 +52,9 @@ class ParseTest(unittest.TestCase):
             "schema type": output(head=HEAD.replace('"schema":1', '"schema":true')),
             "dbid": output(head=HEAD.replace('"dbid":"42"', '"dbid":"<b>"')),
             "dbid list": output(head=HEAD.replace('"dbid_list":"42"', '"dbid_list":""')),
-            "clock": output(head=HEAD.replace("11:07", "<b>")),
+            "clock": output(head=HEAD.replace("11:07:09", "<b>")),
+            "clock without seconds": output(head=HEAD.replace("11:07:09", "11:07")),
+            "impossible clock": output(head=HEAD.replace("11:07:09", "11:07:61")),
             "hour text": output(['["<b>",1,0,1,4]']),
             "impossible hour": output(['["2026-02-30 09",1,0,1,4]']),
             "count type": output(['["2026-01-01 23","1",0,1,4]']),
@@ -101,6 +103,11 @@ class ProbeSqlTest(unittest.TestCase):
         self.assertNotIn("con_dbid", self.code.lower())
         self.assertEqual(self.code.count("dbid IN (~probe_dbid_list)"), 2)
 
+    def test_the_clock_is_read_before_the_long_queries(self):
+        """rerun.db_clock pairs it with the start of the probe."""
+        self.assertEqual(self.code.count("SYSDATE, 'YYYY-MM-DD HH24:MI:SS'"), 1)
+        self.assertLess(self.code.index("AS probe_now"), self.code.index("@sql/lib/dbid_resolve.sql"))
+
     def test_every_variable_is_defined(self):
         used = set(re.findall(r"~(\w+)", self.code))
         resolver = (Path(_SERVER_DIR).parent / "sql" / "lib" / "dbid_resolve.sql").read_text(encoding="utf-8")
@@ -123,9 +130,10 @@ class CacheTest(unittest.TestCase):
 
     def test_round_trip_and_age(self):
         self.assertIsNone(snapcal.load(self.dir, "db1"))
-        snapcal.save(self.dir, "db1", self.cal, PARAMS, now=1000)
+        snapcal.save(self.dir, "db1", self.cal, PARAMS, 940, now=1000)
         got = snapcal.load(self.dir, "db1")
         self.assertEqual((got["hours"], got["params"]), (self.cal["hours"], PARAMS))
+        self.assertEqual((got["started_at"], got["taken_at"]), (940, 1000))
         self.assertIsNone(snapcal.load(self.dir, "db2"))
         self.assertEqual(snapcal.age_s(got, now=1060), 60)
         self.assertEqual(snapcal.age_s(got, now=900), 0)
@@ -135,7 +143,7 @@ class CacheTest(unittest.TestCase):
         self.assertEqual(os.stat(self.dir / "calendar" / "db1.json").st_mode & 0o077, 0)
 
     def test_damaged_file(self):
-        snapcal.save(self.dir, "db1", self.cal, PARAMS)
+        snapcal.save(self.dir, "db1", self.cal, PARAMS, 940)
         path = snapcal.cache_path(self.dir, "db1")
         good = json.loads(path.read_text(encoding="utf-8"))
         for text in ("", "{", "[]", json.dumps(dict(good, taken_at="x")), json.dumps(dict(good, dbid="<b>"))):
@@ -214,6 +222,7 @@ class ProbeJobTest(Base):
         cal = snapcal.load(self.data_dir, "db1")
         self.assertEqual((cal["dbid"], cal["dbid_skipped"], len(cal["hours"])), ("42", "7", 3))
         self.assertEqual(cal["params"], rec["params"])
+        self.assertEqual(cal["started_at"], rec["started_at"])
         log = records.log_path(self.data_dir, rec["run_id"]).read_text(encoding="utf-8")
         self.assertEqual(log, "Session altered.\n3 hours with a snapshot, AWR DBID 42\n")
         text = seen.read_text(encoding="utf-8")
@@ -337,7 +346,8 @@ class PageTest(Base):
 
     def cache(self, age=60, params=None, rows=ROWS, head=HEAD):
         cal = snapcal.parse_probe_output(output(rows, head))
-        snapcal.save(self.data_dir, "db1", cal, params or PARAMS, now=time.time() - age)
+        taken = time.time() - age
+        snapcal.save(self.data_dir, "db1", cal, params or PARAMS, taken - 1, now=taken)
 
     def test_grid(self):
         self.cache()

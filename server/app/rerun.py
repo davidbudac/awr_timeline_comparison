@@ -109,22 +109,28 @@ def changed_params(rec, action, db_now):
 # ---------------------------------------------------------------------------
 
 
-def db_now(recs, alias, calendar, now):
-    """The clock of the database at the server's epoch `now`. The offset to
-    the server's clock comes from the newest report or calendar of `alias`;
-    without one the two are taken as equal."""
-    seen = []  # (epoch, database time at that moment)
+def db_clock(recs, alias, calendar, now):
+    """(earliest, latest) the clock of the database can show at the server's
+    epoch `now`.
+
+    The offset to the server's clock comes from the newest report or calendar
+    of `alias`. Each holds one database time, cut to the second, that was read
+    at some moment between the start and the end of its job; the start gives
+    the latest clock, the end the earliest. Without one the two clocks are
+    taken as equal."""
+    seen = []  # (start, end, database time in between)
     for rec in recs:
         made = _parse((rec.get("findings") or {}).get("made_at"), _SECOND)
-        if rec.get("kind") == records.KIND_SINGLE and rec.get("alias") == alias and made and rec.get("started_at"):
-            seen.append((rec["started_at"], made))
+        if rec.get("kind") == records.KIND_SINGLE and rec.get("alias") == alias and made:
+            if rec.get("started_at") and rec.get("ended_at"):
+                seen.append((rec["started_at"], rec["ended_at"], made))
     if calendar:
-        seen.append((calendar["taken_at"], _parse(calendar["db_now"])))
+        seen.append((calendar["started_at"], calendar["taken_at"], _parse(calendar["db_now"], _SECOND)))
     here = datetime.datetime.fromtimestamp
     if not seen:
-        return here(now)
-    epoch, there = max(seen)
-    return here(now) + (there - here(epoch))
+        return here(now), here(now)
+    start, end, there = max(seen)
+    return there + (here(now) - here(end)), there + datetime.timedelta(seconds=1) + (here(now) - here(start))
 
 
 def snapshot_interval_s(calendar):
@@ -180,11 +186,14 @@ def find_report(recs, alias, params, reports_dir, root, calendar, now):
 
     `recs` is newest first, `params` is complete and validated. A report
     without a findings block has no known window end and is never reused.
+    Where the database clock is uncertain the answer is None: AUTO takes the
+    latest clock, so it never opens the hour before the last full one, and the
+    age of a window is counted with the earliest.
     """
-    clock = db_now(recs, alias, calendar, now)
+    earliest, latest = db_clock(recs, alias, calendar, now)
     interval = datetime.timedelta(seconds=snapshot_interval_s(calendar))
     if params["target_end"] == "AUTO":
-        wanted = clock.replace(minute=0, second=0, microsecond=0)
+        wanted = latest.replace(minute=0, second=0, microsecond=0)
     else:
         wanted = _parse(params["target_end"])
     key = report_key(alias, params, wanted)
@@ -200,7 +209,7 @@ def find_report(recs, alias, params, reports_dir, root, calendar, now):
             made = _parse(findings.get("made_at"), _SECOND)
             if _parse(given.get("target_end")) != wanted or made is None or made - wanted < interval:
                 continue
-        if clock - end < interval:
+        if earliest - end < interval:
             continue  # its last snapshot may have come after the report
         if given.get("marker_file"):
             try:

@@ -25,8 +25,9 @@ STALE_AFTER_S = 24 * 3600
 MAX_DAYS = 4000
 
 _HOUR_FMT = "%Y-%m-%d %H"
+_NOW_FMT = "%Y-%m-%d %H:%M:%S"
 _HOUR_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}")
-_NOW_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}")
+_NOW_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}")
 _DBID_RE = re.compile(r"[0-9]+")
 _DBID_LIST_RE = re.compile(r"[0-9]+(,[0-9]+)*")
 _FIRST_LINE = '{"schema":'
@@ -88,6 +89,10 @@ def _check(data):
         "dbid_skipped": text("dbid_skipped", _DBID_LIST_RE, empty=True),
         "hours": [],
     }
+    try:
+        datetime.datetime.strptime(out["db_now"], _NOW_FMT)
+    except ValueError:
+        raise CalendarError("unexpected db_now")
     need(isinstance(data.get("hours"), list), "hours")
     first = prev = None
     for row in data["hours"]:
@@ -142,11 +147,14 @@ def cache_path(data_dir, alias):
     return Path(data_dir) / "calendar" / ("%s.json" % alias)
 
 
-def save(data_dir, alias, calendar, params, now=None):
-    """Atomic, like the run records."""
+def save(data_dir, alias, calendar, params, started_at, now=None):
+    """Atomic, like the run records. The probe read `db_now` between
+    `started_at` and `taken_at`, see rerun.db_clock."""
     target = cache_path(data_dir, alias)
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    data = dict(calendar, taken_at=time.time() if now is None else now, params=dict(params))
+    data = dict(
+        calendar, started_at=started_at, taken_at=time.time() if now is None else now, params=dict(params)
+    )
     fd, tmp_name = tempfile.mkstemp(dir=str(target.parent), prefix=".tmp-")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -158,11 +166,12 @@ def save(data_dir, alias, calendar, params, now=None):
 
 
 def load(data_dir, alias):
-    """The cached calendar with `taken_at` and `params`, or None when there
-    is none or the file is damaged."""
+    """The cached calendar with `started_at`, `taken_at` and `params`, or None
+    when there is none or the file is damaged."""
     try:
         data = json.loads(cache_path(data_dir, alias).read_text(encoding="utf-8"))
         out = _check(data)
+        out["started_at"] = float(data["started_at"])
         out["taken_at"] = float(data["taken_at"])
         out["params"] = dict(data["params"])
     except (OSError, ValueError, KeyError, TypeError, RecursionError):

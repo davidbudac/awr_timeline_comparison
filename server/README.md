@@ -129,8 +129,12 @@ report of the last full hour, however that one was asked for.
   hourly snapshots an `AUTO` request therefore always runs.
 - Not opened: a report whose file is gone, one without a findings block, and
   one whose `marker_file` changed since.
-- The clock of the database is known from its reports and its calendar, so
-  another time zone than the server's does no harm.
+- The version of the report scripts does not count: after an update the report
+  of the old version is still opened. Use "Run anyway".
+- The clock of the database is known from its newest report or calendar, to
+  within the seconds it took to connect, so another time zone than the
+  server's does no harm. In doubt the server runs a report instead of opening
+  one, and "Later" can be on a few seconds before the next window ends.
 - The alias counts, not the database: after pointing an alias at another
   database, use "Run anyway".
 
@@ -227,9 +231,10 @@ Every run's combined stdout+stderr is captured to
 `server/data/runs/<run_id>.log`; the server parses the wrapper's own
 per-database summary lines and `Report:` line out of that (never re-derives
 scores or facts itself -- exactly what the wrapper printed is what gets
-shown). If the server process dies mid-run, the next startup flips any
-record stuck in `running` to `failed` ("server restarted mid-run") so
-nothing looks perpetually in-flight.
+shown). The queue is only in memory: the next startup flips any record left in
+`running` ("server restarted mid-run") or `queued` ("not started: the server
+was restarted") to `failed`, so nothing looks perpetually in-flight. Start a
+run that was still queued again.
 
 A per-DB detail regen copies that DB's `fleet.conf` line into a throwaway
 single-line, 0600 temp conf (appending `|detail` if not already flagged),

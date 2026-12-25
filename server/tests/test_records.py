@@ -198,7 +198,7 @@ class RecordPersistenceTest(unittest.TestCase):
         listed = records.list_records(self.tmp)
         self.assertEqual([r["run_id"] for r in listed], ["a"])
 
-    def test_recover_stuck_running(self):
+    def test_recover_unfinished(self):
         r1 = records.new_record("a", records.KIND_FLEET, "manual")
         r1["state"] = records.STATE_RUNNING
         r1["started_at"] = 1000.0
@@ -207,8 +207,14 @@ class RecordPersistenceTest(unittest.TestCase):
         r2["state"] = records.STATE_SUCCESS
         records.save_record(self.tmp, r2)
 
-        recovered = records.recover_stuck_running(self.tmp)
-        self.assertEqual(recovered, ["a"])
+        records.save_record(self.tmp, records.new_record("c", records.KIND_SINGLE, "manual"))
+
+        recovered = records.recover_unfinished(self.tmp)
+        self.assertEqual(sorted(recovered), ["a", "c"])
+        queued = records.load_record(self.tmp, "c")
+        self.assertEqual(queued["state"], records.STATE_FAILED)
+        self.assertEqual(queued["error"], "not started: the server was restarted")
+        self.assertIsNotNone(queued["ended_at"])
         loaded = records.load_record(self.tmp, "a")
         self.assertEqual(loaded["state"], records.STATE_FAILED)
         self.assertIn("restarted", loaded["error"])

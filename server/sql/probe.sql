@@ -51,20 +51,24 @@ WHENEVER OSERROR  EXIT FAILURE
 ALTER SESSION SET NLS_NUMERIC_CHARACTERS = '.,';
 ALTER SESSION SET NLS_DATE_LANGUAGE = ENGLISH;
 
+COLUMN probe_now          NEW_VALUE probe_now          NOPRINT
 COLUMN probe_dbid         NEW_VALUE probe_dbid         NOPRINT
 COLUMN probe_dbid_list    NEW_VALUE probe_dbid_list    NOPRINT
 COLUMN probe_dbid_skipped NEW_VALUE probe_dbid_skipped NOPRINT
 
 -- A single @ on purpose: that path is relative to the working directory,
 -- while @@ would look next to this file first.
-SELECT TO_CHAR(dbr.dbid)  AS probe_dbid,
+-- The clock is read here, in the first query: the server pairs it with the
+-- time it started the probe, and the queries below can take minutes.
+SELECT TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS') AS probe_now,
+       TO_CHAR(dbr.dbid)  AS probe_dbid,
        dbr.dbid_list      AS probe_dbid_list,
        dbr.dbid_skipped   AS probe_dbid_skipped
 FROM (
 @sql/lib/dbid_resolve.sql
 ) dbr;
 
-SELECT '{"schema":1,"db_now":"' || TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI')
+SELECT '{"schema":1,"db_now":"' || '~probe_now'
        || '","dbid":"' || '~probe_dbid'
        || '","dbid_list":"' || '~probe_dbid_list'
        || '","dbid_skipped":"' || '~probe_dbid_skipped'

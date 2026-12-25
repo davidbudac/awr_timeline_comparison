@@ -20,6 +20,9 @@ release bumps `awr_version`).
   while the window ended less than one snapshot interval ago.
   `POST /api/single/run` then answers 200 with `"reused": true`; `"force": true`
   runs anyway.
+- **Server: queued runs after a restart.** A run that was still queued when the
+  server stopped is now marked failed at the next start; it stayed "queued" for
+  good.
 - **Server: retention of single-database reports.** `keep_single_per_alias`
   (default 30) and `keep_days`, and a "Keep" button that exempts a report.
   Until now such a report went when its record fell out of `keep_run_records`.

@@ -77,7 +77,7 @@ def main(argv=None):
     recovered = run_manager.start()
     if recovered:
         print(
-            "recovered %d run(s) stuck in 'running' from a previous crash -> marked 'failed'"
+            "%d run(s) left queued or running by the previous server -> marked 'failed'"
             % len(recovered),
             flush=True,
         )

@@ -20,7 +20,7 @@ if [[ -n "${FAKE_SQLPLUS_OUT:-}" ]]; then cat "$FAKE_SQLPLUS_OUT"; exit 0; fi
 cat <<'JSON'
 Session altered.
 
-{"schema":1,"db_now":"2026-01-02 11:07","dbid":"42","dbid_list":"42","dbid_skipped":"7","hours":[
+{"schema":1,"db_now":"2026-01-02 11:07:09","dbid":"42","dbid_list":"42","dbid_skipped":"7","hours":[
  ["2026-01-01 23",1,0,1,400]
 ,["2026-01-02 09",4,1,1,0]
 ,["2026-01-02 10",1,0,0,25]
