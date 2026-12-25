@@ -1,8 +1,12 @@
 -- repo/source_user.sql -- the account a repository reads a SOURCE with.
---   sqlplus <dba>@<source> @repo/source_user.sql <user>
--- from the project root (the file it includes is found from there).  The password of a new user is asked for.
+--   sqlplus "sys@<source> as sysdba" @repo/source_user.sql <user>
+-- from the project root (the file it includes is found from there).  The
+-- password of a new user is asked for.
 --
--- Run by a DBA of the source, in the container the repository will connect to:
+-- Run it AS SYSDBA.  The role DBA is not enough: it may read the views of SYS,
+-- but not grant them (ORA-01031).  A DBA who got SELECT on all of them WITH
+-- GRANT OPTION can run it too.  The script checks this before it changes
+-- anything.  Run it in the container the repository will connect to:
 --   * the root of a container database: <user> must be a common user (C##...).
 --     It also gets CONTAINER_DATA = ALL.  Without that it sees only the rows of
 --     the root itself, and nothing says so.
@@ -30,6 +34,16 @@ DECLARE
     v_root  BOOLEAN := SYS_CONTEXT('USERENV', 'CON_NAME') = 'CDB$ROOT';
     v_scope VARCHAR2(30);
     v_n     PLS_INTEGER;
+    v_bad   VARCHAR2(4000);
+    -- the README's list, required and optional: the repository needs them all
+    v_views sys.odcivarchar2list := sys.odcivarchar2list(
+        'DBA_HIST_SNAPSHOT', 'DBA_HIST_SYSSTAT', 'DBA_HIST_SYS_TIME_MODEL', 'DBA_HIST_SYSTEM_EVENT',
+        'DBA_HIST_BG_EVENT_SUMMARY', 'DBA_HIST_SYSMETRIC_SUMMARY', 'DBA_HIST_SQLSTAT', 'DBA_HIST_SQLTEXT',
+        'DBA_HIST_SEG_STAT', 'DBA_HIST_SEG_STAT_OBJ', 'DBA_HIST_FILESTATXS', 'DBA_HIST_TEMPSTATXS',
+        'DBA_HIST_IOSTAT_FILETYPE', 'DBA_HIST_ACTIVE_SESS_HISTORY', 'DBA_HIST_PARAMETER', 'DBA_HIST_REPORTS',
+        'DBA_HIST_EVENT_HISTOGRAM', 'DBA_HIST_SERVICE_NAME', 'DBA_HIST_PDB_INSTANCE', 'DBA_HIST_OSSTAT',
+        'DBA_HIST_PGASTAT', 'DBA_HIST_MEM_DYNAMIC_COMP', 'DBA_HIST_MEMORY_RESIZE_OPS', 'DBA_HIST_UNDOSTAT',
+        'V_$DATABASE', 'V_$INSTANCE');
 BEGIN
     IF v_user IS NULL OR NOT REGEXP_LIKE(v_user, '^[A-Z][A-Z0-9_#$]{0,127}$') THEN
         RAISE_APPLICATION_ERROR(-20100, 'usage: @repo/source_user.sql <user>');
@@ -37,6 +51,15 @@ BEGIN
     IF v_root <> (v_user LIKE 'C##%') THEN
         RAISE_APPLICATION_ERROR(-20100, CASE WHEN v_root THEN 'in the root of a container database the name must start with C##'
                                              ELSE 'C## names are for the root of a container database' END);
+    END IF;
+    IF USER <> 'SYS' THEN
+        SELECT COUNT(*), MIN(column_value) INTO v_n, v_bad FROM TABLE(v_views) v
+        WHERE  NOT EXISTS (SELECT 1 FROM user_tab_privs_recd p
+                           WHERE  p.owner = 'SYS' AND p.table_name = v.column_value AND p.privilege = 'SELECT' AND p.grantable = 'YES');
+        IF v_n > 0 THEN
+            RAISE_APPLICATION_ERROR(-20100, 'connect AS SYSDBA: ' || USER || ' may not grant SELECT on ' || v_n
+                || ' of the views, ' || v_bad || ' for one (the role DBA is not enough). Nothing was changed.');
+        END IF;
     END IF;
     v_scope := CASE WHEN v_root THEN ' CONTAINER = CURRENT' END;
     SELECT COUNT(*) INTO v_n FROM dba_users WHERE username = v_user;
@@ -47,15 +70,7 @@ BEGIN
         EXECUTE IMMEDIATE 'CREATE USER ' || v_user || ' IDENTIFIED BY "' || :pw || '"' || CASE WHEN v_root THEN ' CONTAINER = ALL' END;
     END IF;
     EXECUTE IMMEDIATE 'GRANT CREATE SESSION TO ' || v_user || v_scope;
-    -- the README's list, required and optional: the repository needs them all
-    FOR v IN (SELECT column_value AS n FROM TABLE(sys.odcivarchar2list(
-        'DBA_HIST_SNAPSHOT', 'DBA_HIST_SYSSTAT', 'DBA_HIST_SYS_TIME_MODEL', 'DBA_HIST_SYSTEM_EVENT',
-        'DBA_HIST_BG_EVENT_SUMMARY', 'DBA_HIST_SYSMETRIC_SUMMARY', 'DBA_HIST_SQLSTAT', 'DBA_HIST_SQLTEXT',
-        'DBA_HIST_SEG_STAT', 'DBA_HIST_SEG_STAT_OBJ', 'DBA_HIST_FILESTATXS', 'DBA_HIST_TEMPSTATXS',
-        'DBA_HIST_IOSTAT_FILETYPE', 'DBA_HIST_ACTIVE_SESS_HISTORY', 'DBA_HIST_PARAMETER', 'DBA_HIST_REPORTS',
-        'DBA_HIST_EVENT_HISTOGRAM', 'DBA_HIST_SERVICE_NAME', 'DBA_HIST_PDB_INSTANCE', 'DBA_HIST_OSSTAT',
-        'DBA_HIST_PGASTAT', 'DBA_HIST_MEM_DYNAMIC_COMP', 'DBA_HIST_MEMORY_RESIZE_OPS', 'DBA_HIST_UNDOSTAT',
-        'V_$DATABASE', 'V_$INSTANCE')))
+    FOR v IN (SELECT column_value AS n FROM TABLE(v_views))
     LOOP
         EXECUTE IMMEDIATE 'GRANT SELECT ON sys.' || v.n || ' TO ' || v_user || v_scope;
     END LOOP;

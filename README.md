@@ -42,7 +42,8 @@ Nothing to install in the database. Connect as a user (typically DBA)
 that can read the AWR views listed below.
 
 Required grants (already covered by the `DBA` role, or for a dedicated
-analyst user):
+analyst user, granted `AS SYSDBA`; the `DBA` role can read these views but not
+grant them):
 
 ```sql
 GRANT SELECT ON DBA_HIST_SNAPSHOT            TO <user>;

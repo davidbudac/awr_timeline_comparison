@@ -28,6 +28,12 @@ CREATE OR REPLACE PACKAGE awrrepo.awr_admin AUTHID DEFINER AS
     -- NULL when the two clocks agree within a few minutes, else a warning.
     FUNCTION clock_warning(p_here DATE, p_there DATE) RETURN VARCHAR2;
 
+    -- One job at a time per source.  FALSE when a pull or a removal of it is at
+    -- work in another session.  Held until the caller commits or rolls back, or
+    -- his session ends, so the work itself runs in autonomous transactions.
+    -- Raises ORA-20101 when there is no such source.
+    FUNCTION try_lock(p_alias VARCHAR2) RETURN BOOLEAN;
+
     PROCEDURE register(p_alias VARCHAR2, p_link VARCHAR2, p_src source_t, p_backfill_days NUMBER);
     -- Takes back what register stored, for an add_source that fails later.
     PROCEDURE unregister(p_alias VARCHAR2);
@@ -39,7 +45,8 @@ CREATE OR REPLACE PACKAGE awrrepo.awr_admin AUTHID DEFINER AS
     -- SELECT text of a reader view.
     FUNCTION view_text(p_alias VARCHAR2, p_view VARCHAR2) RETURN VARCHAR2;
 
-    -- Removes the rows of a source, its registry row and its link.
+    -- Removes the rows of a source, its registry row and its link.  Raises
+    -- ORA-20101 when a pull of it is running.  Commits.
     PROCEDURE delete_source(p_alias VARCHAR2);
 END awr_admin;
 /
@@ -130,6 +137,21 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_admin AS
                 v_err := SQLERRM;
                 close_link(v_full);
         END try;
+        -- Asks the source.  The text of ORA-02085 has the name too, but in the
+        -- language of the session.
+        FUNCTION global_name_of(p_link VARCHAR2) RETURN VARCHAR2 IS
+            v_global VARCHAR2(4000);
+        BEGIN
+            EXECUTE IMMEDIATE 'ALTER SESSION SET GLOBAL_NAMES = FALSE';
+            EXECUTE IMMEDIATE 'SELECT global_name FROM global_name@' || p_link INTO v_global;
+            close_link(p_link);
+            EXECUTE IMMEDIATE 'ALTER SESSION SET GLOBAL_NAMES = TRUE';
+            RETURN UPPER(v_global);
+        EXCEPTION
+            WHEN OTHERS THEN
+                EXECUTE IMMEDIATE 'ALTER SESSION SET GLOBAL_NAMES = TRUE';
+                RAISE;
+        END global_name_of;
     BEGIN
         IF p_user IS NULL OR p_connect IS NULL OR p_password IS NULL THEN
             stop('the source needs a connect descriptor, a user and a password');
@@ -147,9 +169,9 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_admin AS
         mk;
         try;
         IF v_err LIKE 'ORA-02085%' THEN
-            -- GLOBAL_NAMES = TRUE: the message ends with the source's global name
+            -- GLOBAL_NAMES = TRUE: the link must bear the source's global name
+            v_name := global_name_of(v_full) || '@' || v_name;
             drop_link(v_full);
-            v_name := UPPER(TRIM(REGEXP_SUBSTR(v_err, 'connects to ([^ ' || CHR(10) || ']+)', 1, 1, 'i', 1))) || '@' || v_name;
             mk;
             try;
         END IF;
@@ -236,7 +258,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_admin AS
     BEGIN
         v_list := unreadable(p_link);
         IF v_list IS NOT NULL THEN
-            stop('the source user cannot read:' || v_list || CHR(10) || 'Grant SELECT on them (repo/source_user.sql on the source).');
+            stop('the source user cannot read:' || v_list || CHR(10) || 'Grant SELECT on them (repo/source_user.sql on the source, AS SYSDBA).');
         END IF;
 
         v_list := column_differences(p_link);
@@ -297,8 +319,23 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_admin AS
         RETURN r;
     END check_source;
 
+    FUNCTION try_lock(p_alias VARCHAR2) RETURN BOOLEAN IS
+        v_alias src_lock.alias%TYPE;
+        busy    EXCEPTION;
+        PRAGMA EXCEPTION_INIT(busy, -54);
+    BEGIN
+        SELECT alias INTO v_alias FROM src_lock WHERE alias = UPPER(p_alias) FOR UPDATE NOWAIT;
+        RETURN TRUE;
+    EXCEPTION
+        WHEN busy THEN
+            RETURN FALSE;
+        WHEN NO_DATA_FOUND THEN
+            stop('there is no source ' || UPPER(p_alias) || ' in SRC_DB');
+    END try_lock;
+
     PROCEDURE register(p_alias VARCHAR2, p_link VARCHAR2, p_src source_t, p_backfill_days NUMBER) IS
     BEGIN
+        INSERT INTO src_lock (alias) VALUES (UPPER(p_alias));
         INSERT INTO src_db (alias, dbid, src_dbid, src_con_dbid, src_con_id, src_con_name, db_name, db_link, reader, backfill_from)
         VALUES (UPPER(p_alias), p_src.dbid, p_src.src_dbid, p_src.con_dbid, p_src.con_id, p_src.con_name, p_src.db_name, p_link,
                 'AWR_' || UPPER(p_alias), CASE WHEN p_backfill_days IS NOT NULL THEN SYSDATE - p_backfill_days END);
@@ -311,6 +348,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_admin AS
         DELETE FROM src_instance WHERE dbid IN (SELECT dbid FROM src_db WHERE alias = UPPER(p_alias));
         DELETE FROM src_users WHERE dbid IN (SELECT dbid FROM src_db WHERE alias = UPPER(p_alias));
         DELETE FROM src_db WHERE alias = UPPER(p_alias);
+        DELETE FROM src_lock WHERE alias = UPPER(p_alias);
         COMMIT;
     END unregister;
 
@@ -374,13 +412,14 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_admin AS
         RETURN 'SELECT ' || v_cols || ' FROM awrrepo.' || p_view || ' WHERE dbid = ' || s.dbid;
     END view_text;
 
-    PROCEDURE delete_source(p_alias VARCHAR2) IS
+    -- Everything of a source but its registry row.  Autonomous, because it
+    -- commits often and the caller's lock must last.
+    PROCEDURE delete_rows(p_alias VARCHAR2) IS
+        PRAGMA AUTONOMOUS_TRANSACTION;
         s       src_db%ROWTYPE;
         v_n     NUMBER;
         v_rows  NUMBER;
         v_other PLS_INTEGER;
-        busy    EXCEPTION;
-        PRAGMA EXCEPTION_INIT(busy, -54);
 
         PROCEDURE del(p_table VARCHAR2) IS
         BEGIN
@@ -393,19 +432,14 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_admin AS
             COMMIT;
         END del;
     BEGIN
-        BEGIN
-            SELECT * INTO s FROM src_db WHERE alias = UPPER(p_alias) FOR UPDATE NOWAIT;
-        EXCEPTION
-            WHEN busy THEN
-                stop('a pull of ' || UPPER(p_alias) || ' is running, try again when it has ended');
-        END;
-        -- from here on a pull stops at its next batch
+        SELECT * INTO s FROM src_db WHERE alias = UPPER(p_alias);
+        -- if this is interrupted, no pull may go on with what is left
         UPDATE src_db SET enabled = 'N', last_error = 'being dropped' WHERE alias = s.alias;
         COMMIT;
-        SELECT COUNT(*) INTO v_other FROM src_db WHERE alias <> s.alias;
         -- The snapshots go first: a reader never sees one without its rows.
         FOR t IN (SELECT table_name, kind FROM repo_tables ORDER BY load_no) LOOP
             v_rows := 0;
+            SELECT COUNT(*) INTO v_other FROM src_db WHERE alias <> s.alias;
             -- With other sources registered, one of them may be loading right now,
             -- so only a repository with this single source is emptied by TRUNCATE.
             IF v_other = 0 THEN
@@ -422,7 +456,17 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_admin AS
         DELETE FROM pull_log WHERE dbid = s.dbid;
         COMMIT;
         drop_link(s.db_link);
-        DELETE FROM src_db WHERE alias = s.alias;
+        COMMIT;
+    END delete_rows;
+
+    PROCEDURE delete_source(p_alias VARCHAR2) IS
+    BEGIN
+        IF NOT try_lock(p_alias) THEN
+            stop('a pull of ' || UPPER(p_alias) || ' is running (or another drop_source), try again when it has ended');
+        END IF;
+        delete_rows(p_alias);
+        DELETE FROM src_db WHERE alias = UPPER(p_alias);
+        DELETE FROM src_lock WHERE alias = UPPER(p_alias);
         COMMIT;
     END delete_source;
 END awr_admin;

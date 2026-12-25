@@ -35,13 +35,17 @@ Running it again replaces the packages and leaves tables and data alone.
 
 ## Add a source
 
-**1. On the source**, once, as a DBA: make the account the link uses. Nothing
-else in `repo/` runs on a source.
+**1. On the source**, once, **as SYSDBA**: make the account the link uses.
+Nothing else in `repo/` runs on a source.
 
 ```sh
-sqlplus dba@prod1 @repo/source_user.sql C##AWRREPO_SRC   # in a CDB root
-sqlplus dba@pdb1  @repo/source_user.sql AWRREPO_SRC      # in a PDB or a non-CDB
+sqlplus "sys@prod1 as sysdba" @repo/source_user.sql C##AWRREPO_SRC   # in a CDB root
+sqlplus "sys@pdb1 as sysdba"  @repo/source_user.sql AWRREPO_SRC      # in a PDB or a non-CDB
 ```
+
+The role `DBA` is not enough: it can read the views of `SYS`, but not grant
+them. The script says so before it changes anything. Every other script in
+`repo/` works with a DBA account.
 
 It grants `CREATE SESSION` and `SELECT` on the views of the grant list in the
 main README, the optional ones included. **In a CDB root it also sets
@@ -122,11 +126,13 @@ In `fleet.conf`: `prod1_repo|awr_prod1/password@repo`. `DBIDS` is not needed.
 |---|---|
 | `@repo/status.sql [alias]` | last pull, last error, period, holes, rows and MB per table. Counts all rows |
 | `@repo/verify.sql <alias>` | compares row counts and keys with the source; exit code 1 when a count differs in either direction or keys are missing |
-| `@repo/drop_source.sql <alias>` | asks for the alias again, then removes the reader, link and **all history** of that source. `<alias> <alias>` or `<alias> FORCE` does not ask |
+| `@repo/drop_source.sql <alias>` | asks for the alias again, then removes the reader, link and **all history** of that source. `<alias> <alias>` or `<alias> FORCE` does not ask. Refused while a pull of it runs or its reader is connected |
 | `AWRREPO.PULL_LOG`, `PULL_LOG_TABLE` | one row per pull; rows and seconds per table |
 
-A pull that was killed leaves its `PULL_LOG` row at `RUNNING`. That blocks
-nothing.
+Only one pull of a source runs at a time; a second one stops with "another pull
+of PROD1 is running". The lock is a row of `AWRREPO.SRC_LOCK` and goes with the
+session. A pull that was killed leaves its `PULL_LOG` row at `RUNNING`. That
+blocks nothing.
 
 **Columns differ.** A release update can add a column to a `DBA_HIST_*` view.
 `add_source` then names it and stops. A source that is already registered keeps
@@ -147,6 +153,12 @@ The reader views can stay as they are, they list the columns they had.
   last pulled snapshot. The report says so when it moved the end. Sources and
   repository must share a time zone.
 - **Top bar:** `PROD1 / REPOPDB`. The report adds the container it runs in.
+- **The state of the last pull.** The report looks past the end of its window
+  in a few places. AWR stores a 10-minute undo row with the first snapshot
+  after it: the row that crosses the end of the newest window arrives with the
+  next pull, and until then undo and transactions in "Host and memory" can be a
+  little off from the source's. And the schema that ran a statement last
+  decides whether it is marked as a system statement.
 - **More history than the source.** Once the source purges, Top SQL's "first
   seen", execution counts and plan lists, and the day profile can differ from
   a run on the source. Both are right for the history they have.

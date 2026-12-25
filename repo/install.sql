@@ -9,7 +9,7 @@
 --
 -- Creates
 --   * the account AWRREPO, without a password: nobody logs in as AWRREPO
---   * the registry SRC_DB, SRC_INSTANCE, SRC_USERS, the list REPO_TABLES and
+--   * the registry SRC_DB, SRC_LOCK, SRC_INSTANCE, SRC_USERS, the list REPO_TABLES and
 --     the pull log PULL_LOG, PULL_LOG_TABLE
 --   * one table per AWR view the report reads, with staging tables
 --     (repo/ddl/tables.sql, generated)
@@ -94,6 +94,14 @@ BEGIN
     EXECUTE IMMEDIATE q'[COMMENT ON COLUMN awrrepo.src_db.src_con_id IS 'CON_ID of the container the link lands in']';
     EXECUTE IMMEDIATE q'[COMMENT ON COLUMN awrrepo.src_db.last_snap_id IS 'Lower bound of the next pull: every snapshot up to here is complete']';
     EXECUTE IMMEDIATE q'[COMMENT ON COLUMN awrrepo.src_db.last_error IS 'Message of the last failed pull, empty after a good one']';
+
+    -- A pull or a removal of a source holds its row here for as long as it runs.
+    -- (DBMS_LOCK would need a grant that only SYS can give.)
+    mk('SRC_LOCK', q'[CREATE TABLE awrrepo.src_lock (
+        alias VARCHAR2(20) NOT NULL CONSTRAINT src_lock_pk PRIMARY KEY)]');
+    -- sources registered before this table existed
+    EXECUTE IMMEDIATE 'INSERT INTO awrrepo.src_lock (alias) SELECT alias FROM awrrepo.src_db MINUS SELECT alias FROM awrrepo.src_lock';
+    COMMIT;
 
     -- what V$INSTANCE and ALL_USERS return to a reader
     mk('SRC_INSTANCE', q'[CREATE TABLE awrrepo.src_instance (

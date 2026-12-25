@@ -17,7 +17,9 @@ release bumps `awr_version`).
   purge yet. New: `tools/list_awr_views.sh`, `tools/gen_repo_ddl.sh`, lint
   check 36 (the repository carries every view the report reads). A pull stops
   when the source purges a snapshot of the batch it is reading, and says when
-  the source purged snapshots before they were pulled.
+  the source purged snapshots before they were pulled. One pull per source at
+  a time, and `drop_source` is refused while one runs. `source_user.sql` must
+  run `AS SYSDBA` and says so.
 - **README: `CONTAINER_DATA`.** A dedicated report user in a CDB root needs it,
   or it sees only the root's own AWR rows, without an error.
 - **Server: a toolbar above the report.** `/view/<run>` shows a single-database

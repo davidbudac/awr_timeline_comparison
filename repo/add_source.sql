@@ -17,8 +17,9 @@
 -- is readable, the columns equal the repository's, CONTAINER_DATA is there on
 -- a CDB root, the DBID is not registered yet.  Different clocks only warn.
 -- Creates, in this database only: the private link AWR_SRC_<ALIAS> of AWRREPO,
--- a row in SRC_DB, the names V$INSTANCE and ALL_USERS show, and the account AWR_<ALIAS> with CREATE SESSION, SELECT on
--- the repository tables, and the views the report reads.
+-- a row in SRC_DB and SRC_LOCK, the names V$INSTANCE and ALL_USERS show, and
+-- the account AWR_<ALIAS> with CREATE SESSION, SELECT on the repository tables,
+-- and the views the report reads.
 -- Pulls nothing: run  EXEC awrrepo.awr_pull.pull('<ALIAS>')  next.
 SET VERIFY OFF FEEDBACK OFF ECHO OFF SERVEROUTPUT ON SIZE UNLIMITED FORMAT WRAPPED LINESIZE 200 DEFINE '&'
 WHENEVER SQLERROR EXIT FAILURE ROLLBACK

@@ -4,11 +4,28 @@
 -- the middle of a pull: same-named views on the PDB's own history, without
 -- the snapshots listed in its table GONE.  When DBA_HIST_SYS_TIME_MODEL, the
 -- third table of a pull, is read, the snapshots of table DOOMED move to GONE.
+-- A row in table NAP makes the next read of that view wait SEC seconds, once;
+-- the row is gone when the wait begins.  Views that can wait:
+-- DBA_HIST_SYS_TIME_MODEL (a pull copies rows) and DBA_HIST_SQLTEXT (a pull
+-- stores texts).
 -- The real AWR of the PDB is not touched.
 SET VERIFY OFF FEEDBACK OFF ECHO OFF SERVEROUTPUT ON DEFINE '&'
 WHENEVER SQLERROR EXIT FAILURE
 CREATE TABLE &1..gone (snap_id NUMBER);
 CREATE TABLE &1..doomed (snap_id NUMBER);
+CREATE TABLE &1..nap (view_name VARCHAR2(128), sec NUMBER);
+CREATE FUNCTION &1..slow(p_view VARCHAR2) RETURN NUMBER IS
+    PRAGMA AUTONOMOUS_TRANSACTION;
+    v_sec NUMBER;
+BEGIN
+    DELETE FROM nap WHERE view_name = p_view RETURNING MAX(sec) INTO v_sec;
+    COMMIT;
+    IF v_sec IS NOT NULL THEN
+        DBMS_SESSION.SLEEP(v_sec);
+    END IF;
+    RETURN 1;
+END;
+/
 CREATE FUNCTION &1..vanish RETURN NUMBER IS
     PRAGMA AUTONOMOUS_TRANSACTION;
 BEGIN
@@ -35,7 +52,8 @@ BEGIN
         END IF;
         EXECUTE IMMEDIATE 'CREATE VIEW &1..' || t.n || ' AS SELECT ' || v_cols || ' FROM sys.' || t.n || ' WHERE 1 = 1'
             || CASE WHEN v_snap THEN ' AND snap_id NOT IN (SELECT snap_id FROM &1..gone)' END
-            || CASE WHEN t.n = 'DBA_HIST_SYS_TIME_MODEL' THEN ' AND (SELECT &1..vanish FROM dual) = 1' END;
+            || CASE WHEN t.n = 'DBA_HIST_SYS_TIME_MODEL' THEN ' AND (SELECT &1..vanish FROM dual) = 1' END
+            || CASE WHEN t.n IN ('DBA_HIST_SYS_TIME_MODEL', 'DBA_HIST_SQLTEXT') THEN ' AND (SELECT &1..slow(''' || t.n || ''') FROM dual) = 1' END;
         v_n := v_n + 1;
     END LOOP;
     DBMS_OUTPUT.PUT_LINE(v_n || ' views in &1');

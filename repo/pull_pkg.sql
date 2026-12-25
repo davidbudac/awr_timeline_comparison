@@ -5,6 +5,9 @@
 --   EXEC awrrepo.awr_pull.verify('PROD1')        compare with the source
 --
 -- How a pull works
+--   * One pull of a source at a time, and none while drop_source removes it:
+--     the caller's transaction holds the row of SRC_LOCK from start to end
+--     (AWR_ADMIN.TRY_LOCK), everything else runs in an autonomous one.
 --   * One upper bound for every table: the newest snapshot that is closed.  ASH
 --     rows of the open snapshot already exist, so no table may go further.
 --   * The lower bound is SRC_DB.LAST_SNAP_ID, never what a table holds.
@@ -21,6 +24,7 @@
 CREATE OR REPLACE PACKAGE awrrepo.awr_pull AUTHID DEFINER AS
     -- p_max_days   stop after that many day batches (default: all)
     -- p_settle_min a snapshot counts as closed that many minutes after its end
+    -- Commits what the calling session has not committed yet.
     PROCEDURE pull(p_alias VARCHAR2, p_max_days NUMBER DEFAULT NULL, p_settle_min NUMBER DEFAULT 5);
 
     -- Row counts of source and repository between the source's oldest snapshot
@@ -130,7 +134,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
     -- steps of a pull
     -- ------------------------------------------------------------------
     -- Reads the registry row and locks it until the next commit.
-    FUNCTION lock_source(p_alias VARCHAR2) RETURN src_db%ROWTYPE IS
+    FUNCTION lock_row(p_alias VARCHAR2) RETURN src_db%ROWTYPE IS
         s src_db%ROWTYPE;
     BEGIN
         SELECT * INTO s FROM src_db WHERE alias = UPPER(p_alias) FOR UPDATE NOWAIT;
@@ -142,8 +146,8 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
         WHEN NO_DATA_FOUND THEN
             stop('there is no source ' || UPPER(p_alias) || ' in SRC_DB');
         WHEN busy THEN
-            stop('another pull of ' || UPPER(p_alias) || ' is running');
-    END lock_source;
+            stop('another session has locked the registry row of ' || UPPER(p_alias));
+    END lock_row;
 
     -- Copies the rows of snapshots p_lo + 1 .. p_hi into the staging tables.
     PROCEDURE stage(s src_db%ROWTYPE, p_lo NUMBER, p_hi NUMBER, p_from DATE, p_to DATE) IS
@@ -257,9 +261,9 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
         v_sql VARCHAR2(32767);
         v_key VARCHAR2(400);
     BEGIN
-        s := lock_source(p_alias);
+        s := lock_row(p_alias);
         IF s.last_snap_id <> p_lo THEN
-            stop('another pull of ' || p_alias || ' has run in the meantime');
+            stop('LAST_SNAP_ID of ' || p_alias || ' was changed during the pull');
         END IF;
         FOR t IN (SELECT table_name, kind, key_cols FROM repo_tables WHERE kind IN ('SNAPSHOT', 'STAT', 'ASH', 'REPORTS') ORDER BY load_no) LOOP
             v_t := DBMS_UTILITY.GET_TIME;
@@ -296,7 +300,10 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
         END LOOP;
     END clear_stage;
 
-    PROCEDURE pull(p_alias VARCHAR2, p_max_days NUMBER DEFAULT NULL, p_settle_min NUMBER DEFAULT 5) IS
+    -- A whole pull.  The caller holds the lock of the source, and this commits
+    -- all the time, hence autonomous.
+    PROCEDURE run_pull(p_alias VARCHAR2, p_max_days NUMBER, p_settle_min NUMBER) IS
+        PRAGMA AUTONOMOUS_TRANSACTION;
         TYPE num_t  IS TABLE OF NUMBER;
         TYPE date_t IS TABLE OF DATE;
         s       src_db%ROWTYPE;
@@ -317,7 +324,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
         v_hole  VARCHAR2(400);
     BEGIN
         g_pull_id := NULL;
-        s := lock_source(p_alias);
+        s := lock_row(p_alias);
         COMMIT;
         log_start(s);
         -- Rows copied over a link into a temporary table vanish at COMMIT when
@@ -376,6 +383,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
                 DBMS_STATS.GATHER_TABLE_STATS(ownname => 'AWRREPO', tabname => t.table_name, degree => 1, no_invalidate => FALSE);
             END LOOP;
         END IF;
+        COMMIT;
         log_end(s.alias, 'OK', v_hole || CASE WHEN v_i <= v_ids.COUNT THEN 'stopped after ' || v_done || ' day(s), '
             || (v_ids.COUNT - v_i + 1) || ' snapshots left' END);
         DBMS_APPLICATION_INFO.SET_MODULE(NULL, NULL);
@@ -389,6 +397,21 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_pull AS
                 log_end(s.alias, 'FAILED', v_msg);
                 g_pull_id := NULL;
             END IF;
+            RAISE;
+    END run_pull;
+
+    PROCEDURE pull(p_alias VARCHAR2, p_max_days NUMBER DEFAULT NULL, p_settle_min NUMBER DEFAULT 5) IS
+    BEGIN
+        -- an open change of the caller could block the autonomous transaction
+        COMMIT;
+        IF NOT awr_admin.try_lock(p_alias) THEN
+            stop('another pull of ' || UPPER(p_alias) || ' is running, or drop_source is removing it');
+        END IF;
+        run_pull(p_alias, p_max_days, p_settle_min);
+        COMMIT;
+    EXCEPTION
+        WHEN OTHERS THEN
+            ROLLBACK;
             RAISE;
     END pull;
 

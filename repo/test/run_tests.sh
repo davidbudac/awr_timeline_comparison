@@ -10,11 +10,13 @@
 #   negative  every refusal of add_source and drop_source; nothing is left behind
 #   big       source 1 (a CDB root): added when missing, then pulled to date
 #   small     source 2 (a PDB): dropped, added, pulled in steps, with a pull
-#             that fails halfway, a second pull at the same time, and segment names.
-#             Before that, the same PDB as source GONE, which purges during a pull
+#             that fails halfway, and segment names.  Before that, the same PDB
+#             as source GONE, which purges during a pull, and is slow: a second
+#             pull and a drop_source while a pull runs
 #   verify    repo/verify.sql and repo/status.sql for both
 #   isolation each reader sees its own rows only, one name per segment key
-#   report    source 1: the report on the source against the reader's (10 min)
+#   report    source 1: a pull, then the report on the source against the
+#             reader's (10 min)
 #   report_pdb  the same for source 2; needs T_PDB_ARGS, the report arguments of
 #             a window its own snapshots cover, e.g.
 #             T_PDB_ARGS="'2026-12-25 02:00' 0.25 3 10 0 0.25 h"
@@ -32,8 +34,9 @@
 #                                                                 ~/.awrrepo.env
 #   T_OUT         reports and logs of the report stages              ~/awrrepo_out
 # The accounts it makes: AWRREPO, AWR_CDB1, AWR_PDB1, C##AWRREPO_SRC,
-# AWRREPO_SRC, C##AWRREPO_NEG, C##AWRREPO_CUT, AWRREPO_GONE and AWR_GONE.  The
-# last four are dropped again.
+# AWRREPO_SRC, C##AWRREPO_NEG, C##AWRREPO_CUT, C##AWRREPO_DBA,
+# AWRREPO_NEG, AWRREPO_DBA, AWRREPO_GONE and AWR_GONE.  All from C##AWRREPO_NEG
+# on are dropped again.
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 
@@ -59,11 +62,12 @@ fail=0 n=0 OUT='' RC=0
 
 # in_repo / in_root <SQL*Plus lines>: runs them as SYSDBA there, output in OUT,
 # exit code in RC.  Up to two answers to password prompts in ANS1, ANS2: a
-# hidden prompt reads ahead, so the second one is sent a moment later.
+# hidden prompt reads ahead, so the second one is sent a moment later.  CONN is
+# another connect string for one call (with in_root: no container switch).
 run_sql() {
     printf 'SET FEEDBACK OFF SERVEROUTPUT ON FORMAT WRAPPED LINESIZE 200 PAGESIZE 0 TAB OFF\nWHENEVER SQLERROR EXIT FAILURE\n%s\nEXIT\n' "$1" > "$TMP/s.sql"
     { printf '%s\n' "${ANS1:-}"; [ -z "${ANS2:-}" ] || { sleep 2; printf '%s\n' "$ANS2"; }; } \
-        | sqlplus -S -L $T_DBA "@$TMP/s.sql" > "$TMP/out" 2>&1
+        | sqlplus -S -L ${CONN:-$T_DBA} "@$TMP/s.sql" > "$TMP/out" 2>&1
     RC=${PIPESTATUS[1]}
     OUT=$(sed '/^ *$/d' "$TMP/out")
     ANS1='' ANS2=''
@@ -116,11 +120,33 @@ st_install() {
     is 'install: no object of AWRREPO depends on the AWR of this database' '0'
 }
 
+# A DBA who is not SYSDBA cannot grant on the views of SYS: the script must say
+# so before it creates the user, and work once he has them WITH GRANT OPTION.
+plain_dba() {
+    local dba=$1 new=$2 pw=$3 svc=$4 in=$5 u
+    for u in "$dba" "$new"; do                                            # an interrupted run
+        $in "SELECT COUNT(*) FROM dba_users WHERE username = '$u';"
+        [ "$(printf '%s' "$OUT" | tr -d ' \n')" = 0 ] || $in "DROP USER $u;"
+    done
+    $in "CREATE USER $dba IDENTIFIED BY \"$pw\";
+GRANT DBA TO $dba;";                                                      good "source user: a DBA account $dba"
+    ANS1=$pw; CONN="$dba/$pw@$svc" in_root "@repo/source_user.sql $new";  stops 'source user: a DBA without SYSDBA is told so' 'AS SYSDBA'
+    $in "SELECT COUNT(*) FROM dba_users WHERE username = '$new';";        is 'source user: no half-made account is left' '0'
+    $in "BEGIN FOR v IN (SELECT table_name AS n FROM dba_tab_privs WHERE grantee = '${6}' AND owner = 'SYS' AND privilege = 'SELECT') LOOP
+ EXECUTE IMMEDIATE 'GRANT SELECT ON sys.' || v.n || ' TO $dba WITH GRANT OPTION'; END LOOP; END;
+/"
+    ANS1=$pw; CONN="$dba/$pw@$svc" in_root "@repo/source_user.sql $new";  says 'source user: a DBA with the grant option can run it' 'is ready in'
+    $in "DROP USER $new;
+DROP USER $dba;";                                                         good 'source user: both dropped again'
+}
+
 st_users() {
     ANS1=$SRC_ROOT_PW; in_root '@repo/source_user.sql C##AWRREPO_SRC';   says 'source user in the root' 'with CONTAINER_DATA = ALL'
     ANS1=$SRC_PDB_PW;  in_repo '@repo/source_user.sql AWRREPO_SRC';      says 'source user in the PDB' 'is ready in'
     in_root '@repo/source_user.sql AWRREPO_SRC';                         stops 'source user: a local name in the root' 'must start with C##'
     in_repo '@repo/source_user.sql';                                     stops 'source user: no name' 'usage:'
+    plain_dba AWRREPO_DBA AWRREPO_NEG "$SRC_PDB_PW" "$T_PDB_SVC" in_repo AWRREPO_SRC
+    plain_dba 'C##AWRREPO_DBA' 'C##AWRREPO_NEG' "$SRC_ROOT_PW" "$T_ROOT_SVC" in_root 'C##AWRREPO_SRC'
     in_root "SELECT COUNT(*) FROM v\$sqlarea WHERE INSTR(sql_text, 'awr_typed_' || 'password') > 0;"
     is 'the typed passwords are not in V$SQL' '0'
 }
@@ -155,6 +181,14 @@ st_negative() {
 /"
     says 'add: clocks 2 minutes apart are fine, 60 minutes warn' "none;WARNING: the source's clock is 60 minutes behind"
 
+    # not with the PDB: its global name is also that of the repository
+    NLS_LANG=GERMAN_GERMANY.AL32UTF8 in_repo "ALTER SESSION SET GLOBAL_NAMES = TRUE;
+DECLARE v VARCHAR2(261); BEGIN v := awrrepo.awr_admin.create_link('NEG1', 'C##AWRREPO_SRC', '$SRC_ROOT_PW', '$T_ROOT_SVC');
+ awrrepo.awr_admin.drop_link(v); DBMS_OUTPUT.PUT_LINE('link ' || v); END;
+/"
+    says 'link: GLOBAL_NAMES = TRUE in a German session' '@AWR_SRC_NEG1'
+    traces NEG1; is 'link: dropped again' '0/0/0'
+
     in_repo '@repo/drop_source.sql NO_SUCH FORCE';                        stops 'drop: unknown alias' 'there is no source NO_SUCH'
     in_repo "EXEC awrrepo.awr_pull.pull('NO_SUCH')";                      stops 'pull: unknown alias' 'there is no source NO_SUCH'
 }
@@ -177,6 +211,30 @@ st_big() {
 small_state() { in_repo "SELECT (SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot x WHERE x.dbid = d.dbid) || '/' || last_snap_id || '/'
  || (SELECT COUNT(DISTINCT snap_id) FROM awrrepo.dba_hist_sysstat x WHERE x.dbid = d.dbid) FROM awrrepo.src_db d WHERE alias = 'PDB1';"; }
 
+# pull_slowly <view>: a real pull of GONE in the background, which waits when it
+# reads that view; meanwhile nothing else may work on the source.  Then OUT and
+# RC are those of the pull.
+pull_slowly() {
+    local g=AWRREPO_GONE i left=1 pid
+    in_repo "INSERT INTO $g.nap VALUES ('$1', 25);
+COMMIT;"
+    printf 'SET SERVEROUTPUT ON\nALTER SESSION SET CONTAINER = %s;\nSET SERVEROUTPUT ON\nWHENEVER SQLERROR EXIT FAILURE\n%s\nEXIT\n' "$T_PDB" "$2" > "$TMP/bg.sql"
+    sqlplus -S -L $T_DBA "@$TMP/bg.sql" > "$TMP/bg.out" 2>&1 & pid=$!
+    for i in $(seq 60); do
+        in_repo "SELECT COUNT(*) FROM $g.nap;"
+        left=$(printf '%s' "$OUT" | tr -d ' \n')
+        [ "$left" != 0 ] || break
+        sleep 1
+    done
+    [ "$left" = 0 ] || bad "busy: the pull never read $1"
+    in_repo '@repo/drop_source.sql GONE FORCE';                           stops "busy ($1): drop_source is refused while a pull runs" 'a pull of GONE is running'
+    in_repo "EXEC awrrepo.awr_pull.pull('GONE')";                         stops "busy ($1): so is a second pull" 'another pull of GONE is running'
+    traces GONE;                                                          is "busy ($1): account, registry row and link are still there" '1/1/1'
+    if kill -0 "$pid" 2>/dev/null; then ok "busy ($1): the pull was running all that time"; else bad "busy ($1): the pull ended too early to test this"; fi
+    wait "$pid"; RC=$?
+    OUT=$(sed '/^ *$/d' "$TMP/bg.out")
+}
+
 # A source that loses a snapshot between two reads of one pull: the batch must
 # not be stored.  Uses the history of the PDB while PDB1 is not registered.
 vanish() {
@@ -193,14 +251,14 @@ vanish() {
     is 'add: V$INSTANCE and ALL_USERS are filled before the first pull' 'filled'
     in_repo "INSERT INTO $g.doomed SELECT MAX(snap_id) KEEP (DENSE_RANK FIRST ORDER BY TRUNC(CAST(end_interval_time AS DATE))) FROM sys.dba_hist_snapshot WHERE dbid = $PDB_DBID;
 COMMIT;"
-    in_repo "EXEC awrrepo.awr_pull.pull('GONE', 1)";                      stops 'purge: a snapshot that vanishes during the pull stops it' 'changed on the source during the pull'
+    pull_slowly DBA_HIST_SYS_TIME_MODEL "EXEC awrrepo.awr_pull.pull('GONE', 1)";  stops 'purge: a snapshot that vanishes during the pull stops it' 'changed on the source during the pull'
     in_repo "SELECT (SELECT COUNT(*) FROM $g.gone) || '/' || (SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot WHERE dbid = $PDB_DBID) || '/' || (SELECT COUNT(*) FROM awrrepo.dba_hist_sysstat WHERE dbid = $PDB_DBID)
  || '/' || (SELECT MAX(status) KEEP (DENSE_RANK LAST ORDER BY pull_id) FROM awrrepo.pull_log WHERE alias = 'GONE') FROM dual;"
     is 'purge: nothing of the batch is stored' '1/0/0/FAILED'
     # the next pull finds two snapshots, the later ones are hidden for now
     in_repo "INSERT INTO $g.gone SELECT snap_id FROM (SELECT snap_id, ROW_NUMBER() OVER (ORDER BY snap_id) AS rn FROM $g.dba_hist_snapshot WHERE dbid = $PDB_DBID) WHERE rn > 2;
 COMMIT;"
-    in_repo "EXEC awrrepo.awr_pull.pull('GONE')";                         says 'purge: the next pull goes on with what is left' 'GONE: '
+    pull_slowly DBA_HIST_SQLTEXT "EXEC awrrepo.awr_pull.pull('GONE')";    says 'purge: the next pull goes on with what is left' 'GONE: '
     in_repo "SELECT CASE WHEN COUNT(*) > 0 AND COUNT(*) = COUNT(CASE WHEN EXISTS (SELECT 1 FROM awrrepo.dba_hist_sysstat a WHERE a.dbid = x.dbid AND a.snap_id = x.snap_id)
  AND EXISTS (SELECT 1 FROM awrrepo.dba_hist_system_event a WHERE a.dbid = x.dbid AND a.snap_id = x.snap_id)
  AND EXISTS (SELECT 1 FROM awrrepo.dba_hist_pgastat a WHERE a.dbid = x.dbid AND a.snap_id = x.snap_id) THEN 1 END) THEN 'whole' END FROM awrrepo.dba_hist_snapshot x WHERE dbid = $PDB_DBID;"
@@ -275,12 +333,6 @@ COMMIT;"
 /"
     KEPT=$(printf '%s\n' "$OUT" | sed -n 's/^kept=\([0-9]*\) .*/\1/p')
     printf '%s\n' "$OUT" | sed -n 's/^kept=/      placeholder names to keep: /p'
-    # a second pull while the registry row is locked by another session
-    printf 'ALTER SESSION SET CONTAINER = %s;\nUPDATE awrrepo.src_db SET alias = alias WHERE alias = %s;\nEXEC DBMS_SESSION.SLEEP(8)\nROLLBACK;\nEXIT\n' "$T_PDB" "'PDB1'" > "$TMP/lock.sql"
-    sqlplus -S -L $T_DBA "@$TMP/lock.sql" > /dev/null 2>&1 & lock_pid=$!
-    sleep 3
-    in_repo "EXEC awrrepo.awr_pull.pull('PDB1')";                         stops 'pull: refused while another one runs' 'another pull of PDB1 is running'
-    wait "$lock_pid"
     in_repo "EXEC awrrepo.awr_pull.pull('PDB1')";                         says 'restart: the next pull goes on' 'PDB1: '
     printf '%s\n' "$OUT" | tail -1 | sed 's/^/      /'
     in_repo "SELECT NVL(last_error, 'none') FROM awrrepo.src_db WHERE alias = 'PDB1';"; is 'restart: the error is cleared' 'none'
@@ -290,7 +342,10 @@ COMMIT;"
     in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot;"; before=$OUT
     in_repo "EXEC awrrepo.awr_pull.pull('PDB1', 0)";                      good 'pull: a run without new snapshots'
     in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot;"; if [ "$OUT" = "$before" ]; then ok 'pull: it adds nothing'; else bad 'pull: it adds nothing'; fi
-    in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot x WHERE dbid NOT IN (SELECT dbid FROM awrrepo.src_db);"; is 'no snapshot without a registered source' '0'
+    in_repo "DECLARE n NUMBER; t NUMBER := 0; BEGIN FOR x IN (SELECT table_name FROM awrrepo.repo_tables UNION ALL SELECT 'SRC_USERS' FROM dual UNION ALL SELECT 'SRC_INSTANCE' FROM dual) LOOP
+ EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM awrrepo.' || x.table_name || ' WHERE dbid NOT IN (SELECT dbid FROM awrrepo.src_db)' INTO n; t := t + n; END LOOP; DBMS_OUTPUT.PUT_LINE(t); END;
+/"
+    is 'no row in any table without a registered source' '0'
 }
 
 st_verify() {
@@ -350,25 +405,37 @@ pair() {
 
 # Two comparisons per window.  "cut": the source limited to the snapshots the
 # repository holds must give the same report in every section.  "raw": the
-# source as it is; only the sections that read the whole history may differ.
+# source as it was at the last pull, with all its older history; only the
+# sections that read the whole history, or segment names, may differ.
+# Both leave out what the source has recorded after the last pull.  The report
+# looks past the end of its window: the undo row that crosses the end is stored
+# with the next snapshot, and the newest snapshot of a statement decides whether
+# it counts as a system one.
 st_report() {
-    local lo hi t0 t1 root cut rdr end
+    local lo hi t0 t1 cut rdr end
+    in_repo "EXEC awrrepo.awr_pull.pull('CDB1')";                          says 'report: pulled to date' 'CDB1: '
     in_repo "SELECT first_snap_id || ' ' || last_snap_id || ' ' || (SELECT TO_CHAR(MIN(end_interval_time), 'YYYYMMDDHH24MISS') FROM awrrepo.dba_hist_snapshot x WHERE x.dbid = d.dbid)
  || ' ' || TO_CHAR(last_end_time, 'YYYYMMDDHH24MISS') FROM awrrepo.src_db d WHERE alias = 'CDB1';"
     read -r lo hi t0 t1 <<< "$OUT"
     ANS1=$SRC_ROOT_PW; in_root '@repo/source_user.sql C##AWRREPO_CUT';     good 'report: account for the cut source'
-    in_root "@repo/test/cut_source.sql C##AWRREPO_CUT $lo $hi $t0 $t1";   says 'report: cut to what the repository holds' 'cut views'
-    root="C##AWRREPO_SRC/$SRC_ROOT_PW@$T_ROOT_SVC"
+    in_root "@repo/test/cut_source.sql C##AWRREPO_CUT $lo $hi $t0 $t1 SAFE";  says 'report: cut to what the repository holds' 'cut views'
     cut="C##AWRREPO_CUT/$SRC_ROOT_PW@$T_ROOT_SVC"
     rdr="AWR_CDB1/$RDR_ROOT_PW@$T_PDB_SVC"
+    in_root "DECLARE t VARCHAR2(128); BEGIN SELECT default_tablespace INTO t FROM dba_users WHERE username = 'C##AWRREPO_CUT';
+ EXECUTE IMMEDIATE 'ALTER USER C##AWRREPO_CUT QUOTA 10M ON ' || t; END;
+/
+GRANT CREATE TABLE, CREATE VIEW, CREATE DATABASE LINK TO C##AWRREPO_CUT;"
+    CONN=$cut in_root "@repo/test/cut_names.sql AWR_CDB1 $RDR_ROOT_PW $T_PDB_SVC";  says 'report: segment names the source has lost' 'segment names: '
+    printf '%s\n' "$OUT" | grep '^segment names' | sed 's/^/      /'
     in_repo "SELECT TO_CHAR(TRUNC(last_end_time, 'HH24'), 'YYYY-MM-DD HH24:MI') FROM awrrepo.src_db WHERE alias = 'CDB1';"; end=$OUT
     local nm="--name 'CDB1 / $T_PDB=CDB1'" exp='--expect 06_top_sql,14_segment_io'
     SQLMON=N pair root_hourly_cut  "$cut"  "$rdr" "$nm"      -- "$end" 1 6 10 0 1 h
     SQLMON=Y pair root_sqlmon_cut  "$cut"  "$rdr" "$nm"      -- "$end" 1 6 10 0 1 h
     SQLMON=Y pair root_daily_cut   "$cut"  "$rdr" "$nm"      -- "$end" 1 5 10 0 1 d
     SQLMON=N pair root_profile_cut "$cut"  "$rdr" "$nm"      -- "$end" 1 6 10 0 1 h comprehensive N '' 7
-    SQLMON=Y pair root_sqlmon_raw  "$root" "$rdr" "$nm $exp" -- "$end" 1 6 10 0 1 h
-    SQLMON=Y pair root_daily_raw   "$root" "$rdr" "$nm $exp" -- "$end" 1 5 10 0 1 d
+    in_root "@repo/test/cut_source.sql C##AWRREPO_CUT 0 $hi 19000102000000 $t1 RAW";  says 'report: now with all older history' '(RAW), snapshots 0 to'
+    SQLMON=Y pair root_sqlmon_raw  "$cut"  "$rdr" "$nm $exp" -- "$end" 1 6 10 0 1 h
+    SQLMON=Y pair root_daily_raw   "$cut"  "$rdr" "$nm $exp" -- "$end" 1 5 10 0 1 d
     in_root 'DROP USER C##AWRREPO_CUT CASCADE;';                           good 'report: cut source dropped again'
 }
 
