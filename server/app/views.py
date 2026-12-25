@@ -710,6 +710,21 @@ def _fmt_span(seconds):
     return "%d days" % (seconds // 86400)
 
 
+def _repo_pulls(state):
+    """What the last good pull says about a copy that is behind. Only what the
+    reader's view shows: whether the source has newer snapshots is not in it."""
+    if state["pulled"] is None:
+        text = "By then no pull had finished without an error."
+    elif not state["nothing_newer"]:
+        text = "By then no pull had finished without an error since %s." % rerun.format_time(state["pulled"])
+    else:
+        text = "The last pull that worked ended %s and brought nothing newer%s." % (
+            rerun.format_time(state["pulled"]),
+            "; by then none had finished since, and one is due at least hourly" if state["overdue"] else "",
+        )
+    return text + " Compare with the source: repo/status.sql."
+
+
 def _repo_note(ctx, alias, short=False):
     """'repository copy of PROD1, last pull 4 min ago' and what is wrong with
     it, as HTML. Empty for a database that is read directly, and while the
@@ -739,9 +754,7 @@ def _repo_note(ctx, alias, short=False):
                     rerun.format_time(state["snap_end"]),
                     lag,
                     _fmt_span(state["interval_s"]),
-                    "Pulls do run: the source had no newer snapshot to give."
-                    if state["pulls_run"]
-                    else "No pull has worked since: see repo/status.sql.",
+                    _repo_pulls(state),
                 ),
             )
         )

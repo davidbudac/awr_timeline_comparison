@@ -232,11 +232,16 @@ its reports say
 
 > repository copy of PROD1, last pull 4 min ago
 
-- **"The last pull failed"**, with the message: from the last pull until one works.
+- **"The last pull failed"**, with the message: shown from a failed pull until the next one that works.
   The time shown is then that of the last good pull.
 - **"The newest snapshot ended ..."**: at the calendar read it was older than two snapshot
-  intervals. A report cannot reach past it. The text says whether pulls run (the
-  source has taken no snapshot since) or not. The interval is estimated from the calendar.
+  intervals. A report cannot reach past it. The interval is estimated from the calendar. The
+  text then gives the time of the last pull that worked. It adds "and brought nothing newer" only
+  when that pull ended after the next snapshot was due (plus 5 minutes) and none has failed since.
+  The page does not know why: the source may have taken no snapshot, or pulls may have
+  stopped. `repo/status.sql` compares with the source.
+- A pull that hangs or was killed, a job that is disabled and a source that is switched off store
+  no error. They show only as a snapshot that gets older.
 - **"last known pull"**: the calendar is older than one snapshot interval, so newer
   pulls are not known. Press "Refresh". The server does not read by itself, and warnings
   are those of the last read.

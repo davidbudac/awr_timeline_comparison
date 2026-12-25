@@ -268,8 +268,12 @@ Nothing is known until the calendar of the alias was read once, and an old
 calendar says "last known pull"; see `server/README.md`, "A copy in the AWR
 repository".
 
-A long pause between snapshots on the source gives the warning too. When pulls run, the text says
-that the source had no newer snapshot to give.
+A long pause between snapshots on the source gives the warning too. The text says when the
+last pull that worked ended, and that it brought nothing newer if one was due by
+then. It cannot say why: the reader's view does not know what the source has. Run
+`repo/status.sql`, which asks the source. A pull that hangs or was killed, a disabled job
+and a source switched off with `set_enabled` leave no error, so "The last pull failed"
+does not appear for them; only the snapshot gets older.
 
 ## What a reader sees differently
 
@@ -397,6 +401,5 @@ itself as the second. It removes and adds the second source on every run (the
 run counts of its job start again at 0), takes
 two snapshots in the PDB, and adds and removes a third source made of views.
 Do not run it against a repository in use. The stages `verify` and `isolation`
-only read, except that `verify` deletes one SQL text no row of its container
-names. The others load history: look at the recovery area first (see "Before the
-first pull").
+only read. `sqltext` deletes one SQL text that no row of its container names. The
+others load history: look at the recovery area first (see "Before the first pull").

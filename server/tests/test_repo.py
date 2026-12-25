@@ -87,6 +87,21 @@ class StateTest(unittest.TestCase):
         for end, behind in (("2026-01-02 10:40:30", False), ("2026-01-02 10:40:29", True)):
             self.assertEqual(rerun.repo_state(calendar(dict(GOOD, last_snap_end=end)), 1000)["behind"], behind, end)
 
+    def test_nothing_newer_needs_a_pull_after_the_next_snapshot(self):
+        """Due 15 minutes after the last one, and left alone for 5 more."""
+        for pull, error, known in (
+            ("10:20:00", "", False),
+            ("10:20:01", "", True),
+            ("10:20:01", "ORA-1", False),
+        ):
+            repo = dict(GOOD, last_snap_end="2026-01-02 10:00:00", last_pull="2026-01-02 " + pull, last_error=error)
+            self.assertEqual(rerun.repo_state(calendar(repo), 1000)["nothing_newer"], known, (pull, error))
+
+    def test_overdue(self):
+        for pull, overdue in (("09:40:30", False), ("09:40:29", True)):
+            repo = dict(GOOD, last_pull="2026-01-02 " + pull)
+            self.assertEqual(rerun.repo_state(calendar(repo), 1000)["overdue"], overdue, pull)
+
     def test_an_old_read_is_not_fresh(self):
         self.assertTrue(rerun.repo_state(calendar(GOOD), 1000 + 900)["fresh"])
         self.assertFalse(rerun.repo_state(calendar(GOOD), 1000 + 901)["fresh"])
@@ -171,9 +186,40 @@ class PageTest(unittest.TestCase):
         self.assertIn(">newest snapshot 3 h old</span>", home)
         for page in others:
             self.assertIn("The newest snapshot ended 2026-01-02 08:10, 3 h before", page)
-            self.assertIn("intervals (15 min each). Pulls do run:", page)
+            self.assertIn(
+                "intervals (15 min each). The last pull that worked ended 2026-01-02 11:06 and brought nothing newer. ",
+                page,
+            )
         self.cache(dict(GOOD, last_snap_end="2026-01-02 08:10:30", last_pull="2026-01-02 08:16:30"))
-        self.assertIn("intervals (15 min each). No pull has worked since:", self.get("/db/prod1_repo"))
+        self.assertIn("each). By then no pull had finished without an error since 2026-01-02 08:16.", self.pages()[1])
+
+    def test_behind_while_pulls_fail(self):
+        error = "2026-01-02 11:06 ORA-12541: TNS:no listener"
+        # the second one: a good pull found nothing newer before the failures began
+        for end, pull in (("10:00:12", "10:06:30"), ("09:00:12", "10:06:30")):
+            self.cache(
+                dict(GOOD, last_snap_end="2026-01-02 " + end, last_pull="2026-01-02 " + pull, last_error=error)
+            )
+            for page in self.pages():
+                self.assertIn("The last pull failed: " + error, page)
+                self.assertIn("By then no pull had finished without an error since 2026-01-02 10:06.", page)
+                self.assertNotIn("nothing newer", page)
+
+    def test_behind_while_a_pull_hangs_or_the_job_is_off(self):
+        """No error is stored then."""
+        self.cache(dict(GOOD, last_snap_end="2026-01-02 09:30:12", last_pull="2026-01-02 09:36:30"))
+        for page in self.pages():
+            self.assertIn("By then no pull had finished without an error since 2026-01-02 09:36.", page)
+            self.assertNotIn("nothing newer", page)
+        # the same after a pull that did find nothing
+        self.cache(dict(GOOD, last_snap_end="2026-01-02 09:00:12", last_pull="2026-01-02 09:36:30"))
+        for page in self.pages():
+            self.assertIn("ended 2026-01-02 09:36 and brought nothing newer; by then none had finished since", page)
+
+    def test_behind_during_the_first_pull(self):
+        self.cache(dict(GOOD, last_snap_end="2026-01-01 23:45:12", last_pull=""))
+        for page in self.pages():
+            self.assertIn("By then no pull had finished without an error. ", page)
 
     def test_failed_pull_is_escaped(self):
         self.cache(dict(GOOD, last_error='2026-01-02 11:06 ORA-28000: "<b>" is locked'))

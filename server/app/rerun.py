@@ -150,6 +150,14 @@ def snapshot_interval_s(calendar):
     return statistics.median((b - a).total_seconds() for a, b in zip(hours, hours[1:]))
 
 
+# A pull leaves out a snapshot younger than this (SETTLE_MIN in
+# repo/admin_pkg.sql).
+REPO_SETTLE_S = 300
+# The pull job runs at least hourly, also when it finds nothing. A shift of its
+# slots can make that 80 minutes (awr_admin.next_run); the rest is its run time.
+PULL_OVERDUE_S = 5400
+
+
 def repo_state(calendar, now):
     """How far the repository copy behind this alias is, or None for a
     database that is read directly.
@@ -174,8 +182,13 @@ def repo_state(calendar, now):
         "interval_s": interval,
         "lag_s": lag,
         "behind": lag is not None and lag > 2 * interval,
-        # The job of a source runs at least hourly, also when it finds nothing.
-        "pulls_run": pulled is not None and (read_at - pulled).total_seconds() <= max(2 * interval, 7200),
+        "pulled": pulled,
+        # The last good pull ended when the next snapshot was due and settled,
+        # and still brought none. Says nothing about the pulls after it.
+        "nothing_newer": not repo["last_error"]
+        and None not in (pulled, snap_end)
+        and (pulled - snap_end).total_seconds() > interval + REPO_SETTLE_S,
+        "overdue": pulled is not None and (read_at - pulled).total_seconds() > PULL_OVERDUE_S,
     }
 
 

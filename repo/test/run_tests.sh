@@ -19,8 +19,9 @@
 #   jobs      the scheduler jobs, with two new snapshots of the PDB, a source
 #             that is disabled and one that does not answer (6 min)
 #   verify    repo/verify.sql and repo/status.sql for both, and the counts of
-#             status against counts made on the source.  Deletes one SQL text that
-#             no row of its container names; otherwise it only reads
+#             status against counts made on the source.  Reads only
+#   sqltext   deletes one SQL text of source 1 that no row of its container
+#             names: verify must not call it missing
 #   isolation each reader sees its own rows only, one name per segment key, and
 #             the state of its own source.  Reads only
 #   report    source 1: a pull, then the report on the source against the
@@ -649,16 +650,6 @@ st_verify() {
         in_repo "@repo/verify.sql $a"
         if [ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$OUT" | grep -c '^equal ')" = 19 ] && ! printf '%s\n' "$OUT" | grep -q 'DIFFERS\|MISSING'; then ok "verify $a: 19 tables with the source's row counts"; else bad "verify $a"; fi
     done
-    # as if a stored SQL_ID had come up in another container after the last pull
-    in_repo "BEGIN DELETE FROM awrrepo.dba_hist_sqltext t WHERE ROWNUM = 1 AND EXISTS (SELECT 1 FROM awrrepo.dba_hist_sqlstat q WHERE q.dbid = t.dbid AND q.sql_id = t.sql_id)
- AND NOT EXISTS (SELECT 1 FROM awrrepo.dba_hist_sqlstat q WHERE q.dbid = t.dbid AND q.sql_id = t.sql_id AND q.con_dbid = t.con_dbid)
- AND NOT EXISTS (SELECT 1 FROM awrrepo.dba_hist_active_sess_history q WHERE q.dbid = t.dbid AND t.sql_id IN (q.sql_id, q.top_level_sql_id) AND q.con_dbid = t.con_dbid)
- AND dbid = (SELECT dbid FROM awrrepo.src_db WHERE alias = 'CDB1');
-DBMS_OUTPUT.PUT_LINE('n=' || SQL%ROWCOUNT); COMMIT; END;
-/"
-    if printf '%s\n' "$OUT" | grep -q 'n=1'; then
-        in_repo '@repo/verify.sql CDB1';                                  good 'verify: a SQL text only another container needs is not missing'
-    else echo 'skip  verify: every SQL text belongs to a pulled statement of its container'; fi
     in_repo '@repo/status.sql';      says 'status: both sources' '=== PDB1'
     printf '%s\n' "$OUT" | grep '^===\|^snapshots\|^total\|WARNING' | sed 's/^/      /'
     if printf '%s\n' "$OUT" | grep -q WARNING; then bad 'status: no warning'; else ok 'status: no warning'; fi
@@ -679,6 +670,19 @@ END;
         no_doubles "$id" "$a"
     done
     in_repo '@repo/status.sql NO_SUCH';  stops 'status: unknown alias' 'there is no source NO_SUCH'
+}
+
+st_sqltext() {
+    # as if a stored SQL_ID had come up in another container after the last pull
+    in_repo "BEGIN DELETE FROM awrrepo.dba_hist_sqltext t WHERE ROWNUM = 1 AND EXISTS (SELECT 1 FROM awrrepo.dba_hist_sqlstat q WHERE q.dbid = t.dbid AND q.sql_id = t.sql_id)
+ AND NOT EXISTS (SELECT 1 FROM awrrepo.dba_hist_sqlstat q WHERE q.dbid = t.dbid AND q.sql_id = t.sql_id AND q.con_dbid = t.con_dbid)
+ AND NOT EXISTS (SELECT 1 FROM awrrepo.dba_hist_active_sess_history q WHERE q.dbid = t.dbid AND t.sql_id IN (q.sql_id, q.top_level_sql_id) AND q.con_dbid = t.con_dbid)
+ AND dbid = (SELECT dbid FROM awrrepo.src_db WHERE alias = 'CDB1');
+DBMS_OUTPUT.PUT_LINE('n=' || SQL%ROWCOUNT); COMMIT; END;
+/"
+    if printf '%s\n' "$OUT" | grep -q 'n=1'; then
+        in_repo '@repo/verify.sql CDB1';                                  good 'sqltext: a SQL text only another container needs is not missing'
+    else echo 'skip  sqltext: every SQL text belongs to a pulled statement of its container'; fi
 }
 
 st_isolation() {
@@ -773,11 +777,11 @@ st_report_pdb() {
 sqlmon_points() { sed -n '/AWR-SECTION: 18_sqlmon BEGIN/,/AWR-SECTION: 18_sqlmon END/p' "$T_OUT/pdb_sqlmon.$1.html" | tr -d '\n' | grep -o '{"t":"' | wc -l; }
 
 stages=("$@")
-[ $# -gt 0 ] || stages=(install users negative big small gone jobs verify isolation)
+[ $# -gt 0 ] || stages=(install users negative big small gone jobs verify sqltext isolation)
 for s in "${stages[@]}"; do
     case $s in
-        fresh|install|users|negative|big|small|gone|jobs|verify|isolation|report|report_pdb) echo "== $s"; "st_$s" ;;
-        *) sed -n '3,47p' "$0"; exit 2 ;;
+        fresh|install|users|negative|big|small|gone|jobs|verify|sqltext|isolation|report|report_pdb) echo "== $s"; "st_$s" ;;
+        *) sed -n '3,48p' "$0"; exit 2 ;;
     esac
 done
 echo
