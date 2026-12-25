@@ -1345,6 +1345,7 @@ def render_view(ctx, rec, reused=False, message=None):
     end.append('<a href="/runs/%s#parameters" title="Change anything else">All parameters</a>' % url_id)
     if has_report:
         end.append('<a href="/reports/%s">Raw file</a>' % html.escape(rec["report_path"][len("reports/") :], quote=True))
+    if has_report or rec.get("keep"):
         end.append(_keep_form(rec))
 
     other = _other_params(params)

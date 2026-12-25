@@ -131,10 +131,12 @@ report of the last full hour, however that one was asked for.
   one whose `marker_file` changed since.
 - The version of the report scripts does not count: after an update the report
   of the old version is still opened. Use "Run anyway".
-- The clock of the database is known from its newest report or calendar, to
-  within the seconds it took to connect, so another time zone than the
-  server's does no harm. In doubt the server runs a report instead of opening
-  one, and "Later" can be on a few seconds before the next window ends.
+- The clock of the database is known from its newest report or calendar, so
+  another time zone than the server's does no harm. Both read it at their start
+  and at their end, so a long run does not make it less exact: it is known to
+  within the seconds it took to connect and to finish. In doubt the server runs
+  a report instead of opening one, and "Later" can be on a few seconds before
+  the next window ends.
 - The alias counts, not the database: after pointing an alias at another
   database, use "Run anyway".
 
@@ -179,9 +181,10 @@ curl -s http://127.0.0.1:8765/api/runs/1766600000000-0a1b2c3d
   always off. `[env]` applies to `run_awr_fleet.sh` only.
 - After a successful run the record (`/api/runs/<id>`) holds `findings`, read
   from the report's `awr-findings` block (schema 1): database name, DBID,
-  resolved `target_end`, `made_at` (the database time of the run), card counts,
-  and each card's label, severity and impact. It is `null` when the block is
-  missing or not schema 1.
+  resolved `target_end`, `made_at` (the database time when the run began), card
+  counts, and each card's label, severity and impact. It is `null` when the
+  block is missing or not schema 1. `db_last` is the database time of the last
+  progress line.
 - The wrapper passes the connect string to `sqlplus` as an argument, so a
   password is visible in `ps`, see "Data & security".
 

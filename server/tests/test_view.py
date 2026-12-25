@@ -117,10 +117,10 @@ class ChangeTest(unittest.TestCase):
             self.change("nope")
 
 
-def calendar(snaps=1, hours=20, taken_at=0.0, db_now="2026-01-10 12:30:00", step=1, probe_s=0):
+def calendar(snaps=1, hours=20, taken_at=0.0, db_now="2026-01-10 12:30:00", step=1, probe_s=0, db_end=None):
     start = datetime.datetime(2026, 1, 9)
     rows = [[(start + datetime.timedelta(hours=i * step)).strftime("%Y-%m-%d %H"), snaps, 0, 1, 5] for i in range(hours)]
-    return {"hours": rows, "started_at": taken_at - probe_s, "taken_at": taken_at, "db_now": db_now}
+    return {"hours": rows, "started_at": taken_at - probe_s, "taken_at": taken_at, "db_now": db_now, "db_end": db_end or db_now}
 
 
 class ClockTest(unittest.TestCase):
@@ -148,6 +148,19 @@ class ClockTest(unittest.TestCase):
         )
         self.assertEqual(rerun.db_clock([dict(rec, ended_at=None)], "db1", None, now), (NOW, NOW))
 
+    def test_the_length_of_the_job_does_not_count(self):
+        """Its last database time gives the earliest clock."""
+        now, delta = time.mktime(NOW.timetuple()), datetime.timedelta
+        rec = record(made_at="2026-01-10 11:30:02")
+        rec.update(started_at=now - 3600, ended_at=now - 600, db_last="2026-01-10 12:19:59")
+        close = (NOW - delta(seconds=1), NOW + delta(seconds=3))
+        self.assertEqual(rerun.db_clock([rec], "db1", None, now), close)
+        cal = calendar(taken_at=now - 600, probe_s=3000, db_now="2026-01-10 11:30:02", db_end="2026-01-10 12:19:59")
+        self.assertEqual(rerun.db_clock([], "db1", cal, now), close)
+        # 50 minutes later by the server, 1 h 50 min by the database
+        rec["db_last"] = "2026-01-10 13:19:59"
+        self.assertEqual(rerun.db_clock([rec], "db1", None, now)[0], NOW - delta(seconds=2998))
+
 
 class ViewTestBase(unittest.TestCase):
     """The clock of the database and of the server is NOW."""
@@ -169,11 +182,13 @@ class ViewTestBase(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def add(self, run_id, end="2026-01-02 10:00", alias="db1", made="2026-01-10 12:00:00", state="success", kind="single", **params):
+    def add(self, run_id, end="2026-01-02 10:00", alias="db1", made="2026-01-10 12:00:00", state="success", kind="single", run_s=0, **params):
         params = config_mod.norm_single_params(params, root=self.root)
         rec = records.new_record(run_id, kind, "manual", alias=alias, params=params)
         when = time.mktime(time.strptime(made, "%Y-%m-%d %H:%M:%S"))
-        rec.update(state=state, started_at=when, queued_at=when, ended_at=when)
+        rec.update(state=state, started_at=when, queued_at=when, ended_at=when + run_s)
+        if run_s:
+            rec["db_last"] = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(when + run_s))
         if state == "success":
             name = "awr_trend_X_1_2_run%s.html" % run_id
             (self.root / "reports" / name).write_text("raw <b>report</b>", encoding="utf-8")
@@ -240,6 +255,14 @@ class ReuseTest(ViewTestBase):
         self.assertIsNone(self.ask(target_end="2026-01-10 11:31"))
         self.assertEqual(self.ask(target_end="2026-01-10 11:30"), "2-b")
 
+    def test_after_a_long_run(self):
+        """The window ended at 11:00, the report was made 11:35 to 12:03."""
+        self.add("1-a", end="2026-01-10 11:00", made="2026-01-10 11:35:00", run_s=28 * 60)
+        self.now -= 25 * 60  # 12:05
+        self.assertEqual(self.ask(target_end="2026-01-10 11:00"), "1-a")
+        self.add("2-b", end="2026-01-10 11:06", made="2026-01-10 11:36:00", run_s=28 * 60)
+        self.assertIsNone(self.ask(target_end="2026-01-10 11:06"), "59 minutes old")
+
     def test_auto_is_the_last_full_hour_and_follows_the_same_rule(self):
         self.add("1-a", end="2026-01-10 12:00", made="2026-01-10 12:05:00", target_end="AUTO")
         self.assertIsNone(self.ask(target_end="AUTO"), "30 minutes old, hourly snapshots")
@@ -303,7 +326,7 @@ class ReuseTest(ViewTestBase):
         self.assertNotEqual(json.loads(r.body)["run_id"], "1-a")
 
     def test_forms(self):
-        self.add("1-a")
+        self.add("1-a", target_end="2026-01-02 10:00")
         r = self.post("/db/db1", {"target_end": "2026-01-02 10:00"})
         self.assertEqual(r.headers["Location"], "/view/1-a?reused=1")
         self.assertIn("Run anyway", self.page("/view/1-a?reused=1"))
@@ -405,6 +428,8 @@ class ViewTest(ViewTestBase):
     def test_other_ids_and_kinds(self):
         self.page("/view/9-z", 404)
         self.assertEqual(self.get("/view/..%2Fruns").status, 404)
+        self.add("1-a")
+        self.assertEqual(self.get("/view/1-a%0a").status, 404)
         self.add("4-d", kind="detail")
         self.assertEqual(self.get("/view/4-d").headers["Location"], "/runs/4-d")
 
@@ -425,6 +450,18 @@ class ViewTest(ViewTestBase):
         self.assertEqual(self.post("/view/1-a/keep", {}).status, 400)
         self.assertEqual(self.post("/view/1-a/keep", {"keep": "0"}, Host="h", Origin="http://evil").status, 403)
         self.assertEqual(self.get("/view/1-a/keep").status, 405)
+
+    def test_keep_can_be_cleared_when_the_file_is_gone(self):
+        rec = self.add("1-a")
+        self.rm.set_keep("1-a", True)
+        (self.root / rec["report_path"]).unlink()
+        self.assertIn(">Kept</button>", self.page("/view/1-a"))
+        self.assertEqual(self.post("/view/1-a/keep", {"keep": "0"}).status, 303)
+        self.assertFalse(records.load_record(self.data_dir, "1-a")["keep"])
+        self.assertNotIn('action="/view/1-a/keep"', self.page("/view/1-a"))
+        self.assertEqual(self.post("/view/1-a/keep", {"keep": "1"}).status, 404)
+        self.add("2-b", state="running")  # its record belongs to the worker
+        self.assertEqual(self.post("/view/2-b/keep", {"keep": "0"}).status, 404)
 
     def test_retention_of_the_server_respects_the_flag(self):
         old = self.add("1-a", made="2025-01-01 00:00:00")

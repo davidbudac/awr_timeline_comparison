@@ -767,10 +767,10 @@ database (with presets and the list of earlier reports) or `curl`, serves the
 generated reports, and keeps a run history with live log tails. A toolbar
 above a single-database report opens the window before or after it, or the same
 window with more history, another cadence or another design; a report that
-already exists is opened instead of made again. Reports come only from the exact same wrappers described above; the
-server edits no generator file. It owns one read-only SQL file,
-`server/sql/probe.sql`, for the calendar of hours with AWR snapshots that the
-form offers to pick a window end from.
+already exists is opened instead of made again. Reports come only from the
+exact same wrappers described above; the server edits no generator file. It
+owns one read-only SQL file, `server/sql/probe.sql`, for the calendar of hours
+with AWR snapshots that the form offers to pick a window end from.
 
 ```bash
 cp server/server.conf.example server/server.conf   # edit conf_path + window params

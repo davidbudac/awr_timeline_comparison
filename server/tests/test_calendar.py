@@ -24,10 +24,11 @@ FAKE_BIN = Path(__file__).resolve().parent / "fake_bin"
 SECRET = "scott/s3cret&x@db1"
 HEAD = '{"schema":1,"db_now":"2026-01-02 11:07:09","dbid":"42","dbid_list":"42","dbid_skipped":"","hours":['
 ROWS = ['["2026-01-01 23",1,0,1,400]', '["2026-01-02 09",4,1,1,0]', '["2026-01-02 10",1,0,0,25]']
+TAIL = '],"db_end":"2026-01-02 11:07:12"}'
 PARAMS = snapcal.resolver_params(config_mod.SINGLE_DEFAULTS)
 
 
-def output(rows=ROWS, head=HEAD, tail="]}"):
+def output(rows=ROWS, head=HEAD, tail=TAIL):
     return "\n".join([head] + [(" " if i == 0 else ",") + r for i, r in enumerate(rows)] + [tail]) + "\n"
 
 
@@ -55,6 +56,9 @@ class ParseTest(unittest.TestCase):
             "clock": output(head=HEAD.replace("11:07:09", "<b>")),
             "clock without seconds": output(head=HEAD.replace("11:07:09", "11:07")),
             "impossible clock": output(head=HEAD.replace("11:07:09", "11:07:61")),
+            "impossible last clock": output(tail=TAIL.replace("11:07:12", "11:07:61")),
+            "no last clock": output(tail="]}"),
+            "cut off in the last line": output(tail=TAIL[:-2]),
             "hour text": output(['["<b>",1,0,1,4]']),
             "impossible hour": output(['["2026-02-30 09",1,0,1,4]']),
             "count type": output(['["2026-01-01 23","1",0,1,4]']),
@@ -103,10 +107,12 @@ class ProbeSqlTest(unittest.TestCase):
         self.assertNotIn("con_dbid", self.code.lower())
         self.assertEqual(self.code.count("dbid IN (~probe_dbid_list)"), 2)
 
-    def test_the_clock_is_read_before_the_long_queries(self):
-        """rerun.db_clock pairs it with the start of the probe."""
-        self.assertEqual(self.code.count("SYSDATE, 'YYYY-MM-DD HH24:MI:SS'"), 1)
+    def test_the_clock_is_read_before_and_after_the_long_queries(self):
+        """rerun.db_clock pairs them with the start and the end of the probe."""
+        clock = "SYSDATE, 'YYYY-MM-DD HH24:MI:SS'"
+        self.assertEqual(self.code.count(clock), 2)
         self.assertLess(self.code.index("AS probe_now"), self.code.index("@sql/lib/dbid_resolve.sql"))
+        self.assertGreater(self.code.rindex(clock), self.code.index("ORDER BY hr;"))
 
     def test_every_variable_is_defined(self):
         used = set(re.findall(r"~(\w+)", self.code))

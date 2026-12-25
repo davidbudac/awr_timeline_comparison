@@ -509,7 +509,7 @@ def dispatch(ctx, method, raw_path, headers, body):
 
     matched_path = False
     for rt_method, regex, handler in ROUTES:
-        m = regex.match(path)
+        m = regex.fullmatch(path)
         if not m:
             continue
         matched_path = True

@@ -302,10 +302,14 @@ class RunManager:
 
     def set_keep(self, run_id, keep):
         """Set or clear the "keep" flag of a finished single report. Returns
-        the record, or None when there is no such report."""
+        the record, or None when there is no such report to keep."""
         with self._finished_lock:
             rec = records.load_record(self.data_dir, run_id)
-            if rec is None or not rerun.finished_reports([rec], self.reports_dir):
+            if rec is None or rec.get("kind") != records.KIND_SINGLE or rec.get("state") != records.STATE_SUCCESS:
+                return None
+            # The flag can always be cleared, or a record whose file was
+            # deleted by hand would stay for good.
+            if keep and not rerun.finished_reports([rec], self.reports_dir):
                 return None
             rec["keep"] = bool(keep)
             records.save_record(self.data_dir, rec)
@@ -687,6 +691,7 @@ class RunManager:
         if exit_code == 0 and rec["report_path"]:
             rec["state"] = records.STATE_SUCCESS
             rec["findings"] = records.read_findings(full)
+            rec["db_last"] = records.last_db_time(log_text, (rec["findings"] or {}).get("made_at"))
         else:
             rec["state"] = records.STATE_FAILED
             rec["error"] = _tail_error(exit_code, log_text, what="Report written to:")

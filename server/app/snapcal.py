@@ -31,7 +31,7 @@ _NOW_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}")
 _DBID_RE = re.compile(r"[0-9]+")
 _DBID_LIST_RE = re.compile(r"[0-9]+(,[0-9]+)*")
 _FIRST_LINE = '{"schema":'
-_LAST_LINE = "]}"
+_LAST_LINE = '],"db_end":'
 
 
 class CalendarError(ValueError):
@@ -83,16 +83,18 @@ def _check(data):
 
     out = {
         "schema": 1,
-        "db_now": text("db_now", _NOW_RE),
+        "db_now": text("db_now", _NOW_RE),  # read first
+        "db_end": text("db_end", _NOW_RE),  # read last
         "dbid": text("dbid", _DBID_RE),
         "dbid_list": text("dbid_list", _DBID_LIST_RE),
         "dbid_skipped": text("dbid_skipped", _DBID_LIST_RE, empty=True),
         "hours": [],
     }
-    try:
-        datetime.datetime.strptime(out["db_now"], _NOW_FMT)
-    except ValueError:
-        raise CalendarError("unexpected db_now")
+    for key in ("db_now", "db_end"):
+        try:
+            datetime.datetime.strptime(out[key], _NOW_FMT)
+        except ValueError:
+            raise CalendarError("unexpected %s" % key)
     need(isinstance(data.get("hours"), list), "hours")
     first = prev = None
     for row in data["hours"]:
@@ -119,7 +121,7 @@ def split_output(text):
     start = next((i for i, l in enumerate(lines) if l.startswith(_FIRST_LINE)), None)
     if start is None:
         return None, lines
-    end = next((i for i in range(start, len(lines)) if lines[i].rstrip() == _LAST_LINE), None)
+    end = next((i for i in range(start, len(lines)) if lines[i].startswith(_LAST_LINE)), None)
     if end is None:
         return None, lines
     return "\n".join(lines[start : end + 1]), lines[:start] + lines[end + 1 :]
@@ -148,8 +150,8 @@ def cache_path(data_dir, alias):
 
 
 def save(data_dir, alias, calendar, params, started_at, now=None):
-    """Atomic, like the run records. The probe read `db_now` between
-    `started_at` and `taken_at`, see rerun.db_clock."""
+    """Atomic, like the run records. The probe read `db_now` and
+    `db_end` between `started_at` and `taken_at`, see rerun.db_clock."""
     target = cache_path(data_dir, alias)
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     data = dict(

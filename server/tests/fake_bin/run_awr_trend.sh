@@ -20,7 +20,7 @@ if [[ -n "${FAKE_ARGS_OUT:-}" ]]; then
 fi
 [[ -n "${FAKE_SLEEP:-}" ]] && sleep "$FAKE_SLEEP"
 
-echo "[awr_trend 10:00:01] 07 summary"
+echo "[awr_trend 10:00:01.123] 07 summary"
 if [[ -n "${FAKE_RC:-}" ]]; then
     echo "ORA-01017: invalid username/password; logon denied"
     exit "$FAKE_RC"

@@ -17,7 +17,8 @@ release bumps `awr_version`).
   done. The report file is not changed.
 - **Server: a finished report is opened, not made again.** The same database,
   parameters and window end open the existing report, with "Run anyway"; not
-  while the window ended less than one snapshot interval ago.
+  while the window ended less than one snapshot interval ago, however long the
+  runs of that database take.
   `POST /api/single/run` then answers 200 with `"reused": true`; `"force": true`
   runs anyway.
 - **Server: queued runs after a restart.** A run that was still queued when the

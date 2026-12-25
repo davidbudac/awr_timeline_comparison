@@ -114,23 +114,28 @@ def db_clock(recs, alias, calendar, now):
     epoch `now`.
 
     The offset to the server's clock comes from the newest report or calendar
-    of `alias`. Each holds one database time, cut to the second, that was read
-    at some moment between the start and the end of its job; the start gives
-    the latest clock, the end the earliest. Without one the two clocks are
-    taken as equal."""
-    seen = []  # (start, end, database time in between)
+    of `alias`. Each holds two database times, cut to the second: one read
+    first and one read last. The first was read after the start of the job,
+    which gives the latest clock; the last was read before its end, which
+    gives the earliest. So the length of the job does not count. Without a
+    report or calendar the two clocks are taken as equal."""
+    seen = []  # (start, end, first database time, last database time)
     for rec in recs:
         made = _parse((rec.get("findings") or {}).get("made_at"), _SECOND)
         if rec.get("kind") == records.KIND_SINGLE and rec.get("alias") == alias and made:
             if rec.get("started_at") and rec.get("ended_at"):
-                seen.append((rec["started_at"], rec["ended_at"], made))
+                seen.append((rec["started_at"], rec["ended_at"], made, _parse(rec.get("db_last"), _SECOND) or made))
     if calendar:
-        seen.append((calendar["started_at"], calendar["taken_at"], _parse(calendar["db_now"], _SECOND)))
+        times = [_parse(calendar[k], _SECOND) for k in ("db_now", "db_end")]
+        seen.append((calendar["started_at"], calendar["taken_at"], *times))
     here = datetime.datetime.fromtimestamp
     if not seen:
         return here(now), here(now)
-    start, end, there = max(seen)
-    return there + (here(now) - here(end)), there + datetime.timedelta(seconds=1) + (here(now) - here(start))
+    start, end, first, last = max(seen)
+    second = datetime.timedelta(seconds=1)
+    if last - first > here(end) - here(start) + second:
+        last = first  # more than the job took: the clock was changed meanwhile
+    return last + (here(now) - here(end)), first + second + (here(now) - here(start))
 
 
 def snapshot_interval_s(calendar):

@@ -21,7 +21,7 @@
 --   {"schema":1,"db_now":"...","dbid":"...","dbid_list":"...","dbid_skipped":"...","hours":[
 --    ["YYYY-MM-DD HH24",snapshots,restart,closed,ash_samples]
 --   ,[...]
---   ]}
+--   ],"db_end":"..."}
 -- A failed statement ends the run before the closing line, so a partial
 -- answer is never valid JSON.
 --
@@ -59,7 +59,8 @@ COLUMN probe_dbid_skipped NEW_VALUE probe_dbid_skipped NOPRINT
 -- A single @ on purpose: that path is relative to the working directory,
 -- while @@ would look next to this file first.
 -- The clock is read here, in the first query: the server pairs it with the
--- time it started the probe, and the queries below can take minutes.
+-- time it started the probe, and the queries below can take minutes.  The
+-- closing line reads it again, for the time the probe ended.
 SELECT TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS') AS probe_now,
        TO_CHAR(dbr.dbid)  AS probe_dbid,
        dbr.dbid_list      AS probe_dbid_list,
@@ -121,6 +122,7 @@ SELECT CASE WHEN ROW_NUMBER() OVER (ORDER BY hr) = 1 THEN ' ' ELSE ',' END
 FROM   hours
 ORDER BY hr;
 
-PROMPT ]}
+SELECT '],"db_end":"' || TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS') || '"}'
+FROM   dual;
 
 WHENEVER SQLERROR CONTINUE

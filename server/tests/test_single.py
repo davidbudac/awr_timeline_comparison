@@ -235,6 +235,17 @@ class FindingsBlockTest(unittest.TestCase):
             },
         )
 
+    def test_last_database_time(self):
+        def line(clock):
+            return "[awr_trend %s] section 07 summary\n" % clock
+
+        made = "2025-12-31 23:10:05"
+        last = records.last_db_time
+        self.assertEqual(last(line("23:10:05.100") + "x\n" + line("23:38:59.999") + "Run id: 1\n", made), "2025-12-31 23:38:59")
+        self.assertEqual(last(line("23:59:59.000") + line("00:20:00.000"), made), "2026-01-01 00:20:00")
+        self.assertIsNone(last("ORA-01017\n [awr_trend 23:20:00.000] x\n[awr_trend 25:00:00.000] x\n", made))
+        self.assertIsNone(last(line("23:20:00.000"), None))
+
     def test_no_cards(self):
         got = self.parse(dict(GOOD, cards=[], counts={"cards": 0, "large": 0, "moderate": 0}))
         self.assertEqual(got["cards"], [])
@@ -378,6 +389,13 @@ class SingleRunTest(unittest.TestCase):
         done = self.finish(self.rm.enqueue_single("db1", {}, "manual"))
         self.assertEqual(done["state"], "success")
         self.assertIsNone(done["findings"])
+
+    def test_database_time_at_the_end_is_recorded(self):
+        f = self.data_dir / "block"
+        f.write_text(findings_block(json.dumps(GOOD)), encoding="utf-8")
+        self.env(FAKE_FINDINGS=str(f))
+        done = self.finish(self.rm.enqueue_single("db1", {}, "manual"))
+        self.assertEqual((done["findings"]["made_at"], done["db_last"]), ("2026-01-01 01:02:03", "2026-01-01 10:00:01"))
 
     def test_connect_string_is_never_written(self):
         self.finish(self.rm.enqueue_single("db1", {}, "manual"))

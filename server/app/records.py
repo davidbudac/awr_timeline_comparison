@@ -7,6 +7,7 @@ so a crash mid-write can never leave a half-written / corrupt record --
 readers either see the old value or the new one, never a torn file.
 """
 
+import datetime
 import json
 import os
 import re
@@ -71,6 +72,7 @@ def new_record(run_id, kind, trigger, alias=None, params=None):
         "workdir": None,
         "databases": [],
         "findings": None,  # only for kind='single', see read_findings()
+        "db_last": None,  # kind='single': see last_db_time()
         "keep": False,  # kind='single': retention leaves the report alone
         "error": None,
         "warnings": [],
@@ -275,6 +277,8 @@ def fleet_workdir_name(wrapper_run_id):
 # awr_trend.sql, after SPOOL OFF: "PROMPT  Report written to: ~report_path".
 _TREND_REPORT_RE = re.compile(r"\s*Report written to:\s+(reports/awr_trend_[A-Za-z0-9._-]+\.html)\s*")
 
+# awr_trend.sql prints one before each section and one after the last.
+_PROGRESS_RE = re.compile(r"^\[awr_trend ([01]\d|2[0-3]):([0-5]\d):([0-5]\d)\.\d{3}\] ", re.MULTILINE | re.ASCII)
 _WRAPPER_RUN_ID_RE = re.compile(r"([0-9]{4})([0-9]{2})([0-9]{2})([0-9]{2})([0-9]{2})([0-9]{2})[0-9]{3}")
 
 # sql/07_summary.sql prints the block at the start of a line.
@@ -306,6 +310,22 @@ def _made_at(run_id):
     'YYYYMMDDHH24MISSFF3'. None when it is anything else."""
     m = _WRAPPER_RUN_ID_RE.fullmatch(run_id) if isinstance(run_id, str) else None
     return "%s-%s-%s %s:%s:%s" % m.groups() if m else None
+
+
+def last_db_time(log_text, made_at):
+    """The database time of the last progress line in the log of a single run,
+    cut to the second, or None. The lines have no date: it starts at `made_at`
+    and goes on by a day whenever the time of day falls back."""
+    try:
+        last = datetime.datetime.strptime(made_at, "%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError):
+        return None
+    found = False
+    for h, m, s in _PROGRESS_RE.findall(log_text):
+        when = last.replace(hour=int(h), minute=int(m), second=int(s))
+        last = when if when >= last else when + datetime.timedelta(days=1)
+        found = True
+    return last.isoformat(" ") if found else None
 
 
 def parse_findings(html_text):
