@@ -1051,5 +1051,5 @@ mods.s06_top_sql = (function () {
     put('<!-- AWR-SECTION: 06_top_sql END -->');
     return o.join('\n');
   }
-  return { emit };
+  return { _agg, _picked, _split_block, emit };
 })();

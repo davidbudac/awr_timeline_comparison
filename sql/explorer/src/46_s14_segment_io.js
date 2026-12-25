@@ -138,5 +138,5 @@ mods.s14_segment_io = (function () {
     put('<!-- AWR-SECTION: 14_segment_io END -->');
     return out.join('\n');
   }
-  return { emit };
+  return { _segment_values, emit };
 })();

@@ -30,6 +30,8 @@
 --   history_days     58   days of AWR to load (8 weeks and 2 days, so a whole
 --                         day still has 8 prior weeks); fewer when AWR keeps
 --                         less, more when the arguments reach further back
+--   design           tidy  the page's look when left empty; classic, quiet and
+--                         dashboard print the pages of awr_trend.sql
 --   explorer_sql      0   0 = every statement AWR holds; a number keeps only
 --                         that many of the biggest per snapshot
 --
@@ -40,7 +42,8 @@
 -- (sources in sql/explorer/src): one module per section file sql/NN_*.sql
 -- that prints the same HTML from those parts.  The file also holds the head,
 -- scripts and footer of the classic report; for every selection the script
--- writes the complete classic page from them.  See CONTRIBUTING.md.
+-- writes the complete classic page from them, or with design tidy its own
+-- page (sql/explorer/src_tidy).  See CONTRIBUTING.md.
 --
 
 SET ECHO          OFF
@@ -97,6 +100,9 @@ COLUMN sqlmon_include       NEW_VALUE sqlmon_include       NOPRINT
 COLUMN design_name          NEW_VALUE design_name          NOPRINT
 COLUMN design_head          NEW_VALUE design_head          NOPRINT
 COLUMN design_tail          NEW_VALUE design_tail          NOPRINT
+COLUMN ix_page              NEW_VALUE ix_page              NOPRINT
+COLUMN ix_look              NEW_VALUE ix_look              NOPRINT
+COLUMN page_echarts         NEW_VALUE page_echarts         NOPRINT
 COLUMN dbg_ts               NEW_VALUE dbg_ts               NOPRINT
 COLUMN ix_from              NEW_VALUE ix_from              NOPRINT
 COLUMN ix_last_snap         NEW_VALUE ix_last_snap         NOPRINT
@@ -139,7 +145,14 @@ SELECT
     CASE dsg.design_name WHEN 'classic' THEN 'sql/lib/no_design.sql'
                          ELSE 'sql/lib/design_head.sql' END        AS design_head,
     CASE dsg.design_name WHEN 'classic' THEN 'sql/lib/no_design.sql'
-                         ELSE 'sql/lib/design_tail.sql' END        AS design_tail
+                         ELSE 'sql/lib/design_tail.sql' END        AS design_tail,
+    CASE dsg.design_name WHEN 'tidy' THEN 'sql/explorer/page_tidy.sql'
+                         ELSE 'sql/explorer/page_classic.sql' END  AS ix_page,
+    CASE dsg.design_name WHEN 'tidy' THEN 'sql/explorer/tidy.plsql'
+                         ELSE 'sql/lib/no_design.sql' END          AS ix_look,
+    -- tidy draws every chart itself
+    CASE dsg.design_name WHEN 'tidy' THEN 'sql/lib/no_design.sql'
+                         ELSE 'sql/lib/page_echarts.sql' END       AS page_echarts
 FROM v$database d
 CROSS JOIN v$instance i
 CROSS JOIN (
@@ -177,7 +190,9 @@ CROSS JOIN (
     FROM dual
 ) sm
 CROSS JOIN (
-    -- the look; an unknown one forces ORA-01722, like in awr_trend.sql
+    -- the look; an unknown one forces ORA-01722, like in awr_trend.sql.
+    -- tidy, the default here, is this report's own page (page_tidy.sql).
+    -- awr_trend.sql has none and defaults to classic
     SELECT CASE LOWER(TRIM('~design'))
                WHEN 'classic'   THEN 'classic'
                WHEN 'quiet'     THEN 'quiet'
@@ -185,7 +200,8 @@ CROSS JOIN (
                WHEN 'dashboard' THEN 'dashboard'
                WHEN 'dash'      THEN 'dashboard'
                WHEN 'c'         THEN 'dashboard'
-               ELSE CASE WHEN TRIM('~design') IS NULL THEN 'classic'
+               WHEN 'tidy'      THEN 'tidy'
+               ELSE CASE WHEN TRIM('~design') IS NULL THEN 'tidy'
                          ELSE TO_CHAR(TO_NUMBER('x')) END
            END AS design_name
     FROM dual
@@ -265,62 +281,16 @@ SPOOL ~report_path
 -- pack_page.sql prints it.
 -- --------------------------------------------------------------------
 @@sql/lib/page_head.sql
-BEGIN DBMS_OUTPUT.PUT_LINE('<!--ix head-->'); END;
-/
-@@sql/_style.sql
-@@sql/lib/viz_head.sql
-@@~design_head
-@@sql/lib/css_navigation.plsql
-@@sql/lib/css_ix.plsql
-BEGIN
-    DBMS_OUTPUT.PUT_LINE('<!--ix libs-->');
-    DBMS_OUTPUT.PUT_LINE('<div class="cdn-warn">Charts hidden: '
-        || CASE WHEN TRIM('~echarts') IS NULL
-                THEN 'the ECharts CDN (cdn.jsdelivr.net) could not be reached.'
-                ELSE 'the ECharts library could not be loaded.' END
-        || ' Tables still show every number.</div>');
-    DBMS_OUTPUT.PUT_LINE('<script>window.AWR_DATA = window.AWR_DATA || {};</script>');
-END;
-/
-@@sql/lib/js_wait_colors.plsql
-@@sql/lib/js_microstrip.plsql
-@@sql/lib/js_navigation.plsql
-@@sql/lib/js_markers.plsql
-@@~marker_include
-@@sql/lib/js_wingrid.plsql
-@@sql/lib/js_timeline.plsql
--- the scripts that sections 20, 25, 28, 22 and 26 include after their data
-BEGIN DBMS_OUTPUT.PUT_LINE('<!--ix lib-js_loadresp-->'); END;
-/
-@@sql/lib/js_loadresp.plsql
-BEGIN DBMS_OUTPUT.PUT_LINE('<!--ix lib-js_onset-->'); END;
-/
-@@sql/lib/js_onset.plsql
-BEGIN DBMS_OUTPUT.PUT_LINE('<!--ix lib-js_reldelta-->'); END;
-/
-@@sql/lib/js_reldelta.plsql
-BEGIN DBMS_OUTPUT.PUT_LINE('<!--ix lib-js_waithist-->'); END;
-/
-@@sql/lib/js_waithist.plsql
-BEGIN DBMS_OUTPUT.PUT_LINE('<!--ix lib-js_winsim-->'); END;
-/
-@@sql/lib/js_winsim.plsql
-BEGIN
-    DBMS_OUTPUT.PUT_LINE('<!--ix foot-->');
-    DBMS_OUTPUT.PUT_LINE('<footer class="report">');
-    DBMS_OUTPUT.PUT_LINE('Generated by awr_explorer.sql v' || '~awr_version'
-        || ' &mdash; run ' || '~run_id'
-        || ' &mdash; read-only against the source database, no scratch schema.');
-    DBMS_OUTPUT.PUT_LINE('</footer>');
-END;
-/
-@@~design_tail
+-- the page's own parts, by design: page_classic.sql or page_tidy.sql
+@@~ix_page
 BEGIN DBMS_OUTPUT.PUT_LINE('<!--ix meta-->'); END;
 /
 @@sql/explorer/00_meta.sql
 BEGIN DBMS_OUTPUT.PUT_LINE('<!--ix app-->'); END;
 /
 @@sql/explorer/app.plsql
+-- design tidy: the rest of the page script
+@@~ix_look
 @@sql/lib/pack_page.sql
 
 -- the data parts

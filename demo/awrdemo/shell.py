@@ -66,8 +66,11 @@ def _walk(src: str, var: dict, part, markers: str) -> list[str]:
 def render(part, run_id: str, version: str, design: str = "classic", echarts: str = "", markers: str = "",
            sqlmon: bool = True) -> str:
     """part(name) -> the text SQL*Plus prints for sql/explorer/<name>.sql."""
-    plain = design == "classic"
+    plain, tidy = design == "classic", design == "tidy"
     var = {"run_id": run_id, "awr_version": version, "echarts": echarts, "design_name": design,
+           "ix_page": "sql/explorer/page_tidy.sql" if tidy else "sql/explorer/page_classic.sql",
+           "ix_look": "sql/explorer/tidy.plsql" if tidy else "sql/lib/no_design.sql",
+           "page_echarts": "sql/lib/no_design.sql" if tidy else "sql/lib/page_echarts.sql",
            "design_head": "sql/lib/no_design.sql" if plain else "sql/lib/design_head.sql",
            "design_tail": "sql/lib/no_design.sql" if plain else "sql/lib/design_tail.sql",
            "marker_include": "sql/lib/no_markers.sql",
@@ -83,7 +86,8 @@ def _driver(name: str) -> str:
 
 
 def classic(page: str, run_id: str, echarts: str) -> str:
-    src, var = _driver("awr_trend.sql"), {"run_id": run_id, "echarts": echarts, "marker_include": ""}
+    src, var = _driver("awr_trend.sql"), {"run_id": run_id, "echarts": echarts, "marker_include": "",
+                                          "page_echarts": "sql/lib/page_echarts.sql"}
     a, b = "@@sql/lib/page_head.sql", "@@sql/lib/pack_page.sql"
     head = _walk(src[:src.index(a) + len(a)], var, None, "")
     return "\n".join(head[:-1] + [pack.page(page)] + _walk(src[src.index(b) + len(b):], var, None, "")) + "\n"

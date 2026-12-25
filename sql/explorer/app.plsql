@@ -5454,6 +5454,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('st.order = HL.card_order(new Map([...lead.keys()].map((g) => [g, [gsev.get(g), gz.get(g), imp.get(g) ?? null]])));');
     DBMS_OUTPUT.PUT_LINE('st.lead = lead;');
     DBMS_OUTPUT.PUT_LINE('st.gsev = gsev;');
+    DBMS_OUTPUT.PUT_LINE('st.imp = imp;');
     DBMS_OUTPUT.PUT_LINE('return st;');
     DBMS_OUTPUT.PUT_LINE('}');
     DBMS_OUTPUT.PUT_LINE('function _win_json(w) {');
@@ -5534,10 +5535,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('o.push(wg_ruler_put(w, ''<div class="panel gridwrap wg hov" id="tl"'' + wg_attr(w) + '' role="table" aria-label="Current vs '' + String(w.weeks_back) + '' prior windows, one column per window">'', ''<span class="ct">'' + ct + ''</span><span class="cs">'' + String(w.weeks_back + 1) + '' windows</span><nav class="jumpnav" aria-label="Jump to lane"><a href="#lane-metrics">Load</a><a href="#lane-waits">Waits</a><a href="#lane-sql">SQL</a><a href="#lane-config">Config</a>'' + (w.profile_days > 0 ? ''<a href="#day-profile">Day</a>'' : '''') + ''</nav>'', ''<span class="gt" id="tl-gt">vs prior mean</span><span class="gs" id="tl-gs">click a date to pin</span>'', ''Y'', ''<div class="gbody" id="tl-body"><div class="gin" id="tl-in">''));');
     DBMS_OUTPUT.PUT_LINE('o.push(lane_h(''activity'', ''Activity'', ''ash'', null, ''ASH, not scored''));');
     DBMS_OUTPUT.PUT_LINE('o.push(lane_h(''metrics'', ''Headline and load'', ''scored''));');
-    DBMS_OUTPUT.PUT_LINE('o.push(lane_h(''waits'', ''Waits'', ''scored'', ''wait classes and events in AAS'', null, ''events''));');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('o.push(lane_h(''waits'', ''Waits'', ''scored'', ''wait classes and events in AAS'', null, ''events''));');
     DBMS_OUTPUT.PUT_LINE('o.push(lane_h(''objects'', ''Where the reads land'', ''ranked'', null, ''ranked, not scored''));');
     DBMS_OUTPUT.PUT_LINE('o.push(lane_h(''sql'', ''SQL'', ''sql'', ''elapsed s; a dash = not in the top '' + String(w.top_n)));');
     DBMS_OUTPUT.PUT_LINE('o.push(lane_h(''config'', ''Configuration'', ''config''));');
@@ -5880,7 +5881,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('out.push(''<!-- AWR-SECTION: 03_sysmetric END -->'');');
     DBMS_OUTPUT.PUT_LINE('return out.join(''\n'');');
     DBMS_OUTPUT.PUT_LINE('}');
-    DBMS_OUTPUT.PUT_LINE('return { emit };');
+    DBMS_OUTPUT.PUT_LINE('return { usage, emit };');
     DBMS_OUTPUT.PUT_LINE('})();');
     DBMS_OUTPUT.PUT_LINE('mods.s04_waits_fg = (function () {');
     DBMS_OUTPUT.PUT_LINE('const _waits = mods._waits;');
@@ -6037,10 +6038,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('const _RANK_DIMS = [''ELAPSED'', ''CPU'', ''GETS'', ''PREADS'', ''EXEC''];');
     DBMS_OUTPUT.PUT_LINE('const _METRIC_OF = { ELAPSED: ''ela'', CPU: ''cpu'', GETS: ''gets'', PREADS: ''reads'', EXEC: ''execs'' };');
     DBMS_OUTPUT.PUT_LINE('const _PE_METRIC = { ELAPSED_PE: ''ela'', CPU_PE: ''cpu'', GETS_PE: ''gets'', PREADS_PE: ''reads'' };');
-    DBMS_OUTPUT.PUT_LINE('const _PE_OF = { ELAPSED: ''ELAPSED_PE'', CPU: ''CPU_PE'', GETS: ''GETS_PE'', PREADS: ''PREADS_PE'' };');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('const _PE_OF = { ELAPSED: ''ELAPSED_PE'', CPU: ''CPU_PE'', GETS: ''GETS_PE'', PREADS: ''PREADS_PE'' };');
     DBMS_OUTPUT.PUT_LINE('const _TOTAL_OF = new Map(Object.entries(_PE_OF).map(([k, v]) => [v, k]));');
     DBMS_OUTPUT.PUT_LINE('const _SWAP_UNIT = { ELAPSED: ''s/exec'', CPU: ''s/exec'', GETS: ''gets/exec'', PREADS: ''reads/exec'' };');
     DBMS_OUTPUT.PUT_LINE('const _JSON_CAP = 32500;');
@@ -6540,10 +6541,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('rd = has(_sqx_flat(re_)) ? ''Each run took about as long as before ('' + _sqx_x(re_) + '' per run)'' : ''Per run '' + _sqx_x(re_) + '', under the '' + _sqx_x(_SQX_GATE) + '' line for a per-run reading'';');
     DBMS_OUTPUT.PUT_LINE('rd += ''; the total rose '' + _sqx_x(xc.get(1) / (xp.get(1) / wn)) + '' because it ran '' + _sqx_x(wx / (wsx / wn)) + '' as often.'';');
     DBMS_OUTPUT.PUT_LINE('}');
-    DBMS_OUTPUT.PUT_LINE('}');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('}');
     DBMS_OUTPUT.PUT_LINE('const sub = { pe: ''The Current window per execution against the prior mean per execution (the prior windows with a row above: their totals over their executions).'', tot: ''No execution completed in the Current window (a long-running call), so these are window TOTALS: Current against the prior mean per window.'', new: ''The Current window per execution; no prior window has a row for this statement (new).'' }[mode] ?? ''The Current window per execution; no execution completed in the prior windows with a row, so there is no prior value per execution.'';');
     DBMS_OUTPUT.PUT_LINE('const out = [''<div class="sqx" data-sid="'' + sid + ''" data-sqx="'' + mode + ''" data-cx="'' + _sqx_tok(wx) + ''" data-px="'' + _sqx_tok(wsx) + ''" data-pn="'' + String(wn) + ''" data-rule="'' + (rule || '''') + ''"><h4 class="sqd-h">Per execution: where the time went</h4><p class="sqd-sub">'' + sub + '' Ranked evidence, not scored.</p><div class="sqd-tw"><table class="sqx-tbl" data-nosort data-nocount data-notools><thead><tr><th title="CPU and the four waits are separate timers of DBA_HIST_SQLSTAT: they can overlap or leave a remainder, and include the time of parallel execution servers. Other = elapsed beyond the five, never below 0.">'' + (mode === ''tot'' ? ''Window total'' : ''Per execution'') + ''</th><th class="num">Current</th><th class="num">Prior mean</th><th class="num">Change</th><th class="num" title="The part&#39;s change over the change of elapsed: its share of the rise. The parts are separate timers, so the shares need not add up to 100%.">Share of the rise</th></tr></thead><tbody>''];');
     DBMS_OUTPUT.PUT_LINE('for (i = 1; i < 12; i++) {');
@@ -6960,7 +6961,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('put(''<!-- AWR-SECTION: 06_top_sql END -->'');');
     DBMS_OUTPUT.PUT_LINE('return o.join(''\n'');');
     DBMS_OUTPUT.PUT_LINE('}');
-    DBMS_OUTPUT.PUT_LINE('return { emit };');
+    DBMS_OUTPUT.PUT_LINE('return { _agg, _picked, _split_block, emit };');
     DBMS_OUTPUT.PUT_LINE('})();');
     DBMS_OUTPUT.PUT_LINE('mods.s08_overview = (function () {');
     DBMS_OUTPUT.PUT_LINE('function emit(w) {');
@@ -7043,10 +7044,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('if (cur == null || cur[0] == null) {');
     DBMS_OUTPUT.PUT_LINE('continue;');
     DBMS_OUTPUT.PUT_LINE('}');
-    DBMS_OUTPUT.PUT_LINE('const priors = [...byw].filter(([k, v]) => k > 0 && v[0] != null).map(([k, v]) => v[0]);');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('const priors = [...byw].filter(([k, v]) => k > 0 && v[0] != null).map(([k, v]) => v[0]);');
     DBMS_OUTPUT.PUT_LINE('if (priors.length === 0) {');
     DBMS_OUTPUT.PUT_LINE('continue;');
     DBMS_OUTPUT.PUT_LINE('}');
@@ -7316,7 +7317,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('L.push(''<!-- AWR-SECTION: '' + TAG + '' END -->'');');
     DBMS_OUTPUT.PUT_LINE('return L.join(''\n'');');
     DBMS_OUTPUT.PUT_LINE('}');
-    DBMS_OUTPUT.PUT_LINE('return { emit };');
+    DBMS_OUTPUT.PUT_LINE('return { _pv_txt, emit };');
     DBMS_OUTPUT.PUT_LINE('})();');
     DBMS_OUTPUT.PUT_LINE('mods.s14_segment_io = (function () {');
     DBMS_OUTPUT.PUT_LINE('const _iodims = mods._iodims;');
@@ -7446,7 +7447,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('put(''<!-- AWR-SECTION: 14_segment_io END -->'');');
     DBMS_OUTPUT.PUT_LINE('return out.join(''\n'');');
     DBMS_OUTPUT.PUT_LINE('}');
-    DBMS_OUTPUT.PUT_LINE('return { emit };');
+    DBMS_OUTPUT.PUT_LINE('return { _segment_values, emit };');
     DBMS_OUTPUT.PUT_LINE('})();');
     DBMS_OUTPUT.PUT_LINE('mods.s15_file_io = (function () {');
     DBMS_OUTPUT.PUT_LINE('const _iodims = mods._iodims;');
@@ -7546,10 +7547,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('}');
     DBMS_OUTPUT.PUT_LINE('if (any_rows) {');
     DBMS_OUTPUT.PUT_LINE('put(''</tbody></table></details>'');');
-    DBMS_OUTPUT.PUT_LINE('} else {');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('} else {');
     DBMS_OUTPUT.PUT_LINE('put(''<p style="font-size:12px;color:var(--muted)">No per-file I/O recorded for any compared window (DBA_HIST_FILESTATXS empty for these snapshots, or no valid windows).</p>'');');
     DBMS_OUTPUT.PUT_LINE('}');
     DBMS_OUTPUT.PUT_LINE('for (const [i, r] of enumerate(tl_rows, 1)) {');
@@ -7599,7 +7600,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('put(''<!-- AWR-SECTION: 15_file_io END -->'');');
     DBMS_OUTPUT.PUT_LINE('return out.join(''\n'');');
     DBMS_OUTPUT.PUT_LINE('}');
-    DBMS_OUTPUT.PUT_LINE('return { emit };');
+    DBMS_OUTPUT.PUT_LINE('return { _values, emit };');
     DBMS_OUTPUT.PUT_LINE('})();');
     DBMS_OUTPUT.PUT_LINE('mods.s16_day_profile = (function () {');
     DBMS_OUTPUT.PUT_LINE('const TARGETS = [[''DB time'', 1, ''DB time (avg active sessions)'', 0.01], [''DB CPU'', 2, ''DB CPU (avg CPUs busy)'', 0.01], [''user calls'', 3, ''user calls/s'', 1], [''execute count'', 4, ''executions/s'', 1], [''session logical reads'', 5, ''logical reads/s'', 1], [''physical reads'', 6, ''physical reads/s'', 1], [''physical writes'', 7, ''physical writes/s'', 1], [''redo size'', 8, ''redo bytes/s'', 1], [''user commits'', 9, ''commits/s'', 1]];');
@@ -8049,10 +8050,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('function _r6_r9(w) {');
     DBMS_OUTPUT.PUT_LINE('let m;');
     DBMS_OUTPUT.PUT_LINE('const base = w.monexecs();');
-    DBMS_OUTPUT.PUT_LINE('const cw = _cur_win(w);');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('const cw = _cur_win(w);');
     DBMS_OUTPUT.PUT_LINE('const cur = cw ? base.filter((m) => cw.win_start_ts <= m.exec_start && m.exec_start < cw.win_end_ts) : [];');
     DBMS_OUTPUT.PUT_LINE('const plans = new Map();');
     DBMS_OUTPUT.PUT_LINE('for (m of base) {');
@@ -8552,10 +8553,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('if ((w_v.get(k) ?? null) !== ''Y'') {');
     DBMS_OUTPUT.PUT_LINE('line += ''<td class="num" data-w="'' + String(k) + ''" colspan="5"><span class="lr-sk">skipped'' + (has(get(w_rs, k)) ? '': '' + esc(at(w_rs, k)) : '''') + ''</span></td>'';');
     DBMS_OUTPUT.PUT_LINE('} else {');
-    DBMS_OUTPUT.PUT_LINE('if (k === 0) {');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('if (k === 0) {');
     DBMS_OUTPUT.PUT_LINE('bx = policy_bucket(''METRIC'', XNAME[lr_xi(dflt)], null, x, mux, sdx, n);');
     DBMS_OUTPUT.PUT_LINE('by = policy_bucket(''METRIC'', ''SQL Service Response Time'', null, y == null ? null : y / 10, muy == null ? null : muy / 10, sdy == null ? null : sdy / 10, n);');
     DBMS_OUTPUT.PUT_LINE('}');
@@ -9055,10 +9056,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('const t0 = t1 - (w.weeks_back * w.step_hours + w.win_hours) * 3600;');
     DBMS_OUTPUT.PUT_LINE('const tc = t1 - w.win_hours * 3600;');
     DBMS_OUTPUT.PUT_LINE('const pairs = w.pairs(t0 - 7200, t1 + 300).filter((p) => p.end > t0 && p.beg < t1);');
-    DBMS_OUTPUT.PUT_LINE('if (pairs.length === 0) {');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('if (pairs.length === 0) {');
     DBMS_OUTPUT.PUT_LINE('put(''<section id="onset" class="vw in-s in-t in-a lib" style="--os:15">'' + H2);');
     DBMS_OUTPUT.PUT_LINE('put(''<p class="note">No usable snapshot pairs between '' + HL.ts_min(t0) + '' and '' + HL.ts_min(t1) + '' (restarts, or no AWR history), so there is no series to date a change on.</p>'');');
     DBMS_OUTPUT.PUT_LINE('put(HL.lib_ls(''onset'', ''no snapshot pairs in the span''));');
@@ -9558,10 +9559,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('const topj = new Map();');
     DBMS_OUTPUT.PUT_LINE('medd = madd = thr = cv = null;');
     DBMS_OUTPUT.PUT_LINE('let maxk = null;');
-    DBMS_OUTPUT.PUT_LINE('const oddk = new Map();');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('const oddk = new Map();');
     DBMS_OUTPUT.PUT_LINE('let nsg = 0;');
     DBMS_OUTPUT.PUT_LINE('const sets = [];');
     DBMS_OUTPUT.PUT_LINE('const gtop = [];');
@@ -10061,10 +10062,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('if (!curok) {');
     DBMS_OUTPUT.PUT_LINE('rd = ''The Current window was skipped ('' + esc(get(skip, 0) || ''no valid snapshots'') + ''), so who was active in it is unknown.'';');
     DBMS_OUTPUT.PUT_LINE('ls = ''Current window skipped'';');
-    DBMS_OUTPUT.PUT_LINE('} else if (xs.length === 0) {');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('} else if (xs.length === 0) {');
     DBMS_OUTPUT.PUT_LINE('rd = ''No foreground ASH samples in the compared windows.'';');
     DBMS_OUTPUT.PUT_LINE('ls = ''no foreground ASH samples'';');
     DBMS_OUTPUT.PUT_LINE('} else if (np_ < 3) {');
@@ -10564,10 +10565,10 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('out.push(''<p class="note hm-miss">Not reported for the compared windows (platform or snapshots): '' + miss_of(''H'') + ''.</p>'');');
     DBMS_OUTPUT.PUT_LINE('}');
     DBMS_OUTPUT.PUT_LINE('}');
-    DBMS_OUTPUT.PUT_LINE('out.push(''</div>'');');
 END;
 /
 BEGIN
+    DBMS_OUTPUT.PUT_LINE('out.push(''</div>'');');
     DBMS_OUTPUT.PUT_LINE('out.push(''<div class="hm-blk" id="hm-mem"><h3>Memory</h3>'');');
     DBMS_OUTPUT.PUT_LINE('if (err.mem != null) {');
     DBMS_OUTPUT.PUT_LINE('out.push(''<p class="note hm-err">SGA component sizes '' + err_note(err.mem, ''DBA_HIST_MEM_DYNAMIC_COMP'') + ''.</p>'');');
@@ -10676,7 +10677,9 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('times[n] = performance.now() - t0;');
     DBMS_OUTPUT.PUT_LINE('}');
     DBMS_OUTPUT.PUT_LINE('}');
+    DBMS_OUTPUT.PUT_LINE('const look = () => window.IX && window.IX.look;');
     DBMS_OUTPUT.PUT_LINE('function html(w) {');
+    DBMS_OUTPUT.PUT_LINE('if (look()) return head + ''<body>'' + tpl.libs + tpl.foot + ''</body></html>'';');
     DBMS_OUTPUT.PUT_LINE('const lib = (s) => s.replace(/<script data-lib="(\w+)"><\/script>/g, (m, n) => tpl[''lib-'' + n] || '''');');
     DBMS_OUTPUT.PUT_LINE('return head + ''<body'' + (window.echarts ? '''' : '' class="no-charts"'') + ''>\n'' + tpl.libs + ORDER.map((n) => lib(section(n, w))).join(''\n'') + ''</main>'' + tpl.foot + ''</body></html>'';');
     DBMS_OUTPUT.PUT_LINE('}');
@@ -10687,6 +10690,7 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('document.open();');
     DBMS_OUTPUT.PUT_LINE('document.write(h);');
     DBMS_OUTPUT.PUT_LINE('document.close();');
+    DBMS_OUTPUT.PUT_LINE('if (look()) look().start(w);');
     DBMS_OUTPUT.PUT_LINE('if (view && document.body.dataset.view !== view && window.AWR_setView) window.AWR_setView(view);');
     DBMS_OUTPUT.PUT_LINE('if (y) window.scrollTo(0, y);');
     DBMS_OUTPUT.PUT_LINE('times.write = performance.now() - t0;');

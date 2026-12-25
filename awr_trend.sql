@@ -470,6 +470,7 @@ SPOOL ~report_path
 -- one packed element, five to eight times smaller, and the browser writes
 -- the page from that, unchanged.
 -- -------------------------------------------------------------------
+DEFINE page_echarts = 'sql/lib/page_echarts.sql'
 @@sql/lib/page_head.sql
 
 -- -------------------------------------------------------------------

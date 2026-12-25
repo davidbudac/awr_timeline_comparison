@@ -57,16 +57,18 @@ DEFINE profile_days = 0
 -- SQL Monitor pills (17 R6-R9); 'N' skips both, i.e. every DBA_HIST_REPORTS
 -- read (its XML parsing can take minutes on a busy DB).
 DEFINE sqlmon = 'Y'
--- design picks the report's look (presentation only: every number, section
--- and view is the same in all three).  'classic' (the default) is the
--- v1.6 look, byte-identical to before the option existed.  'quiet' keeps
--- the same layout in a neutral, shadcn-like skin (zinc greys, Geist,
+-- design picks the report's look (presentation only: every number is in all
+-- of them).  Empty (the default) = the report's own: 'tidy' for
+-- awr_explorer.sql, 'classic' for awr_trend.sql.  'tidy' (awr_explorer.sql
+-- only) is one quiet page of rows, every change on one shared scale, each
+-- row opens to its evidence.  'classic' is the v1.6 look, byte-identical to
+-- before the option existed.  'quiet' keeps its layout in a neutral, shadcn-like skin (zinc greys, Geist,
 -- hairline borders, release flags without boxes).  'dashboard' uses that
 -- skin plus a scan-first Summary: KPI cards, the Activity charts as tabs,
 -- the findings as an expandable table with "What changed around it"
 -- beside it, and a Ctrl+K "Jump to" palette instead of the left rail.
 -- Anything else aborts the run (ORA-01722), like an unknown template.
-DEFINE design = 'classic'
+DEFINE design = ''
 -- markers optional file-free timeline markers: a list of milestones
 -- "WHEN|LABEL" separated by ";;", e.g.
 --   DEFINE markers = '2026-06-10 09:00|Release 2.0;;2026-06-11 03:00|Patch'

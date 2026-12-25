@@ -35,7 +35,10 @@ const PAGE = (function () {
       times[n] = performance.now() - t0;
     }
   }
+  /* another look (design tidy: tidy.plsql sets window.IX.look) fills an empty page itself */
+  const look = () => window.IX && window.IX.look;
   function html(w) {
+    if (look()) return head + '<body>' + tpl.libs + tpl.foot + '</body></html>';
     const lib = (s) => s.replace(/<script data-lib="(\w+)"><\/script>/g, (m, n) => tpl['lib-' + n] || '');
     return head + '<body' + (window.echarts ? '' : ' class="no-charts"') + '>\n' + tpl.libs + ORDER.map((n) => lib(section(n, w))).join('\n') + '</main>' + tpl.foot + '</body></html>';
   }
@@ -47,6 +50,7 @@ const PAGE = (function () {
     document.open();
     document.write(h);
     document.close();
+    if (look()) look().start(w);
     if (view && document.body.dataset.view !== view && window.AWR_setView) window.AWR_setView(view);
     if (y) window.scrollTo(0, y);
     times.write = performance.now() - t0;

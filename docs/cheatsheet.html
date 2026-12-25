@@ -122,7 +122,7 @@
         <tr><td class="m idx" data-l="Pos">11</td><td class="m" data-l="Name">marker_file</td><td class="m" data-l="Default"><em>(empty)</em></td><td class="n" data-l="Notes">Optional timeline-marker config; empty = none</td></tr>
         <tr><td class="m idx" data-l="Pos">12</td><td class="m" data-l="Name">profile_days</td><td class="m" data-l="Default">0</td><td class="n" data-l="Notes">Day profile: <code>N &gt; 0</code> scores each hour of the last 24 h against the same hour-of-day on the N prior days (heatmap + line + table); <code>0</code> = off</td></tr>
         <tr><td class="m idx" data-l="Pos">env</td><td class="m" data-l="Name">MARKERS</td><td class="m" data-l="Default"><em>(empty)</em></td><td class="n" data-l="Notes">File-free markers: inline <code>WHEN|LABEL</code> pairs joined by <code>;;</code> (not a positional arg)</td></tr>
-        <tr><td class="m idx" data-l="Pos">env</td><td class="m" data-l="Name">ECHARTS</td><td class="m" data-l="Default"><em>(empty)</em></td><td class="n" data-l="Notes">Where the chart library loads from: empty = CDN, an <code>http(s)</code> URL = mirror, a local path = inlined for a self-contained offline file (see <a href="#offline">Offline</a>)</td></tr>
+        <tr><td class="m idx" data-l="Pos">env</td><td class="m" data-l="Name">ECHARTS</td><td class="m" data-l="Default"><em>(empty)</em></td><td class="n" data-l="Notes">Where the chart library of the classic looks loads from (the default page needs none): empty = CDN, an <code>http(s)</code> URL = mirror, a local path = inlined for a self-contained offline file (see <a href="#offline">Offline</a>)</td></tr>
       </tbody>
     </table></div>
   <p>
@@ -178,6 +178,10 @@
   <h3>One fixed comparison instead</h3>
 <div class="lcode"><pre id="cs-explorer-5">REPORT=classic ./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="cs-explorer-5"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
   <p class="aside">Scored in the database, smaller file. The recipes below work for both; by default they set what the page opens on.</p>
+
+  <h3>The earlier look</h3>
+<div class="lcode"><pre id="cs-explorer-6">DESIGN=classic ./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="cs-explorer-6"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+  <p class="aside">Finding cards, a rail and three views. <code>quiet</code> and <code>dashboard</code> are two more; the numbers are the same in all of them.</p>
 
   <h3>Straight from SQL*Plus</h3>
 <div class="lcode"><pre id="cs-explorer-4">@sql/defaults.sql
@@ -471,9 +475,14 @@ SQL</pre><button class="copy" type="button" data-copy="cs-nowrapper-2"><svg view
 <div class="doc-head"><h2>Self-contained / offline report</h2><p class="doc-sub">echarts &mdash; CDN, internal mirror, or one fully self-contained file</p></div>
 <div class="doc-body">
   <p>
-    The report is almost entirely self-contained already — inline CSS and JS,
+    The default page needs no network: it draws every chart itself, and <code>ECHARTS</code>
+    changes nothing in it. This section is about the classic looks
+    (<code>DESIGN=classic</code>, <code>quiet</code>, <code>dashboard</code>, and <code>REPORT=classic</code>).
+  </p>
+  <p>
+    They are almost entirely self-contained too — inline CSS and JS,
     and the Summary and Timeline views (finding cards, window bars, band glyphs,
-    micro strips, the Activity charts) are inline SVG. Its one network
+    micro strips, the Activity charts) are inline SVG. Their one network
     dependency is the Apache ECharts library that draws the larger All-sections
     charts (wait-class bars, top-SQL bump chart, per-SQL ASH cards, I/O trends). When it can't load, the
     tables still render every number and an amber “Charts hidden” banner explains
@@ -492,14 +501,14 @@ SQL</pre><button class="copy" type="button" data-copy="cs-nowrapper-2"><svg view
   <h3>Single self-contained file (wrapper does the inlining)</h3>
   <p>A pinned copy (Apache-2.0) ships in the repo at <code>vendor/echarts.min.js</code>;
   point <code>ECHARTS</code> at it, or at any other copy you keep:</p>
-<div class="lcode"><pre id="cs-offline-1">ECHARTS=vendor/echarts.min.js ./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="cs-offline-1"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+<div class="lcode"><pre id="cs-offline-1">ECHARTS=vendor/echarts.min.js REPORT=classic ./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="cs-offline-1"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
   <p>The wrapper splices the library into the finished HTML, so the one
   <code>.html</code> opens and renders every chart with no network at all
   (it adds about 0.4&nbsp;MB to the file).</p>
 
   <h3>Internal mirror (no inlining; works on the pure-SQL*Plus path too)</h3>
 <div class="lcode"><pre id="cs-offline-2">ECHARTS=<span class="s">'https://artifacts.corp/echarts@5/echarts.min.js'</span> \
-    ./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="cs-offline-2"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+    REPORT=classic ./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="cs-offline-2"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
 
   <h3>Straight from SQL*Plus</h3>
   <p>The inlining step lives only in the wrapper, so a bare <code>sqlplus</code>

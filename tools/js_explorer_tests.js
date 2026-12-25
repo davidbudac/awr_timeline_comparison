@@ -11,19 +11,22 @@
  * 2. Pairing windows with snapshots, and what no demo page shows: restarts,
  *    a missing snapshot, a DBID change, two instances, left-out windows,
  *    views without a grant, a file without optional data.
+ * 3. Design tidy (sql/explorer/src_tidy): its rows carry the numbers, the
+ *    order and the severities the classic sections print; its own formats.
  *
  * Dev / CI only (tools/check.sh runs it when node is on PATH); needs python3
- * for the fixture, nothing else.  The Compare panel needs a browser:
- * demo/verify_explorer.js. */
+ * for the fixture, nothing else.  The Compare panel and the tidy page need a
+ * browser: demo/verify_explorer.js, demo/verify_tidy.js. */
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path'), vm = require('vm'), assert = require('assert'), cp = require('child_process');
-const ROOT = path.join(__dirname, '..'), SRC = path.join(ROOT, 'sql/explorer/src');
+const ROOT = path.join(__dirname, '..'), SRC = path.join(ROOT, 'sql/explorer/src'), TIDY = path.join(ROOT, 'sql/explorer/src_tidy');
 /* everything but the two files that need a document (90, 91) */
-const code = fs.readdirSync(SRC).filter(f => /^[0-8].*\.js$/.test(f)).sort().map(f => fs.readFileSync(path.join(SRC, f), 'utf8')).join('\n');
+const read_all = (dir, re) => fs.readdirSync(dir).filter(f => re.test(f)).sort().map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
+const code = read_all(SRC, /^[0-8].*\.js$/) + '\n' + read_all(TIDY, /^[12].*\.js$/);
 global.window = globalThis; global.document = { getElementById: () => null, addEventListener() {} };
 vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'sql/lib/src/js_unpack.js'), 'utf8'));
 const AWR_Z = global.AWR_Z;
-const { RT, HL, WORLD, mods } = vm.runInThisContext('(function () {' + code + '\nreturn { RT, HL, WORLD, mods };})')();
+const { RT, HL, WORLD, mods, R, D } = vm.runInThisContext('(function () {' + code + '\nreturn { RT, HL, WORLD, mods, R: TIDY_ROWS, D: TIDY_DRAW };})')();
 
 let passed = 0, failed = 0;
 function test(name, fn) {
@@ -139,7 +142,54 @@ async function parity(name, dir) {
     });
     assert.strictEqual(a.length, b.length, 'number of lines');
   });
+  tidy(name, w);
   return { T, meta };
+}
+
+/* ---- design tidy against the classic sections of the same comparison ---- */
+const text = h => h.replace(/<[^>]+>/g, '').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();
+/* the rows of a classic table: name -> [now in full, severity] */
+function classic(w, mod, kind) {
+  const out = new Map();
+  for (const m of mods[mod].emit(w).matchAll(new RegExp('<tr id="' + kind + '-[^>]*>([\\s\\S]*?)</tr>', 'g'))) {
+    const c = [...m[1].matchAll(/<td[^>]*>[\s\S]*?<\/td>/g)].map(x => x[0]), now = c.find(x => /data-w="0"/.test(x)), v = /title="([-\d.,]+)"/.exec(now), s = /class="bd s-(\w+)/.exec(m[1]);
+    const tag = /<span title="[^"]*">([\s\S]*?)<\/span>|<a [^>]*>([\s\S]*?)<\/a>/.exec(c[0]);
+    out.set(tag ? text(tag[1] || tag[2]) : text(c[0]), [v ? +v[1].replace(/,/g, '') : null, s && s[1]]);
+  }
+  return out;
+}
+const equal = (a, b, msg) => assert.ok((a == null || a === 0) && (b == null || b === 0) || Math.abs(a - b) <= 1e-3 * Math.max(Math.abs(b), 0.1), msg + ': ' + a + ', the classic page ' + b);
+function tidy(name, w) {
+  const dur = w.windows[0].dur_sec;
+  test(name + ': tidy, load, metrics and wait classes', () => {
+    const S = R.scored(w), F = mods.s07_summary.compute_findings(w);
+    assert.strictEqual(S.length, F.length);
+    F.forEach((f, i) => {
+      const r = S[i], k = HL.metric_scale(f.domain, f.name);
+      assert.strictEqual(r.bucket, f.bucket);
+      equal(r.c, f.cur == null ? null : f.cur * k, f.name); equal(r.mu, f.mu == null ? null : f.mu * k, f.name + ', mean'); equal(r.sd, f.sd == null ? null : f.sd * k, f.name + ', deviation');
+      if (f.domain !== 'WAIT') return;
+      const g = R.foreground(w, r.cls), d = g[0] - RT.sum(g.slice(1)) / (g.length - 1);
+      equal(d, f.fg_d, f.name + ', foreground rise');
+    });
+    const C = R.cards(w, S), ids = [...mods.s07_summary.emit(w).matchAll(/<article [^>]*?id="(f-[^"]+)"/g)].map(x => x[1]);
+    assert.deepStrictEqual(C.order.map(g => HL.card_id(g)), ids, 'the findings and their order');
+  });
+  /* those have one table per ranking, and a name its first row only: any ranking may hold the number */
+  const io = of => Object.keys(R.IO).flatMap(by => R.io(w, by, of)), near_to = (r, v, k) => r.c != null && Math.abs(r.c * k - v) <= 1e-3 * Math.max(v, 0.1);
+  const pairs = [['foreground events', 's04_waits_fg', 'we', () => R.waits(w, false)], ['background events', 's05_waits_bg', 'be', () => R.waits(w, true)], ['statements by elapsed time', 's06_top_sql', 'sq-elapsed', () => R.sql(w, 'ela', 'sql')],
+    ['statements by gets per run', 's06_top_sql', 'sq-getspe', () => R.sql(w, 'pgets', 'sql'), 1], ['segments', 's14_segment_io', 'sg', () => io('seg')], ['files', 's15_file_io', 'fl', () => io('file')]];
+  for (const [what, mod, kind, rows, k] of pairs) test(name + ': tidy, ' + what, () => {
+    const c = classic(w, mod, kind), t = rows(), sev = /^s0[45]/.test(mod);
+    assert.ok(c.size > 1, 'the classic table was not read');
+    assert.ok(t.length >= c.size, t.length + ' rows, the classic page ' + c.size);
+    for (const [n, [v, s]] of c) {
+      const all = t.filter(x => x.label === n || x.name === n || (x.full || '').endsWith('/' + n)), r = all.find(x => v != null && near_to(x, v, k || dur)) || all[0];
+      assert.ok(r, n + ' is missing');
+      if (v != null) equal(r.c == null ? null : r.c * (k || dur), v, n);
+      if (sev && s) assert.strictEqual(r.f, s === 'large' || s === 'moderate', n + ' is ' + s);
+    }
+  });
 }
 
 /* ---- 2. a small database, written by hand ---- */
@@ -241,6 +291,26 @@ function units() {
       assert.strictEqual(w.valid_windows.length, n + 1, [win, step, n].join('/'));
       assert.strictEqual(w.windows[n].dur_sec, win * HR);
     }
+  });
+  test('tidy: numbers, changes and dates as text', () => {
+    assert.deepStrictEqual([0, 7, 0.01234, 1.5, 999.6, 1234.5, 16042, 5.2e6, 3.05e9, null].map(D.num), ['0', '7', '0.0123', '1.50', '1000', '1,235', '16.0 k', '5.20 M', '3.05 G', '']);
+    assert.deepStrictEqual([[3, 2], [2, 2], [1, 2], [45, 10], [30, 2], [1, 0], [0, 0], [null, 2]].map(x => D.chg(...x)), ['+50%', '0%', '\u221250%', '\u00d74.5', '\u00d715', 'new', '', '']);
+    assert.strictEqual(D.range({ n: 4, mu: 10, sd: 1 }), '8 to 12');
+    assert.strictEqual(D.range({ n: 0, mu: null, sd: null }), 'none before');
+    const w = world(small());
+    assert.deepStrictEqual([D.when(w.windows[0].win_start_ts, w.windows[0].win_end_ts), D.words(w).before], ['Sun 18 Jan, 23:00 to 24:00', 'the 7 days before']);
+  });
+  test('tidy: very small numbers and background time in words', () => {
+    assert.deepStrictEqual([0.00005, 0.0000012, 3e-10, 0].map(D.num), ['0.00005', '0.000001', '<0.000001', '0']);
+    const b = (c, add) => R.background({ c, mu: 0.001, add });
+    assert.deepStrictEqual([b(0.101, 0), b(0.101, null), b(0.0101, 0.003), b(0.0081, 0.0048), b(0.101, 0.09), b(0.003, 0)], ['background only', 'background only', 'mostly background', '', '', '']);
+  });
+  test('tidy: a skipped or left-out window is unknown, not zero', () => {
+    const w = world(small({ restart: 337 - 48 }), { skip: new Set([5]) }), S = R.scored(w), d = S.find(r => r.name === 'DB time');
+    assert.deepStrictEqual(d.v.map(x => x == null ? null : Math.round(x)), [2, 2, null, 2, 2, null, 2, 6]);
+    assert.deepStrictEqual([d.n, d.mu], [5, 2]);
+    assert.deepStrictEqual(R.windows(w).filter(x => !x.ok).map(x => [x.k, !!x.out]), [[5, true], [2, false]]);
+    for (const r of S.concat(R.waits(w, false), R.usage(w), R.time_model(w))) assert.ok(!r.v.some(Number.isNaN) && r.v.length === 8, r.label);
   });
   test('sparse data and missing grants: every section still prints', () => {
     for (const T of [small({ nogrant: '#os\tv\n!G\n#pga\tv\n!G\n#mem\tv\n!ORA-00942\n' }), small({ inst: 2, restart: 300 })]) {

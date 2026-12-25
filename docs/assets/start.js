@@ -1,6 +1,6 @@
 /*
  * "Your first report": replay of the check for different databases, the
- * guided look at the report, and the band symbol you can drag.
+ * guided look at the report, and the change scale you can drag.
  */
 (function () {
   var calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -60,25 +60,26 @@
     tour.addEventListener('focusout', function (e) { if (!tour.contains(e.relatedTarget)) light(kept); });
   }
 
-  /* ---- the band symbol ---- */
+  /* ---- the change scale ---- */
   var gl = document.getElementById('glyph');
   if (gl) {
-    var svg = gl.querySelector('svg'), dot = gl.querySelector('.gd'), now = gl.querySelector('.gn'), say = gl.querySelector('.gs'), z = 6.1, drag = false;
-    var set = function (x) {
-      z = Math.max(-4, Math.min(8, Math.round(x * 10) / 10));
-      var px = 10 + (z + 4) / 12 * 400, a = Math.abs(z), g = a <= 2 ? 'ok' : z < 0 ? 'low' : a > 3 ? 'large' : 'moderate';
-      dot.setAttribute('cx', px); now.setAttribute('x', px); dot.setAttribute('class', 'gd ' + g);
-      dot.setAttribute('aria-valuenow', z); dot.setAttribute('aria-valuetext', z + ' sigma');
-      say.innerHTML = '<b class="' + g + '">' + { ok: 'Normal', low: 'Improved', large: 'Large', moderate: 'Moderate' }[g] + '</b> '
-        + { ok: 'Inside the range of the earlier windows.', low: 'Below the usual range. For most metrics less is better.', large: 'More than 3 sigma above, if the move is also big enough to matter.', moderate: 'Between 2 and 3 sigma above, if the move is also big enough to matter.' }[g];
+    var svg = gl.querySelector('svg'), dot = gl.querySelector('.gd'), line = gl.querySelector('.gl'), say = gl.querySelector('.gs'), z = 0, drag = false;
+    var set = function (x) {                       // x: doublings from the normal mean
+      z = Math.max(-1, Math.min(6.8, x));
+      var px = 66 + z * 50, r = Math.pow(2, z), g = r > 1.12 ? 'large' : r < .88 ? 'low' : 'ok';
+      var t = r >= 2 ? '\u00d7' + (r >= 10 ? Math.round(r) : r.toFixed(1)) : (r >= 1 ? '+' : '\u2212') + Math.round(Math.abs(r - 1) * 100) + '%';
+      dot.setAttribute('cx', px); line.setAttribute('x2', px); dot.setAttribute('class', 'gd ' + g); line.setAttribute('class', 'gl ' + g);
+      dot.setAttribute('aria-valuenow', z.toFixed(1)); dot.setAttribute('aria-valuetext', t);
+      say.innerHTML = '<b class="' + g + '">' + t + '</b> '
+        + { ok: 'Inside the range of the earlier windows: normal.', low: 'Below the usual range. For most metrics less is better, so it is blue, not red.', large: 'Outside the usual range. It is red if the move is also big enough to matter.' }[g];
     };
-    var from = function (e) { var q = svg.getBoundingClientRect(); set(((e.clientX - q.left) / q.width * 420 - 10) / 400 * 12 - 4); };
-    dot.setAttribute('role', 'slider'); dot.setAttribute('tabindex', '0'); dot.setAttribute('aria-label', 'Current window'); dot.setAttribute('aria-valuemin', '-4'); dot.setAttribute('aria-valuemax', '8');
+    var from = function (e) { var q = svg.getBoundingClientRect(); set(((e.clientX - q.left) / q.width * 420 - 66) / 50); };
+    dot.setAttribute('role', 'slider'); dot.setAttribute('tabindex', '0'); dot.setAttribute('aria-label', 'Current window'); dot.setAttribute('aria-valuemin', '-1'); dot.setAttribute('aria-valuemax', '6.8');
     svg.removeAttribute('role'); svg.classList.add('live');
     svg.addEventListener('pointerdown', function (e) { drag = true; svg.setPointerCapture(e.pointerId); from(e); });
     svg.addEventListener('pointermove', function (e) { if (drag) from(e); });
     ['pointerup', 'pointercancel'].forEach(function (t) { svg.addEventListener(t, function () { drag = false; }); });
-    dot.addEventListener('keydown', function (e) { var d = { ArrowRight: .5, ArrowUp: .5, ArrowLeft: -.5, ArrowDown: -.5 }[e.key]; if (d) { e.preventDefault(); set(z + d); } });
-    set(z);
+    dot.addEventListener('keydown', function (e) { var d = { ArrowRight: .2, ArrowUp: .2, ArrowLeft: -.2, ArrowDown: -.2 }[e.key]; if (d) { e.preventDefault(); set(z + d); } });
+    set(Math.log(4.5) / Math.LN2);
   }
 })();

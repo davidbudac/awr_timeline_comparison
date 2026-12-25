@@ -41,7 +41,7 @@ while IFS= read -r hit; do
     file=${hit%%:*}; rest=${hit#*:}; lineno=${rest%%:*}
     inc=$(sed -E 's/^[^:]+:[0-9]+:[[:space:]]*//' <<<"$hit")
     case "$inc" in
-        @@sql/*|@@~template_dir/*|@@~marker_include*|@@~sqlmon_include*|@@~design_head*|@@~design_tail*|@@~chk_next*) : ;;
+        @@sql/*|@@~template_dir/*|@@~marker_include*|@@~sqlmon_include*|@@~design_head*|@@~design_tail*|@@~chk_next*|@@~ix_page*|@@~ix_look*|@@~page_echarts*) : ;;
         *) finding include-path "$file:$lineno" \
              "include '$inc' does not resolve from the project root; use @@sql/lib/<file> or @@~template_dir/<file> (see CONTRIBUTING.md)";;
     esac
@@ -255,7 +255,7 @@ done
 #     SHARE (LOCK TABLE ... IN SHARE MODE) bit the findings record on the test DB.
 # ----------------------------------------------------------------------
 for f in $(sql_files); do
-    [ "$f" = sql/explorer/app.plsql ] && continue             # JavaScript in DBMS_OUTPUT lines
+    case "$f" in sql/explorer/app.plsql|sql/explorer/tidy.plsql) continue;; esac   # JavaScript in DBMS_OUTPUT lines
     grep -n -i -E '(^[[:space:]]+share[[:space:]]+(NUMBER|VARCHAR2|PLS_INTEGER)|[[:space:]]AS[[:space:]]+share[[:space:]]*(,|$)|\.share\)|,[[:space:]]*share[[:space:]]*(,|$))' "$f" \
       | grep -v -- '--' | while IFS= read -r line; do
         finding reserved-word "$f:${line%%:*}" "'share' is an Oracle reserved word; use 'shr' (${line#*:})"
@@ -535,7 +535,7 @@ done
 #     explorer, which is JavaScript.)
 # ----------------------------------------------------------------------
 for f in $(sql_files); do
-    [ "$f" = sql/explorer/app.plsql ] && continue
+    case "$f" in sql/explorer/app.plsql|sql/explorer/tidy.plsql) continue;; esac
     grep -n -E "(<>|!=)[[:space:]]*''([^'A-Za-z]|$)" "$f" | grep -v -E '^[0-9]+:[[:space:]]*--' \
       | while IFS= read -r line; do
         finding empty-string "$f:${line%%:*}" "comparison with '' is never TRUE in Oracle ('' IS NULL); use IS NOT NULL"
@@ -659,6 +659,25 @@ for f in awr_trend.sql awr_explorer.sql; do
         grep -q "^@@sql/lib/$inc.sql" "$f" || finding packed-page "$f" "does not include sql/lib/$inc.sql"
     done
 done
+
+# ----------------------------------------------------------------------
+# 38. A comment that ends in ";" inside a top-level SQL statement.  SQL*Plus
+#     ends the statement there (it does not know comments when it looks for
+#     the ";"), and the run stops with ORA-00936 and an empty log.  Inside a
+#     PL/SQL block, which ends at "/", it is harmless.  dbid_resolve.sql is
+#     included in the middle of such a statement.
+# ----------------------------------------------------------------------
+while IFS= read -r line; do
+    finding comment-ends-statement "$line" "a comment inside a SELECT ends in ';' -- SQL*Plus would cut the statement there"
+done < <(sql_files | xargs awk '
+    FNR == 1 { plsql = 0; sql = (FILENAME ~ /dbid_resolve\.sql$/) }
+    /^(DECLARE|BEGIN)/ { plsql = 1 }
+    /^\// { plsql = 0; next }
+    plsql { next }
+    /^(SELECT|WITH)([ \t(]|$)/ { sql = 1 }
+    sql && /--.*;[ \t]*$/ { print FILENAME ":" FNR; next }
+    sql && /;[ \t]*$/ { sql = 0 }
+')
 
 [ -s "$failflag" ] && fail=1
 if [ "$fail" -eq 0 ]; then

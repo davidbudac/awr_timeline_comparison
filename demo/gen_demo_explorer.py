@@ -9,8 +9,8 @@ parts come from awrdemo/parts.py.  The page holds the last 58 days of the demo
 database and opens on the defaults, like REPORT=explorer without arguments.
 
     python3 demo/gen_demo_explorer.py              # -> docs/examples/demo_busy_db_explorer.html
-    python3 demo/gen_demo_explorer.py --design=quiet out.html
-    python3 demo/gen_demo_explorer.py --cdn out.html   # link ECharts instead of inlining it
+    python3 demo/gen_demo_explorer.py --design=classic out.html   # or quiet, dashboard
+    python3 demo/gen_demo_explorer.py --design=classic --cdn out.html   # link ECharts instead of inlining it
     python3 demo/gen_demo_explorer.py --check      # write nothing, exit 1 if the page is stale
     python3 demo/gen_demo_explorer.py --fixture=weekly DIR
                                                    # for tools/js_explorer_tests.js: the data
@@ -57,13 +57,14 @@ def each(fn, names) -> dict:
         return dict(zip(names, ex.map(fn, names)))
 
 
-def render(design: str = "classic", cdn: bool = False) -> str:
+def render(design: str = "tidy", cdn: bool = False) -> str:
     w = model.world()
     # REPORT=explorer ./run_awr_trend.sh <connect>, no other argument
     p = parts.Parts(w, HISTORY_DAYS * 24, opens={"n": 4, "plain": 1})
     got = each(p.element, ["00_meta", *parts.FILE])
     html = shell.render(got.__getitem__, w.run_id, w.awr_version, design, "" if cdn else w.echarts, markers(w))
-    return html if cdn else classic.inline_echarts(html, w.echarts)
+    # design tidy draws every chart itself and links no ECharts
+    return html if cdn or design == "tidy" else classic.inline_echarts(html, w.echarts)
 
 
 def fixture(name: str, out: str) -> None:
@@ -89,7 +90,7 @@ def main(argv) -> int:
         fixture(flags["--fixture"], args[0])
         return 0
     path = args[0] if args else OUT
-    html = render(flags.get("--design") or "classic", "--cdn" in flags)
+    html = render(flags.get("--design") or "tidy", "--cdn" in flags)
     if "--check" in flags:
         try:
             with open(path, encoding="utf-8") as fh:

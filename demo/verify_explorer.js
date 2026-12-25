@@ -3,12 +3,16 @@
  * Headless smoke test for the explorer page's own part: the Compare panel
  * and the recomputing (demo or real page).
  *
- *   node demo/verify_explorer.js docs/examples/demo_busy_db_explorer.html [shots_dir]
+ *   python3 demo/gen_demo_explorer.py --design=classic /tmp/x.html
+ *   node demo/verify_explorer.js /tmp/x.html [shots_dir]
+ *
+ * Design classic, quiet or dashboard; the default page, tidy, has its own
+ * test (verify_tidy.js).
  *
  * Everything below the panel is the classic report, so its test runs on this
  * page too, unchanged:
  *
- *   node demo/verify_report.js docs/examples/demo_busy_db_explorer.html
+ *   node demo/verify_report.js /tmp/x.html
  *
  * Playwright is resolved like there (NODE_PATH, else the bundled Chromium,
  * else system Chrome).  Desktop widths only: the report is not read on a phone.
