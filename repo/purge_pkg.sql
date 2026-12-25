@@ -4,7 +4,7 @@
 -- AWR_PURGE_JOB runs DAILY every night.  By hand:
 --   EXEC awrrepo.awr_purge.purge            every source, and the old logs
 --   EXEC awrrepo.awr_purge.purge('PROD1')   one source
---   EXEC awrrepo.awr_purge.compact(TRUE)    give free space back, all months
+--   EXEC awrrepo.awr_purge.compact(DATE '2026-11-01')    rewrite that month
 --
 -- How a purge works
 --   * It cuts at the first day of a month (AWR_ADMIN.CUT_DATE), so the tables
@@ -30,15 +30,16 @@ CREATE OR REPLACE PACKAGE awrrepo.awr_purge AUTHID DEFINER AS
     -- fails does not keep the others from being purged; raises at the end.
     PROCEDURE purge(p_alias VARCHAR2 DEFAULT NULL);
 
-    -- Rewrites the partitions of finished months, once each: every pull starts
-    -- new blocks, and rows that were deleted leave holes that a pull never
-    -- fills.  Such a partition is renamed from SYS_P<n> to M_<yyyy>_<mm>.
-    -- p_all: every partition, also those of this month and those done before,
-    -- for example after a drop_source.  Readers go on; a pull waits.
-    PROCEDURE compact(p_all BOOLEAN DEFAULT FALSE);
+    -- Only by hand, no job calls it: it writes the whole month again, as redo
+    -- too.  Rewrites the partitions of a month: every pull starts new blocks, and
+    -- rows that were deleted, by drop_source for example, leave holes that a pull
+    -- never fills.  p_month: any day of that month.  Without it: every finished
+    -- month that was not rewritten yet; those are renamed from SYS_P<n> to
+    -- M_<yyyy>_<mm>.  A pull waits meanwhile.
+    PROCEDURE compact(p_month DATE DEFAULT NULL);
 
-    -- What the job runs: PURGE, COMPACT, and fresh optimizer statistics for the
-    -- tables that have grown by STALE_PERCENT.
+    -- What the job runs: PURGE, then fresh optimizer statistics for the tables
+    -- that have grown by STALE_PERCENT.
     PROCEDURE daily;
     -- The daily job.  Leaves an existing one alone, but for what it calls.
     PROCEDURE make_job;
@@ -134,7 +135,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_purge AS
         PRAGMA AUTONOMOUS_TRANSACTION;
         s    src_db%ROWTYPE;
         w    work_t;
-        v_to NUMBER;
+        v_to NUMBER;   -- the last snapshot before the first one that stays
     BEGIN
         SELECT * INTO s FROM src_db WHERE alias = p_alias;
         w.alias := s.alias;
@@ -146,7 +147,10 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_purge AS
         SELECT MAX(status) KEEP (DENSE_RANK LAST ORDER BY purge_id) INTO w.last FROM purge_log WHERE alias = p_alias;
         w.log_id := log_start(p_alias, p_cut);
         BEGIN
-            SELECT MAX(snap_id) INTO v_to FROM dba_hist_snapshot WHERE dbid = s.dbid AND begin_interval_time < p_cut;
+            -- Not simply the last one that began before the cut: a snapshot taken
+            -- while the source's clock was wrong would take all before it along.
+            SELECT NVL(MIN(CASE WHEN begun >= p_cut THEN snap_id END) - 1, MAX(snap_id)) INTO v_to
+            FROM  (SELECT snap_id, MIN(begin_interval_time) AS begun FROM dba_hist_snapshot WHERE dbid = s.dbid GROUP BY snap_id);
             IF v_to IS NOT NULL THEN
                 SELECT COUNT(DISTINCT snap_id) INTO w.snaps FROM dba_hist_snapshot WHERE dbid = s.dbid AND snap_id <= v_to;
                 DELETE FROM dba_hist_snapshot WHERE dbid = s.dbid AND snap_id <= v_to;
@@ -321,8 +325,10 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_purge AS
             END;
         END LOOP;
 
-        -- Only a source whose last pull ended before the cut can still write there.
-        FOR s IN (SELECT alias FROM src_db WHERE last_snap_id IS NOT NULL AND NVL(last_end_time, v_cut - 1) < v_cut) LOOP
+        -- Only a pull that has not got beyond the cut yet can still write there: no
+        -- partition goes while one runs.  That includes a first pull, which may have
+        -- begun under a longer retention.
+        FOR s IN (SELECT alias FROM src_db WHERE NVL(last_end_time, v_cut - 1) < v_cut) LOOP
             v_ok := awr_admin.try_lock(s.alias) AND v_ok;
         END LOOP;
         IF v_ok THEN
@@ -353,7 +359,7 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_purge AS
         END IF;
     END purge;
 
-    PROCEDURE compact(p_all BOOLEAN DEFAULT FALSE) IS
+    PROCEDURE compact(p_month DATE DEFAULT NULL) IS
         PRAGMA AUTONOMOUS_TRANSACTION;
         v_parts parts_t := months;
         v_start DATE := SYSDATE;
@@ -367,7 +373,8 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_purge AS
         -- a month is finished when every source has been pulled beyond its end
         SELECT LEAST(TRUNC(SYSDATE), NVL(MIN(last_end_time), SYSDATE)) INTO v_open FROM src_db WHERE enabled = 'Y' AND last_end_time IS NOT NULL;
         FOR i IN 1 .. v_parts.COUNT LOOP
-            IF p_all OR (v_parts(i).partition_name LIKE 'SYS\_P%' ESCAPE '\' AND v_parts(i).upto <= v_open) THEN
+            IF ADD_MONTHS(TRUNC(p_month, 'MM'), 1) = v_parts(i).upto
+               OR (p_month IS NULL AND v_parts(i).partition_name LIKE 'SYS\_P%' ESCAPE '\' AND v_parts(i).upto <= v_open) THEN
                 DBMS_APPLICATION_INFO.SET_MODULE('AWR_COMPACT', v_parts(i).table_name || ' ' || v_parts(i).partition_name);
                 EXECUTE IMMEDIATE 'ALTER TABLE ' || v_parts(i).table_name || ' MOVE PARTITION ' || v_parts(i).partition_name || ' UPDATE INDEXES';
                 v_n := v_n + 1;
@@ -400,12 +407,6 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_purge AS
             WHEN OTHERS THEN
                 v_bad := SQLERRM;
         END;
-        BEGIN
-            compact;
-        EXCEPTION
-            WHEN OTHERS THEN
-                v_bad := v_bad || CASE WHEN v_bad IS NOT NULL THEN CHR(10) END || 'not rewritten: ' || SQLERRM;
-        END;
         -- The database's own nightly task does the same; where that is switched
         -- off, or its window is too short, this is what keeps the plans right.
         DBMS_STATS.GATHER_SCHEMA_STATS(ownname => 'AWRREPO', options => 'GATHER AUTO', degree => 1);
@@ -426,9 +427,9 @@ CREATE OR REPLACE PACKAGE BODY awrrepo.awr_purge AS
                 start_date      => SYSTIMESTAMP,
                 repeat_interval => 'FREQ=DAILY;BYHOUR=2;BYMINUTE=50;BYSECOND=0',
                 enabled         => TRUE,
-                comments        => 'AWR repository: removes history older than REPO_SETTING.KEEP_DAYS, rewrites finished months');
+                comments        => 'AWR repository: removes history older than REPO_SETTING.KEEP_DAYS');
         ELSIF v_action <> 'AWRREPO.AWR_PURGE.DAILY' THEN
-            DBMS_SCHEDULER.SET_ATTRIBUTE('AWRREPO.AWR_PURGE_JOB', 'job_action', 'AWRREPO.AWR_PURGE.DAILY');   -- from before COMPACT
+            DBMS_SCHEDULER.SET_ATTRIBUTE('AWRREPO.AWR_PURGE_JOB', 'job_action', 'AWRREPO.AWR_PURGE.DAILY');   -- the first versions ran PURGE
         END IF;
     END make_job;
 END awr_purge;

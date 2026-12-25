@@ -120,6 +120,9 @@ So:
 - see that archived logs are backed up and removed in between, and that a
   standby database keeps up;
 - the same holds for every other large load or removal in the repository.
+  `drop_source.sql` deletes row by row: about 0.7 KB of redo per row was
+  measured ("Sizing"), so a source with 5 million rows would write 3 to 4 GB. The nightly
+  purge drops partitions and writes next to nothing.
 
 **3. Pull once by hand:**
 
@@ -162,7 +165,7 @@ database, detailed reports and day profile included. See "In the server" below.
 | Job of `AWRREPO` | Runs | Does |
 |---|---|---|
 | `AWR_PULL_<ALIAS>` | 6 minutes after each expected snapshot, at least hourly | pulls every closed snapshot since the last pull |
-| `AWR_PURGE_JOB` | daily, 02:50 | removes history older than the retention |
+| `AWR_PURGE_JOB` | daily, 02:50 | removes history older than the retention, refreshes stale optimizer statistics |
 
 **When a snapshot is closed.** 5 minutes after it ended, for every table and
 source (`SETTLE_MIN` in `admin_pkg.sql`). `DBA_HIST_SNAPSHOT` shows a snapshot
@@ -188,27 +191,73 @@ EXEC DBMS_SCHEDULER.DISABLE('AWRREPO.AWR_PULL_PROD1')   -- only by hand
 once. A pull that is running stops before its next day and is logged as `FAILED`,
 "source PROD1 is disabled"; what it has stored stays.
 
-> The rest of this chapter, and "How it is stored" below, are **to be completed
-> with phase B-3**: the purge is being changed to drop whole monthly partitions.
-> The new code is in `purge_pkg.sql` but has never run. The text still describes
-> the version before it.
+### The purge
 
 **Retention** is one number for all sources, 400 days (13 months):
 
 ```sql
 UPDATE awrrepo.repo_setting SET keep_days = 760;  COMMIT;     -- 31 at least
-EXEC awrrepo.awr_purge.purge                                  -- now, not tonight
+SELECT awrrepo.awr_admin.cut_date FROM dual;                  -- what that means today
 ```
 
-A purge first takes the old snapshots away from the readers, then deletes their
-rows from each table in batches of 50,000. SQL texts that no remaining row names
-go last, in one transaction; names of segments, services and users stay. If a
-purge fails or is killed at any point, the next one that ends `OK` in `PURGE_LOG`
-has removed the rest. A source is purged while no pull of it runs,
-and the other way round: the purge waits up to 10 minutes, the pull job skips
-that run. Rows of `PULL_LOG` live as long as the history, those of
-`PULL_LOG_TABLE` 35 days. In this version the space stays allocated to the
-emptied monthly partitions.
+**The cut date** is the first day of the month in which the retention ends. On
+2026-12-25, 400 days back is 2025-11-20, so the cut is 2025-11-01. A snapshot
+that began before it goes. History therefore lives 400 to about 430 days, and
+is removed once a month; on the other nights the purge finds nothing. A first pull uses the
+same date: it takes nothing that the next purge would remove.
+
+**What a purge does**, in this order:
+
+1. The old snapshots of every source leave `DBA_HIST_SNAPSHOT`. From then on no
+   report sees them.
+2. The monthly partitions before the cut are **dropped**, in all 19 tables with
+   history. A partition stays while any source still has a snapshot in it, and no
+   partition is dropped while a pull runs that has not got beyond the cut yet.
+3. The rows of the one snapshot that crossed the cut are **deleted** from the
+   month that stays, and so are reports generated before the first snapshot that
+   is left, and SQL texts that no remaining row names. These deletes are small, unless rows
+   without a snapshot were left behind by hand.
+
+Names of segments, services and users stay. Rows of `PULL_LOG` and `PURGE_LOG`
+live as long as the history, those of `PULL_LOG_TABLE` 35 days.
+
+**The job** calls `awr_purge.daily`: the purge, then optimizer statistics for
+the tables that have changed by more than 10%. By hand:
+
+```sql
+EXEC awrrepo.awr_purge.purge                  -- every source, now
+EXEC awrrepo.awr_purge.purge('PROD1')         -- one source; drops a month only when no other source needs it
+```
+
+Before you shorten the retention, look at the cut date: there is no way back,
+the source has long purged that history itself.
+
+**While it runs**, reports go on. A source is purged while no pull of it runs, and the
+other way round: the purge waits up to 10 minutes, then leaves that source out
+and ends as failed; the pull job skips that run.
+
+**When a purge is killed or fails**, run it again or wait for the next night: it
+finishes what is left. Until then `status.sql` says
+
+```
+last purge 2026-12-25 14:45, CUT OFF: its session ended first, the next purge removes the rest, ...
+```
+
+and the next purge sets that `PURGE_LOG` row from `RUNNING` to `KILLED`. No report
+sees anything of a half purged month. The line `(partitions)` of `PURGE_LOG` and
+`status.sql` counts what was dropped; its number of rows comes from the optimizer
+statistics.
+
+**Rewriting a month** gives space back that deleted rows or many small pulls
+left behind. No job does it, because it writes the whole month as redo again:
+
+```sql
+EXEC awrrepo.awr_purge.compact(DATE '2026-11-15')   -- the partitions of November 2026
+EXEC awrrepo.awr_purge.compact                      -- every finished month not done yet
+```
+
+It was tried on one month with 3 snapshots only. Take one small month first,
+and look at the recovery area. Pulls wait meanwhile.
 
 ## Look after it
 
@@ -219,7 +268,7 @@ emptied monthly partitions.
 | `@repo/verify.sql <alias>` | only the comparison, for scripts; exit code 1 when a count differs in either direction or keys are missing |
 | `@repo/drop_source.sql <alias>` | asks for the alias again, then removes the reader, link and **all history** of that source. `<alias> <alias>` or `<alias> FORCE` does not ask. Refused while a pull of it runs or its reader is connected |
 | `AWRREPO.PULL_LOG`, `PULL_LOG_TABLE` | one row per pull; rows and seconds per table |
-| `AWRREPO.PURGE_LOG` | one row per purge and source |
+| `AWRREPO.PURGE_LOG` | one row per purge and source, and one for the partitions it dropped |
 
 **How the comparison works.** Tables with snapshots: the rows of the snapshots the
 source still has, between the first and the last pulled one, counted on both
@@ -367,11 +416,93 @@ accordingly.
   writes all tables in one local transaction. That transaction locks the
   tables against other writers: pulls of two sources take turns there. Reports
   are not blocked.
-- **Size (to be completed with B-3)** on a quiet test database: 0.35 MB per snapshot for a CDB with one
-  PDB, half of the 0.86 MB measured without compression, plus the SQL texts
-  (109 MB for 2,800 statements, in a UTF-8 database two bytes per character).
+- **Row order.** A pull writes the rows of a table sorted by statistic (or event,
+  parameter, ...), then by snapshot. For a first backfill, which writes a whole day at once,
+  that is what makes compression work:
+
+  | 8 days, 15-minute snapshots | by statistic | by snapshot |
+  |---|---|---|
+  | `SYSSTAT` | 22 MB | 80 MB |
+  | `EVENT_HISTOGRAM` | 26 MB | 33 MB |
+  | `PARAMETER` | 6 MB | 16 MB |
+  | `SQLSTAT` | 9 MB | 13 MB |
+
+  The price: one snapshot of `SYSSTAT` is then spread over about 325 blocks, not 12, so
+  reading a few snapshots through the index costs more. A report does not
+  suffer: with 8 days of history the reader took 4.8 to 8.5 s and the source 16.7
+  to 21.2 s for the same window. So the order stays. A job that pulls one
+  snapshot at a time writes 12 blocks either way: its history has the size of the
+  right column, and `compact` does not change the order of rows.
 - **SQL texts** are fetched for the statements that the pulled SQL statistics,
   ASH rows and reports name.
+
+## Sizing
+
+Everything here was measured on one quiet test database: a CDB root with one PDB,
+about 5,900 rows per snapshot, in a UTF-8 repository on a small VM. The number of snapshots drives the
+size there, not the load.
+
+**Space of one source**, 819 snapshots (8.5 days at 15 minutes), indexes
+included. Nearly all of it came from first backfills, which compress best:
+
+| Table | Rows per snapshot | Rows | MB |
+|---|---|---|---|
+| `EVENT_HISTOGRAM` | 2,900 | 2,055,188 | 98 |
+| `SYSSTAT` | 2,056 | 1,683,864 | 74 |
+| `REPORTS` | 32 | 10,688 | 47 |
+| `PARAMETER` | 500 | 409,500 | 21 |
+| `SQLSTAT` | 97 | 69,828 | 18 |
+| `SYSMETRIC_SUMMARY` | 161 | 131,859 | 10 |
+| `SYSTEM_EVENT` | 230 | 169,421 | 10 |
+| `ACTIVE_SESS_HISTORY` | 77 | 21,189 | 7 |
+| `SEG_STAT` | 88 | 69,518 | 7 |
+| `BG_EVENT_SUMMARY` | 171 | 132,571 | 7 |
+| the other tables, names included | | 112,946 | 19 |
+| **without SQL texts** | | | **319** |
+| `SQLTEXT` | 11 new ones | 3,316 | 155 |
+
+Rows per snapshot are those of recent pulls; the older ones had fewer events. The MB are
+the source's share, by rows, of tables that three sources fill. `REPORTS` is too large:
+it holds space that earlier tests freed.
+
+That is 0.39 MB per snapshot, 37 MB a day at 15 minutes. History pulled one
+snapshot at a time takes more (see "Row order"), by calculation 0.5 MB. **Projected**, not
+measured, for 400 to 430 days of such a database, plus the SQL texts:
+
+| Snapshots | A day | 13 months |
+|---|---|---|
+| hourly | 12 MB | 5 GB |
+| every 15 minutes | 48 MB | 21 GB |
+
+A busy source adds ASH: one row per active session and 10 seconds, so 20 average active
+sessions are 170,000 rows a day. How many MB that is was not measured.
+
+**Indexes** were built anew in this version (snapshot columns first, prefix
+compression): `EVENT_HISTOGRAM` 80 to 47 MB, `SYSSTAT` 59 to 32 MB, `PARAMETER` 15 to
+8 MB, for the same rows.
+
+**Time and redo:**
+
+| | Time | Redo |
+|---|---|---|
+| First pull, 36 days of hourly snapshots (714) | 371 s | not measured |
+| First pull, per day of 15-minute snapshots | | 120 to 138 MB |
+| One pull of one snapshot by the job | 1.7 s on average, 9 s at most (46 pulls) | 2.2 MB (one pull) |
+| The same per day: hourly / every 15 minutes, by calculation | | 53 / 210 MB |
+| Purge: 3 empty partitions dropped, 3 sources | 1.2 s | 0.15 MB |
+| Purge: 36 partitions with 19,120 rows dropped | 2 s | not measured alone |
+| Purge that finds nothing, 3 sources | 0.06 s | 0.01 MB |
+| **780,442 rows removed with `DELETE`** | 88 s | **535 MB** |
+| One partition of `SYSSTAT` rewritten, 380,000 rows kept | 4.6 s | 13 MB |
+
+The `DELETE` was an accident of the tests: rows without a snapshot, left behind by an
+interrupted test load, lay in months the purge does not drop. The
+recovery area grew by 732 MB, archived logs and flashback logs together. It shows
+why whole partitions are dropped, and what `drop_source` costs.
+
+Every first pull of a source ends with optimizer statistics for all tables of the
+repository. Six of the 24 tables took 12 MB of redo and 3 s for that, however small the new
+source is.
 
 ## Not tested
 
@@ -382,11 +513,19 @@ repository in the same PDB, snapshots every 15 minutes in the root. Not tried:
 - a busy source: how long a pull takes there, and how much space ASH and SQL texts need;
 - a source on another host over a real network, or a link that hangs in the
   middle of a pull;
-- a source with hourly snapshots, or with AWR baselines (they keep single old
+- a real source with hourly snapshots (only views that show every fourth one of a
+  15-minute source), or one with AWR baselines (they keep single old
   snapshots, which `status.sql` should then show between holes);
-- the time a purge takes in a large repository. The search for unused SQL texts
+- 13 months of history. The longest a source had was 35 days; that a report stays as fast,
+  and the projected size, are assumptions;
+- a weekly report over 52 windows on such a history;
+- the purge of a large month. Dropped partitions with rows were small ones, of a
+  source with five snapshots. The search for unused SQL texts
   reads all ASH and SQL statistics of the source in one statement;
-- the purge by partition drop (phase B-3);
+- a report that reads the very month a purge is dropping. Readers that read other
+  months at that moment were not disturbed; one that began before the purge and
+  still needs the old month could fail with ORA-08103;
+- `compact` on a large month;
 - a repository in a non-CDB.
 
 ## Tests
@@ -397,9 +536,15 @@ database and is part of `tools/check.sh`.
 `repo/test/run_tests.sh` needs a database, so it is not part of
 `tools/check.sh`. Its header lists the stages and settings. It works on one
 test database: the CDB root as the first source, the PDB with the repository
-itself as the second. It removes and adds the second source on every run (the
-run counts of its job start again at 0), takes
-two snapshots in the PDB, and adds and removes a third source made of views.
-Do not run it against a repository in use. The stages `verify` and `isolation`
-only read. `sqltext` deletes one SQL text that no row of its container names. The
-others load history: look at the recovery area first (see "Before the first pull").
+itself as the second. **The stage `small` removes the second source and adds it again**:
+snapshots the PDB itself has purged since are then gone for good, and the
+run counts of its job start again at 0. `jobs` takes
+two snapshots in the PDB. `gone` and `old` add and remove a third source made of views;
+`old` tests the purge with five snapshots dated 13 and 14 months back, and
+changes the retention meanwhile. Do not run any of this against a repository in use.
+
+The stages `verify` and `isolation` only read. `sqltext` deletes one SQL text that no
+row of its container names. The others load history: look at the recovery area
+first (see "Before the first pull"). On the test database `gone` wrote 102 MB of redo and
+`old` about 250 MB, `verify`, `sqltext` and `isolation` together 13 MB, one pair of hourly
+reports 4 to 11 MB.

@@ -9,13 +9,20 @@
 #   users     repo/source_user.sql on both sources
 #   negative  every refusal of add_source and drop_source; nothing is left behind
 #   big       source 1 (a CDB root): added when missing, then pulled to date
-#   small     source 2 (a PDB): dropped, added, pulled in steps, with a pull
-#             that fails halfway, and segment names
+#   small     source 2 (a PDB): DROPPED, added, pulled in steps, with a pull
+#             that fails halfway, and segment names.  Snapshots the PDB itself has
+#             purged since are lost with it
 #   gone      a third source GONE, made of views on the history of the PDB: it
 #             purges during a pull, and is slow (a second pull and a drop_source
 #             while a pull runs); the job is killed in the middle of a batch;
-#             snapshots it has lost; the purge of old rows, killed halfway and
-#             twice more when only the unused SQL texts are left
+#             snapshots it has lost
+#   old       a fourth source OLD, five snapshots of the CDB root with dates of
+#             13 and 14 months ago: a pull into months that have no partition yet, a
+#             gap announced before the pull, the purge by partition drop, killed
+#             halfway and again when only the unused SQL texts are left, a month
+#             rewritten, a purge that leaves nothing.  Changes KEEP_DAYS meanwhile
+#             and purges every source with the usual value.  5 min, about 250 MB
+#             of redo on the test database, most of it optimizer statistics
 #   jobs      the scheduler jobs, with two new snapshots of the PDB, a source
 #             that is disabled and one that does not answer (6 min)
 #   verify    repo/verify.sql and repo/status.sql for both, and the counts of
@@ -41,11 +48,13 @@
 #   T_DAYS        days of history of source 1                               7.99
 #   T_ENV         file with the test passwords (0600), made when missing
 #                                                                 ~/.awrrepo.env
+#   T_ONE         yes: only the first comparison of each report stage (a report
+#                 run writes redo too, see repo/README.md)
 #   T_OUT         reports and logs of the report stages              ~/awrrepo_out
 # The accounts it makes: AWRREPO, AWR_CDB1, AWR_PDB1, C##AWRREPO_SRC,
 # AWRREPO_SRC, C##AWRREPO_NEG, C##AWRREPO_CUT, C##AWRREPO_DBA,
-# AWRREPO_NEG, AWRREPO_DBA, AWRREPO_GONE and AWR_GONE.  All from C##AWRREPO_NEG
-# on are dropped again.
+# AWRREPO_NEG, AWRREPO_DBA, AWRREPO_GONE, AWR_GONE, C##AWRREPO_OLD and AWR_OLD.
+# All from C##AWRREPO_NEG on are dropped again.
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 
@@ -66,7 +75,8 @@ fi
 . "$T_ENV"
 
 TMP=$(mktemp -d) || exit 2
-trap 'rm -rf "$TMP"' EXIT
+KEEP=''   # KEEP_DAYS before a test changed it
+trap '[ -z "$KEEP" ] || keep "$KEEP"; rm -rf "$TMP"' EXIT
 fail=0 n=0 OUT='' RC=0
 
 # in_repo / in_root <SQL*Plus lines>: runs them as SYSDBA there, output in OUT,
@@ -291,11 +301,11 @@ kill_session() {
 /"
 }
 
-# purge_until_lock <table>: a purge of GONE in the background, which then waits
+# purge_until_lock <table>: a purge of OLD in the background, which then waits
 # for the lock this takes on the table.  PURGE is its process.
 purge_until_lock() {
     hold 90 "LOCK TABLE awrrepo.$1 IN SHARE MODE;"
-    printf 'ALTER SESSION SET CONTAINER = %s;\nWHENEVER SQLERROR EXIT FAILURE\nEXEC awrrepo.awr_purge.purge('"'GONE'"')\nEXIT\n' "$T_PDB" > "$TMP/bg.sql"
+    printf 'ALTER SESSION SET CONTAINER = %s;\nWHENEVER SQLERROR EXIT FAILURE\nEXEC awrrepo.awr_purge.purge('"'OLD'"')\nEXIT\n' "$T_PDB" > "$TMP/bg.sql"
     sqlplus -S -L $T_DBA "@$TMP/bg.sql" > "$TMP/bg.out" 2>&1 & PURGE=$!
 }
 
@@ -356,7 +366,6 @@ COMMIT;"
     gone_hangs
     gone_killed
     gone_hole
-    gone_retention
     in_repo '@repo/drop_source.sql GONE FORCE';                           says 'gone: source removed' 'source GONE removed'
     traces GONE;                                                          is 'drop: no account, registry row, link or job is left' '0/0/0/0'
     in_repo "DROP USER $G CASCADE;";                                      good 'gone: account dropped again'
@@ -432,94 +441,171 @@ COMMIT;"
     in_repo "@repo/verify.sql GONE";                                      stops 'verify: a row too few is reported' 'differ from the source'
 }
 
-# Rows of GONE copied 60 snapshots and 420 days back must go, a snapshot of 300
-# days ago and everything else must stay.  The purge is killed halfway first.
-gone_retention() {
-    local mine old others last txt
-    rows_of "$G_DBID" '>= 0'; mine=$ROWS
-    in_repo "SELECT dbid || ' ' || last_snap_id FROM awrrepo.src_db WHERE alias = 'CDB1';"; read -r others last <<< "$OUT"
-    rows_of "${others:-0}" "<= ${last:-0}"; others="$others $last $ROWS"
-    in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_sqltext WHERE dbid = $G_DBID;"; txt=$(printf '%s' "$OUT" | tr -d ' \n')
-    in_repo "DECLARE v_c VARCHAR2(32000); v_e VARCHAR2(32000); BEGIN
- FOR x IN (SELECT table_name, kind FROM awrrepo.repo_tables WHERE kind IN ('SNAPSHOT', 'STAT', 'ASH', 'REPORTS')) LOOP
-  v_c := NULL; v_e := NULL;
-  FOR c IN (SELECT column_name AS n FROM dba_tab_columns WHERE owner = 'AWRREPO' AND table_name = x.table_name ORDER BY column_id) LOOP
-   v_c := v_c || ', ' || c.n;
-   v_e := v_e || ', ' || CASE WHEN c.n = 'SNAP_ID' THEN 'snap_id - 60' WHEN c.n = 'REPORT_ID' THEN '-report_id'
-    WHEN c.n IN ('REPO_DATE', 'GENERATION_TIME') THEN c.n || ' - 420'
-    WHEN c.n IN ('SAMPLE_TIME', 'BEGIN_INTERVAL_TIME', 'END_INTERVAL_TIME') THEN c.n || ' - INTERVAL ''420'' DAY(3)' ELSE c.n END;
-  END LOOP;
-  EXECUTE IMMEDIATE 'INSERT INTO awrrepo.' || x.table_name || ' (' || SUBSTR(v_c, 3) || ') SELECT ' || SUBSTR(v_e, 3) || ' FROM awrrepo.' || x.table_name || ' WHERE dbid = $G_DBID';
-  COMMIT;
- END LOOP;
- -- one snapshot of 300 days ago, between the old and the real ones
- INSERT INTO awrrepo.dba_hist_snapshot (snap_id, dbid, instance_number, startup_time, begin_interval_time, end_interval_time)
-  SELECT MIN(snap_id) - 1, dbid, 1, SYSTIMESTAMP, SYSTIMESTAMP - INTERVAL '301' DAY(3), SYSTIMESTAMP - INTERVAL '300' DAY(3) FROM awrrepo.dba_hist_snapshot
-  WHERE dbid = $G_DBID AND end_interval_time > SYSDATE - 100 GROUP BY dbid;
- -- a text that nothing names
- INSERT INTO awrrepo.dba_hist_sqltext (dbid, sql_id, sql_text, con_dbid) VALUES ($G_DBID, 'purgetest0001', 'x', 0);
- UPDATE awrrepo.src_db SET first_snap_id = (SELECT MIN(snap_id) FROM awrrepo.dba_hist_snapshot WHERE dbid = $G_DBID) WHERE alias = 'GONE';
- COMMIT; END;
-/"
-    good 'retention: rows 420 days old'
-    rows_of "$G_DBID" '>= 0'; old=$ROWS
-    if [ "$old" -eq $((2 * mine + 1)) ]; then ok "retention: $old rows, $mine of them old"; else bad "retention: $old rows, wanted twice $mine and one"; fi
-    in_repo 'UPDATE awrrepo.repo_setting SET keep_days = 5;';             stops 'retention: less than 31 days is refused' 'REPO_SETTING_KEEP_CK'
+# keep <days>: the retention.
+keep() { in_repo "UPDATE awrrepo.repo_setting SET keep_days = $1;
+COMMIT;"; }
 
+# readers <alias>: repo/reader_views.sql
+readers() {
+    in_repo "@repo/reader_views.sql $1";                                  says 'reader views: made again' "AWR_$1: 28 views"
+    in_repo '@repo/reader_views.sql NO_SUCH';                             stops 'reader views: unknown alias' 'there is no source NO_SUCH'
+}
+
+# sums "<dbid> <last snapshot> <reports up to>" lines: rows and a checksum of the
+# keys per source and table with history; with a last snapshot of 9999 the SQL
+# texts too.  Something else than counts shows a row that took another's place.
+sums() {
+    in_repo "DECLARE
+ PROCEDURE p(p_dbid NUMBER, p_last NUMBER, p_upto VARCHAR2) IS n NUMBER; h NUMBER; BEGIN
+  FOR x IN (SELECT table_name, kind, key_cols FROM awrrepo.repo_tables WHERE kind IN ('SNAPSHOT', 'STAT', 'ASH', 'REPORTS') OR (kind = 'SQLTEXT' AND p_last = 9999) ORDER BY load_no) LOOP
+   EXECUTE IMMEDIATE 'SELECT COUNT(*), SUM(ORA_HASH(' || REPLACE(x.key_cols, ', ', '||''|''||') || ')) FROM awrrepo.' || x.table_name || ' WHERE dbid = :1 AND '
+    || CASE x.kind WHEN 'REPORTS' THEN 'generation_time <= TO_DATE(:2, ''YYYYMMDDHH24MI'')' WHEN 'SQLTEXT' THEN ':2 IS NOT NULL' ELSE 'snap_id <= :2' END
+    INTO n, h USING p_dbid, CASE x.kind WHEN 'REPORTS' THEN p_upto ELSE TO_CHAR(p_last) END;
+   DBMS_OUTPUT.PUT_LINE(p_dbid || ' ' || x.table_name || ' ' || n || ' ' || h);
+  END LOOP; END;
+BEGIN
+$(while read -r d l u; do echo " p($d, $l, '$u');"; done <<< "$1")
+END;
+/"
+}
+
+# old_shows <snapshot...>: the source OLD has these
+O='C##AWRREPO_OLD'
+old_shows() { in_root "UPDATE $O.snap_map SET shown = CASE WHEN new_id IN ($1) THEN 'Y' ELSE 'N' END;
+COMMIT;"; }
+# old_parts <first> <before> [condition]: monthly partitions of these months, both
+# counted from the month of the cut date; "tables/partitions"
+old_parts() { in_repo "DECLARE t PLS_INTEGER := 0; n PLS_INTEGER := 0; b PLS_INTEGER; d DATE; c DATE := TRUNC(SYSDATE - 400, 'MM'); BEGIN
+ FOR x IN (SELECT table_name FROM awrrepo.repo_tables WHERE kind IN ('STAT', 'ASH', 'REPORTS')) LOOP b := n;
+  FOR p IN (SELECT high_value FROM dba_tab_partitions WHERE table_owner = 'AWRREPO' AND table_name = x.table_name AND partition_name <> 'P_FIRST' ${3:-}) LOOP
+   d := ADD_MONTHS(TO_DATE(REGEXP_SUBSTR(p.high_value, '[0-9]{4}-[0-9][0-9]-[0-9][0-9]'), 'YYYY-MM-DD'), -1);
+   IF d >= ADD_MONTHS(c, $1) AND d < ADD_MONTHS(c, $2) THEN n := n + 1; END IF;
+  END LOOP; IF n > b THEN t := t + 1; END IF; END LOOP; DBMS_OUTPUT.PUT_LINE(t || '/' || n); END;
+/"; }
+# drops those months where they are empty, as an interrupted run leaves them
+old_sweep() { in_repo "ALTER SESSION SET ddl_lock_timeout = 60;
+DECLARE n NUMBER; d DATE; c DATE := TRUNC(SYSDATE - 400, 'MM'); BEGIN
+ FOR p IN (SELECT table_name, partition_name, high_value FROM dba_tab_partitions WHERE table_owner = 'AWRREPO' AND partition_name <> 'P_FIRST') LOOP
+  d := ADD_MONTHS(TO_DATE(REGEXP_SUBSTR(p.high_value, '[0-9]{4}-[0-9][0-9]-[0-9][0-9]'), 'YYYY-MM-DD'), -1);
+  IF d >= ADD_MONTHS(c, -14) AND d < ADD_MONTHS(c, 3) THEN
+   EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM awrrepo.' || p.table_name || ' PARTITION (' || p.partition_name || ') WHERE ROWNUM = 1' INTO n;
+   IF n = 0 THEN EXECUTE IMMEDIATE 'ALTER TABLE awrrepo.' || p.table_name || ' DROP PARTITION ' || p.partition_name; END IF;
+  END IF; END LOOP; END;
+/"; }
+old_log() { in_repo "SELECT LISTAGG(status, ',') WITHIN GROUP (ORDER BY purge_id) FROM awrrepo.purge_log WHERE alias = 'OLD';"; }
+old_add() { add OLD "$T_ROOT_SVC" "$O" "$SRC_ROOT_PW" "$O_DBID";         says 'old: source added' 'source OLD added'; job_off OLD; }
+
+# A retention that ends after its last snapshot: nothing may be left.
+old_all_gone() {
+    keep 31
+    in_repo "EXEC awrrepo.awr_purge.purge('OLD')";                        says 'emptied: a purge of every snapshot' 'OLD: 3 snapshots before'
+    in_repo "SELECT NVL(TO_CHAR(first_snap_id), 'empty') || '/' || last_snap_id FROM awrrepo.src_db WHERE alias = 'OLD';"
+    is 'emptied: FIRST_SNAP_ID is empty, the bound of the next pull stays' 'empty/1006'
+    sums "$O_DBID 9999 $(date +%Y%m%d%H%M)"
+    if [ "$RC" -eq 0 ] && ! printf '%s\n' "$OUT" | grep -qv ' 0 *$'; then ok 'emptied: no row is left, no text either'; else bad 'emptied: no row is left, no text either'; fi
+    in_repo '@repo/status.sql OLD QUICK';                                 says 'emptied: status works' 'snapshots  0'
+    old_parts -14 3;                                                      is 'emptied: and no partition of its months' '0/0'
+    keep "$KEEP"
+    in_repo '@repo/drop_source.sql OLD FORCE';                            says 'emptied: source removed' 'source OLD removed'
+}
+
+st_old() {
+    local others before first purged before_cut
+    in_repo 'SELECT keep_days FROM awrrepo.repo_setting;'; KEEP=$(printf '%s' "$OUT" | tr -d ' \n')
+    [ "$KEEP" = 400 ] || { bad 'old: the test needs KEEP_DAYS = 400'; KEEP=''; return; }
+    in_root 'SELECT dbid + 7 FROM v$database;'; O_DBID=$(printf '%s' "$OUT" | tr -d ' \n')
+    # an interrupted run
+    traces OLD
+    [ "$(printf '%s' "$OUT" | tr -d ' \n')" = 0/0/0/0 ] || in_repo '@repo/drop_source.sql OLD FORCE'
+    in_root "SELECT COUNT(*) FROM dba_users WHERE username = '$O';"
+    [ "$(printf '%s' "$OUT" | tr -d ' \n')" = 0 ] || in_root "DROP USER $O CASCADE;"
+    old_sweep
+    old_parts -14 3
+    [ "$(printf '%s' "$OUT" | tr -d ' \n')" = 0/0 ] || { bad 'old: the repository has partitions of 12 to 27 months ago, which this test needs for itself'; KEEP=''; return; }
+    in_repo "SELECT dbid || ' ' || last_snap_id || ' ' || TO_CHAR(last_end_time - 1/12, 'YYYYMMDDHH24MI') FROM awrrepo.src_db WHERE last_end_time IS NOT NULL ORDER BY alias;"; others=$OUT
+    sums "$others"; before=$OUT;                                          good "old: $(printf '%s\n' "$others" | wc -l) other sources, their rows counted"
+
+    ANS1=$SRC_ROOT_PW; in_root "@repo/source_user.sql $O";                good 'old: account for a source of 13 months ago'
+    in_root "@repo/test/old_source.sql $O $((O_DBID - 7)) $O_DBID";       says 'old: its views' '24 views'
+
+    # --- a first pull leaves out what the purge would remove
+    old_add
+    readers OLD
+    in_repo "EXEC awrrepo.awr_pull.pull('OLD')";                          says 'old: a first pull starts at the cut date' 'OLD: 3 snapshots, last one 1006'
+    sums "$O_DBID 9999 $(date +%Y%m%d%H%M)"; first=$OUT
+    in_repo '@repo/verify.sql OLD';                                       good 'old: verify finds no difference'
+    old_all_gone
+
+    # --- the same source, pulled while the retention was longer
+    keep 500
+    old_add
+    old_shows '1001, 1002, 1003'
+    in_repo "EXEC awrrepo.awr_pull.pull('OLD')";                          says 'new month: a pull into months without a partition' 'OLD: 3 snapshots, last one 1003'
+    in_repo '@repo/verify.sql OLD';                                       good 'new month: every row is there'
+    old_parts -1 0;  before_cut=$(printf '%s' "$OUT" | tr -d ' \n')
+    if [ "${before_cut%/*}" -ge 15 ]; then ok "new month: tables/partitions made for the first one: $before_cut"; else bad 'new month: partitions made for the first one'; fi
+    old_shows '1001, 1002, 1003, 1004, 1006'
+    in_repo '@repo/status.sql OLD QUICK';                                 says 'gap: status names one between two snapshots that were not pulled yet' 'purged 1 snapshot(s) before they were pulled: 1005 to 1005'
+    in_repo "EXEC awrrepo.awr_pull.pull('OLD')";                          says 'gap: the pull names it too' 'WARNING: GAP: the source no longer has 1 snapshot(s)'
+    in_repo '@repo/status.sql OLD QUICK';                                 says 'gap: afterwards it is a hole' 'HOLE       snapshots 1005 to 1005'
+    in_repo "INSERT INTO awrrepo.dba_hist_sqltext (dbid, sql_id, sql_text, con_dbid) VALUES ($O_DBID, 'purgetest0001', 'x', 0);
+COMMIT;";                                                                 good 'purge: a text that nothing names'
+    in_repo 'UPDATE awrrepo.repo_setting SET keep_days = 5;';             stops 'purge: less than 31 days is refused' 'REPO_SETTING_KEEP_CK'
+    keep "$KEEP"
+
+    # --- killed while it drops partitions
     purge_until_lock dba_hist_tempstatxs
-    kill_waiting 'AWR_PURGE GONE';                                        says 'retention: a purge is killed halfway' 'killed 1'
+    kill_waiting AWR_PURGE;                                               says 'purge: killed between two partitions' 'killed 1'
     wait "$PURGE"
     let_go
-    in_repo '@repo/status.sql GONE QUICK';                                says 'retention: status says that the purge was cut off' 'CUT OFF: its session ended first'
-    rows_of "$G_DBID" '>= 0'
-    if [ "$ROWS" -gt $((mine + 1)) ] && [ "$ROWS" -lt "$old" ]; then ok "retention: part of the old rows is left ($ROWS)"; else bad "retention: part of the old rows is left ($ROWS)"; fi
-    in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot WHERE dbid = $G_DBID AND end_interval_time < SYSDATE - 401;"
-    is 'retention: but no reader sees an old snapshot' '0'
+    in_repo '@repo/status.sql OLD QUICK';                                 says 'purge: status says that it was cut off' 'CUT OFF: its session ended first'
+    old_parts -1 0; OUT=$(printf '%s' "$OUT" | tr -d ' \n')
+    if [ "${OUT#*/}" -gt 0 ] && [ "${OUT#*/}" -lt "${before_cut#*/}" ]; then ok "purge: part of the partitions is left ($OUT)"; else bad 'purge: part of the partitions is left'; fi
+    in_repo "SELECT MIN(snap_id) || '/' || COUNT(*) FROM awrrepo.dba_hist_snapshot WHERE dbid = $O_DBID;"
+    is 'purge: but no reader sees an old snapshot' '1003/3'
 
-    # Interrupted in its last step: no old row is left, only the texts.  Once it
-    # fails there, once it is killed.  The second one gets there only because the
-    # first did not end OK, and so does the purge after both.
-    in_repo "CREATE TRIGGER $G.keep_texts BEFORE DELETE ON awrrepo.dba_hist_sqltext FOR EACH ROW WHEN (OLD.dbid = $G_DBID)
+    # --- interrupted in its last step: only the texts are left.  Once it fails
+    # there, once it is killed.  The second one gets there only because the first
+    # did not end OK, and so does the purge after both.
+    in_repo "CREATE TRIGGER system.awrrepo_test_keep BEFORE DELETE ON awrrepo.dba_hist_sqltext FOR EACH ROW WHEN (OLD.dbid = $O_DBID)
 BEGIN RAISE_APPLICATION_ERROR(-20000, 'no text may go'); END;
-/"
-    good 'texts: a trigger that keeps them'
-    in_repo "EXEC awrrepo.awr_purge.purge('GONE')";                       stops 'texts: a purge fails when only they are left' 'no text may go'
-    in_repo "DROP TRIGGER $G.keep_texts;";                                good 'texts: trigger dropped again'
-    rows_of "$G_DBID" '>= 0';                                             is 'texts: all old rows are gone' "$((mine + 1))"
+/";                                                                       good 'texts: a trigger that keeps them'
+    in_repo "EXEC awrrepo.awr_purge.purge('OLD')";                        stops 'texts: a purge fails when only they are left' 'no text may go'
+    in_repo 'DROP TRIGGER system.awrrepo_test_keep;';                     good 'texts: trigger dropped again'
+    old_parts -14 0;                                                      is 'purge: the next one has dropped the other partitions' '0/0'
     purge_until_lock dba_hist_sqltext
-    kill_waiting 'AWR_PURGE GONE';                                        says 'texts: the next purge looks for them again, and is killed' 'killed 1'
+    kill_waiting 'AWR_PURGE OLD';                                         says 'texts: the next purge looks for them again, and is killed' 'killed 1'
     wait "$PURGE"
     let_go
-    in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_sqltext WHERE dbid = $G_DBID AND sql_id = 'purgetest0001';"
+    in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_sqltext WHERE dbid = $O_DBID AND sql_id = 'purgetest0001';"
     is 'texts: the unused one is still there' '1'
 
-    # the purge waits for a pull
-    hold 8 "SELECT alias FROM awrrepo.src_lock WHERE alias = 'GONE' FOR UPDATE;"
-    in_repo "EXEC awrrepo.awr_pull.job_pull('GONE')";                     good 'busy: the job of a source that is being worked on just ends'
-    in_repo "EXEC awrrepo.awr_purge.purge('GONE')";                       says 'retention: the next purge waits for the lock, then finishes' 'GONE: 0 snapshots before'
+    hold 8 "SELECT alias FROM awrrepo.src_lock WHERE alias = 'OLD' FOR UPDATE;"
+    in_repo "EXEC awrrepo.awr_pull.job_pull('OLD')";                      good 'busy: the job of a source that is being worked on just ends'
+    in_repo 'EXEC awrrepo.awr_purge.daily';                               says 'purge: the daily one waits for the lock, then finishes, for every source' 'OLD: 0 snapshots before'
     let_go
-    rows_of "$G_DBID" '>= 0';                                             is 'retention: all old rows are gone, no other one' "$((mine + 1))"
-    in_repo "SELECT (SELECT COUNT(*) FROM awrrepo.dba_hist_reports WHERE dbid = $G_DBID AND report_id < 0) || '/' || (SELECT COUNT(*) FROM awrrepo.dba_hist_sqltext WHERE dbid = $G_DBID AND sql_id = 'purgetest0001')
- || '/' || (SELECT CASE WHEN COUNT(*) BETWEEN 1 AND $txt THEN 'kept' END FROM awrrepo.dba_hist_sqltext WHERE dbid = $G_DBID)
- || '/' || (SELECT LISTAGG(status, ',') WITHIN GROUP (ORDER BY purge_id) FROM awrrepo.purge_log WHERE alias = 'GONE') FROM dual;"
-    is 'retention: old reports and unused texts too, used ones stay, the log has all runs' '0/0/kept/KILLED,FAILED,KILLED,OK'
-    in_repo "SELECT COUNT(*) FROM (SELECT sql_id FROM awrrepo.dba_hist_sqlstat WHERE dbid = $G_DBID UNION SELECT sql_id FROM awrrepo.dba_hist_active_sess_history WHERE dbid = $G_DBID) q
- WHERE EXISTS (SELECT 1 FROM $G.dba_hist_sqltext t WHERE t.sql_id = q.sql_id) AND NOT EXISTS (SELECT 1 FROM awrrepo.dba_hist_sqltext t WHERE t.dbid = $G_DBID AND t.sql_id = q.sql_id);"
-    is 'retention: every statement that is left has its text' '0'
-    in_repo "EXEC awrrepo.awr_purge.purge('GONE')";                       says 'retention: nothing more to do' '0 snapshots before'
-    set -- $others
-    rows_of "${1:-0}" "<= ${2:-0}";                                       is 'retention: the other source has all its rows' "${3:-0}"
-    # the months that only this test has filled
-    in_repo "ALTER SESSION SET ddl_lock_timeout = 60;
-DECLARE v_n NUMBER; BEGIN
- FOR x IN (SELECT p.table_name, p.partition_name, p.high_value FROM dba_tab_partitions p WHERE p.table_owner = 'AWRREPO' AND p.partition_name <> 'P_FIRST') LOOP
-  IF TO_DATE(SUBSTR(x.high_value, INSTR(x.high_value, '20'), 10), 'YYYY-MM-DD') < SYSDATE - 370 THEN
-   EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM awrrepo.' || x.table_name || ' PARTITION (' || x.partition_name || ')' INTO v_n;
-   IF v_n = 0 THEN EXECUTE IMMEDIATE 'ALTER TABLE awrrepo.' || x.table_name || ' DROP PARTITION ' || x.partition_name; END IF;
-  END IF;
- END LOOP; END;
-/"
-    good 'retention: empty partitions of the test dropped'
+    old_log;                                                              is 'purge: the log has all runs' 'KILLED,FAILED,KILLED,OK'
+    sums "$O_DBID 9999 $(date +%Y%m%d%H%M)"; purged=$OUT
+    if [ "$purged" = "$first" ]; then ok 'purge: what is left is what a first pull takes, reports and texts included'
+    else OUT=$(diff <(printf '%s\n' "$first") <(printf '%s\n' "$purged")); bad 'purge: what is left is what a first pull takes, reports and texts included'; fi
+    in_repo "EXEC awrrepo.awr_purge.purge('OLD')";                        says 'purge: a second run finds nothing to do' ' removed, 0 rows deleted'
+
+    # --- a month rewritten
+    in_repo "EXEC awrrepo.awr_purge.compact(TRUNC(SYSDATE - 400, 'MM'))"; says 'compact: one month' 'partitions rewritten'
+    printf '%s\n' "$OUT" | sed 's/^/      /'
+    old_parts 0 1; before_cut=$OUT
+    old_parts 0 1 "AND partition_name LIKE 'M\\_%' ESCAPE '\\'";           is 'compact: its partitions have the name of the month' "$(printf '%s' "$before_cut" | tr -d ' \n')"
+    old_parts 1 2 "AND partition_name LIKE 'M\\_%' ESCAPE '\\'";           is 'compact: those of the next month do not' '0/0'
+    sums "$O_DBID 9999 $(date +%Y%m%d%H%M)"
+    if [ "$OUT" = "$purged" ]; then ok 'compact: every row is still there'; else bad 'compact: every row is still there'; fi
+    in_repo "SELECT COUNT(*) FROM dba_ind_partitions WHERE index_owner = 'AWRREPO' AND status <> 'USABLE';"; is 'compact: every index partition is usable' '0'
+    old_all_gone
+
+    sums "$others"
+    if [ "$OUT" = "$before" ]; then ok 'purge: the other sources have all their rows'; else OUT=$(diff <(printf '%s\n' "$before") <(printf '%s\n' "$OUT")); bad 'purge: the other sources have all their rows'; fi
+    in_root "DROP USER $O CASCADE;";                                      good 'old: account dropped again'
+    in_repo 'SELECT keep_days FROM awrrepo.repo_setting;';                is 'old: the retention is as before' 400
+    KEEP=''
 }
 
 # The scheduler jobs, with real snapshots of the PDB.  Takes 6 minutes: a
@@ -599,8 +685,7 @@ st_small() {
     in_repo '@repo/drop_source.sql PDB1 FORCE';                           says 'drop with FORCE' 'source PDB1 removed'
     add PDB1 "$T_PDB_SVC" AWRREPO_SRC "$SRC_PDB_PW" "$PDB_DBID";          says 'PDB source: added' 'source PDB1 added'
     job_off PDB1
-    in_repo '@repo/reader_views.sql PDB1';                                says 'reader views: made again' 'AWR_PDB1: 28 views'
-    in_repo '@repo/reader_views.sql NO_SUCH';                             stops 'reader views: unknown alias' 'there is no source NO_SUCH'
+    readers PDB1
 
     in_repo "EXEC awrrepo.awr_pull.pull('PDB1', 1)";                      says 'PDB source: first day pulled' 'PDB1: '
     small_state; before=$OUT
@@ -747,6 +832,7 @@ GRANT CREATE TABLE, CREATE VIEW, CREATE DATABASE LINK TO C##AWRREPO_CUT;"
     in_repo "SELECT TO_CHAR(TRUNC(last_end_time, 'HH24'), 'YYYY-MM-DD HH24:MI') FROM awrrepo.src_db WHERE alias = 'CDB1';"; end=$OUT
     local nm="--name 'CDB1 / $T_PDB=CDB1'" exp='--expect 06_top_sql,14_segment_io'
     SQLMON=N pair root_hourly_cut  "$cut"  "$rdr" "$nm"      -- "$end" 1 6 10 0 1 h
+    [ "${T_ONE:-}" != yes ] || { in_root 'DROP USER C##AWRREPO_CUT CASCADE;';  good 'report: cut source dropped again'; return; }
     SQLMON=Y pair root_sqlmon_cut  "$cut"  "$rdr" "$nm"      -- "$end" 1 6 10 0 1 h
     SQLMON=Y pair root_daily_cut   "$cut"  "$rdr" "$nm"      -- "$end" 1 5 10 0 1 d
     SQLMON=N pair root_profile_cut "$cut"  "$rdr" "$nm"      -- "$end" 1 6 10 0 1 h comprehensive N '' 7
@@ -756,7 +842,8 @@ GRANT CREATE TABLE, CREATE VIEW, CREATE DATABASE LINK TO C##AWRREPO_CUT;"
     in_root 'DROP USER C##AWRREPO_CUT CASCADE;';                           good 'report: cut source dropped again'
 }
 
-# The PDB: its whole own history is in the repository, so nothing is cut.
+# The PDB: its whole own history is in the repository, so nothing is cut.  Once it
+# has purged a snapshot the repository keeps, section 06 rightly differs.
 st_report_pdb() {
     if [ -z "${T_PDB_ARGS:-}" ]; then
         echo 'skip  report_pdb: set T_PDB_ARGS'
@@ -765,8 +852,12 @@ st_report_pdb() {
     dbid_of_pdb
     local src="AWRREPO_SRC/$SRC_PDB_PW@$T_PDB_SVC" rdr="AWR_PDB1/$RDR_PDB_PW@$T_PDB_SVC"
     eval "set -- $T_PDB_ARGS"
-    SQLMON=N A_DBIDS=$PDB_DBID pair pdb        "$src" "$rdr" '' -- "$@"
-    SQLMON=Y A_DBIDS=$PDB_DBID pair pdb_sqlmon "$src" "$rdr" '' -- "$@"
+    local exp=''
+    in_repo "SELECT COUNT(*) FROM awrrepo.dba_hist_snapshot x WHERE dbid = $PDB_DBID AND NOT EXISTS (SELECT 1 FROM sys.dba_hist_snapshot y WHERE y.dbid = x.dbid AND y.snap_id = x.snap_id);"
+    [ "$(printf '%s' "$OUT" | tr -d ' \n')" = 0 ] || exp='--expect 06_top_sql'
+    SQLMON=N A_DBIDS=$PDB_DBID pair pdb        "$src" "$rdr" "$exp" -- "$@"
+    [ "${T_ONE:-}" != yes ] || return
+    SQLMON=Y A_DBIDS=$PDB_DBID pair pdb_sqlmon "$src" "$rdr" "$exp" -- "$@"
     if grep -q 'Captured executions per statement' "$T_OUT/pdb_sqlmon.a.html" && [ "$(sqlmon_points a)" -gt 0 ]; then
         if [ "$(sqlmon_points a)" = "$(sqlmon_points b)" ]; then ok "report pdb_sqlmon: $(sqlmon_points b) SQL Monitor executions on both sides"
         else OUT=''; bad "report pdb_sqlmon: SQL Monitor executions $(sqlmon_points a) on the source, $(sqlmon_points b) in the reader"; fi
@@ -777,11 +868,11 @@ st_report_pdb() {
 sqlmon_points() { sed -n '/AWR-SECTION: 18_sqlmon BEGIN/,/AWR-SECTION: 18_sqlmon END/p' "$T_OUT/pdb_sqlmon.$1.html" | tr -d '\n' | grep -o '{"t":"' | wc -l; }
 
 stages=("$@")
-[ $# -gt 0 ] || stages=(install users negative big small gone jobs verify sqltext isolation)
+[ $# -gt 0 ] || stages=(install users negative big small gone old jobs verify sqltext isolation)
 for s in "${stages[@]}"; do
     case $s in
-        fresh|install|users|negative|big|small|gone|jobs|verify|sqltext|isolation|report|report_pdb) echo "== $s"; "st_$s" ;;
-        *) sed -n '3,48p' "$0"; exit 2 ;;
+        fresh|install|users|negative|big|small|gone|old|jobs|verify|sqltext|isolation|report|report_pdb) echo "== $s"; "st_$s" ;;
+        *) sed -n '3,57p' "$0"; exit 2 ;;
     esac
 done
 echo

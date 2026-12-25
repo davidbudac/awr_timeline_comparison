@@ -29,6 +29,16 @@ release bumps `awr_version`).
   interrupted is finished by the next one, the unused SQL texts included, and
   `status.sql` warns of a pull that has been running for 3 hours. To upgrade, run
   `repo/install.sql` again: it makes the jobs of the sources that exist.
+- **AWR repository: the purge drops partitions.** History older than the retention
+  goes as whole months, so it lives 400 to about 430 days. Only the snapshot that
+  crosses the cut date and unused SQL texts are deleted row by row. A purge that was
+  killed shows as `CUT OFF` in `status.sql`, and the next one finishes it. A
+  partition stays while any source has a snapshot in it or a pull could still
+  write there. A first pull uses the same cut date. `status.sql` names gaps between
+  snapshots that were not pulled yet. The unique indexes are smaller; `repo/install.sql`
+  builds them anew in an existing repository. New: `awr_purge.compact` rewrites a month, by hand only.
+  `repo/README.md` has the measured sizes, times and redo, and what was
+  not measured (13 months of history, a busy source).
 - **AWR repository in the server and the fleet.** A reader has one more view,
   `AWRREPO_SOURCE` (source, newest snapshot, last pull, last error). The server
   reads it with the snapshot calendar and shows "repository copy of PROD1, last pull

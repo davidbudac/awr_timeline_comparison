@@ -8,13 +8,15 @@ differ. B-1 built (`repo/README.md`): install, sources, manual pull, status,
 verify; tested on dbmint with 8 days of history, the CDB root and `PDB1` as
 two sources; the fixes of its two reviews are in. B-2 built: a pull job per
 source, gaps, lag and comparison in `status`, daily purge by batched deletes
-(`awr_purge.remove_old` is where B-3 puts the partition drops); both dbmint
+(replaced by partition drops in B-3); both dbmint
 jobs ran unattended for 95 minutes, 12 pulls, no difference to the source.
-B-3 in progress (`7f61683`): new index layout installed, purge by partition drop
-written but never run, no tests, sizing chapter open; it waits for dbmint's
-recovery area to drain. B-4 done, before the rest of B-3: fleet report from the
-readers compared with the sources, pull lag in the server, documentation except the
-purge and sizing chapters, spike files removed.
+B-3 done, without the measurement on 13 months of history: the owner dropped the
+synthetic history on 2026-12-25. New index layout, purge by partition drop run and
+tested on dbmint with small data, sizing measured on a quiet database
+(`repo/README.md`, "Sizing" and "Not tested"). Rewriting a finished month
+(`awr_purge.compact`) is by hand only. B-4 done: fleet report from the
+readers compared with the sources, pull lag in the server, documentation, spike
+files removed.
 Branch `feature/interactive-server` (worktree). Written 2026-12-24.
 
 ## Decisions taken (owner, 2026-12-24)
@@ -296,7 +298,7 @@ user with the README's grant list, nothing new.
 | B-0 | Spike on dbmint: repository schema in `pdb1`, source = `cdb1` root over a loopback link, a handful of views by hand | The report run as the reader user equals the report run on the source for the same window, after masking run id, DB name line and timestamps |
 | B-1 | Generated DDL, `install`, `add_source`, one manual pull of everything | All sections filled against the repository; no "needs SELECT on" note that the source run lacks |
 | B-2 | Incremental job, registry, `status`, purge | A day of hourly pulls with no gap and no duplicate snapshot |
-| B-3 | Backfill and timing on a busy database, ASH sizing | Measured rows, GB and pull seconds per day of history |
+| B-3 | Backfill and timing on a busy database, ASH sizing | Measured rows, GB and pull seconds per day of history (done on a quiet database only) |
 | B-4 | Fleet run against repository aliases; server shows pull lag | Fleet report from the repository only |
 
 B-0 is the gate: it proves or kills the same-name trick, the pull of
