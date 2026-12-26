@@ -444,7 +444,8 @@ class ScreenTests(Base):
         self.assertEqual(self.seen("run_awr_fleet.sh")[0][0], str(self.root / "fleet.conf"))
 
     def test_queue_survives_the_terminal_and_can_be_stopped(self):
-        t = self.tui(env={"FAKE_SLEEP": "4.0417"})
+        nap = "4.0%d" % (time.time_ns() % 10**9)  # to find this sleep again, and no other
+        t = self.tui(env={"FAKE_SLEEP": nap})
         t.send(ENTER)
         t.wait("Report of prod1")
         t.send("r")
@@ -471,7 +472,7 @@ class ScreenTests(Base):
         t2.send("x", "y")
         self.wait_states(["ok", "stopped"], 10)
         t2.wait("stopped by hand")
-        left = subprocess.run(["pgrep", "-f", "sleep 4.0417"], stdout=subprocess.PIPE).stdout
+        left = subprocess.run(["pgrep", "-f", "sleep " + nap], stdout=subprocess.PIPE).stdout
         self.assertEqual(left, b"")
 
     def test_failed_run_says_why(self):
@@ -506,6 +507,20 @@ class ScreenTests(Base):
         t.send("2")
         t.wait("failed .*the process is gone")
         self.assertFalse((run / "conf").exists())
+
+    def test_a_starting_worker_is_not_taken_for_dead(self):
+        """Between fork and exec its process shows another command line."""
+        run = self.root / "tui" / "data" / "runs" / "20260101000000_0000100"
+        run.mkdir(parents=True)
+        (run / "req").write_text("kind=single\nalias=prod1\np.report=classic\n")
+        (run / "state").write_text("state=queued\nqueued=%d\n" % time.time())
+        (run / "log").write_text("")
+        (run / "pid").write_text("%d\n" % os.getpid())
+        t = self.tui()
+        t.send("2")
+        t.wait(r"queued +- +prod1")
+        t.pump(2.5)
+        self.assertRegex(t.screen.text(), r"queued +- +prod1")
 
     def test_small_and_changing_terminal(self):
         t = self.tui(rows=24, cols=80)
