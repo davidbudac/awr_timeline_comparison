@@ -211,7 +211,9 @@ which usually means shared storage, a network or a host. Add
 `FLEET_DETAIL=all` and every row links to its full report.
 
 The optional [web server](server/README.md) runs the fleet on a schedule,
-runs a report on one database from a form, and keeps the history. The optional
+runs a report on one database from a form, and keeps the history. The
+[terminal UI](tui/README.md) (`tui/awr_tui.sh`, bash only) starts the same
+reports over ssh on the database host. The optional
 [repository](repo/README.md) keeps the AWR history of several databases in one
 database, for longer than they do. For other schedulers, a `REPORT=classic` report carries its
 [findings as JSON](REFERENCE.md#machine-readable-result).

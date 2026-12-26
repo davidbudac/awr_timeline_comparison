@@ -1,0 +1,18 @@
+# tui.conf.example -- optional settings of tui/awr_tui.sh.
+# Copy to tui/tui.conf (gitignored). "name = value"; the file is only read,
+# never executed. What is left out keeps the value shown here.
+
+# The databases. A relative path starts at the project directory.
+#fleet_conf = fleet.conf
+
+# How your own computer reaches this host, for the scp line of a report.
+# Default: this user at the address and port of your ssh session. Set it when
+# you come through a jump host or a forwarded port, when you changed the user
+# with su or sudo, or to use a name from the ~/.ssh/config of your computer.
+#scp_host = oracle@aixdb01
+#scp_port = 22
+
+# On your own computer: where the report goes and what opens it ("open" on
+# macOS, "xdg-open" on Linux, empty = only copy it).
+#local_dir = ~/Downloads
+#open_cmd = open

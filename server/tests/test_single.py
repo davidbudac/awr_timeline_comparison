@@ -350,7 +350,9 @@ class SingleRunTest(unittest.TestCase):
         deadline = time.time() + 10
         while time.time() < deadline:
             cur = records.load_record(self.data_dir, rec["run_id"])
-            if cur["state"] in records.TERMINAL_STATES:
+            # The record is final a moment before the worker lets go of the
+            # job; until then the same request again is a conflict.
+            if cur["state"] in records.TERMINAL_STATES and self.rm._current_job is None:
                 return cur
             time.sleep(0.02)
         self.fail("run did not finish")

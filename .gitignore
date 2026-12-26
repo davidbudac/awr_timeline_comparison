@@ -23,5 +23,9 @@
 /server/data/
 /server/server.conf
 
+# Terminal UI (tui/) -- its runs and local settings.
+/tui/data/
+/tui/tui.conf
+
 # Python bytecode (server/ app + tests)
 __pycache__/

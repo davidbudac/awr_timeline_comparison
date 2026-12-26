@@ -10,6 +10,12 @@ entry here. Dates are release dates.
 Changes on `main` since 1.6.1 (the footer still says v1.6.1 until the next
 release bumps `awr_version`).
 
+- **Terminal UI.** `tui/awr_tui.sh` starts fleet, detailed and single-database
+  reports over ssh, with every parameter of both wrappers and the four presets of
+  the web server. Runs queue up and go on when the session drops; logs are live;
+  a finished report shows the `scp` line that fetches and opens it on your own
+  computer. Bash 4.3+ and POSIX tools only, written for AIX 7.2 (not yet run
+  there). The wrappers are unchanged. See `tui/README.md`.
 - **A first run that works.** `./run_awr_trend.sh --check user/pw@svc` tests the
   connection, the grants and the AWR history in a few seconds and prints the
   comparison this database can fill (a stock 19c keeps 8 days of AWR, so the

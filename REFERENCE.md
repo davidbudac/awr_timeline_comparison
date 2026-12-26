@@ -936,6 +936,14 @@ tailnet — see `server/README.md` for the full security notes, deployment examp
 (systemd / Docker / nohup for AIX), and the test suite
 (`python3 -m unittest discover server/tests`).
 
+## Terminal UI (over ssh, bash only)
+
+`tui/awr_tui.sh` starts fleet, detailed and single-database reports from a
+terminal: forms with every parameter of both wrappers, a queue that goes on when
+the ssh session drops, live logs, the list of all reports, and an `scp` line
+that brings a report to your own computer. It needs neither Python nor the
+server, only bash 4.3+ and POSIX tools (written for AIX 7.2). See `tui/README.md`.
+
 ## AWR repository (longer history, several databases)
 
 `repo/` is an optional, separate add-on: one Oracle 19c database (Enterprise
@@ -1081,6 +1089,7 @@ SQL> @side/create_weekly_baselines.sql
 │   ├── baselines_defaults.sql      -- canonical defaults for the baselines script
 │   └── create_weekly_baselines.sql -- optional, AWR baselines (writes)
 ├── server/                          -- optional fleet scheduler web app (Python stdlib)
+├── tui/                             -- optional terminal UI for the wrappers (bash only)
 ├── vendor/                          -- pinned ECharts + Geist fonts (offline use) and their licenses
 ├── repo/                            -- optional AWR repository: history of several databases, fed over links
 ├── tools/                           -- check.sh (CI), script generators, JS unit tests, unpack_report.py
