@@ -67,7 +67,45 @@ class ParamValidationTest(unittest.TestCase):
                 self.assertIn(key.split("_")[0].rstrip("s"), str(cm.exception))
 
     def test_defaults(self):
-        self.assertEqual(self.norm(), dict(config_mod.SINGLE_DEFAULTS))
+        self.assertEqual(self.norm(), dict(config_mod.SINGLE_DEFAULTS, design="tidy"))
+
+    def test_report_and_its_look(self):
+        for given, want in (
+            ({}, ("explorer", "tidy")),
+            ({"report": "Explore"}, ("explorer", "tidy")),
+            ({"report": "classic"}, ("classic", "classic")),
+            ({"report": "TREND", "design": ""}, ("classic", "classic")),
+            ({"report": "classic", "design": "quiet"}, ("classic", "quiet")),
+            ({"design": "classic"}, ("explorer", "classic")),
+            ({"design": "tidy"}, ("explorer", "tidy")),
+        ):
+            with self.subTest(given=given):
+                p = self.norm(**given)
+                self.assertEqual((p["report"], p["design"]), want)
+        self.assertBad("report", "fleet", "tidy")
+        with self.assertRaises(config_mod.ParamError) as cm:
+            self.norm(report="classic", design="tidy")
+        self.assertEqual(list(cm.exception.errors), ["design"])
+        # [single]: a look that is not named is the report's own, for each request
+        defaults = config_mod.single_defaults({"report": "classic"}, root=self.root)
+        self.assertEqual((defaults["report"], defaults["design"]), ("classic", ""))
+        for given, want in (({}, "classic"), ({"report": "explorer"}, "tidy"), ({"report": "explorer", "design": "quiet"}, "quiet")):
+            p = config_mod.norm_single_params(given, defaults=defaults, root=self.root)
+            self.assertEqual(p["design"], want, given)
+        # one that is named stays, and gives way only where it does not fit
+        defaults = config_mod.single_defaults({"design": "tidy"}, root=self.root)
+        p = config_mod.norm_single_params({"report": "classic"}, defaults=defaults, root=self.root)
+        self.assertEqual(p["design"], "classic")
+        defaults = config_mod.single_defaults({"report": "classic", "design": "quiet"}, root=self.root)
+        p = config_mod.norm_single_params({"report": "explorer"}, defaults=defaults, root=self.root)
+        self.assertEqual(p["design"], "quiet")
+        with self.assertRaises(config_mod.ParamError):
+            config_mod.single_defaults({"report": "classic", "design": "tidy"}, root=self.root)
+
+    def test_history_days(self):
+        for v, want in (("1", "1"), ("058", "58"), (3660, "3660")):
+            self.assertEqual(self.norm(history_days=v)["history_days"], want)
+        self.assertBad("history_days", "0", "3661", "7.5", "-1", "a week", "12345")
 
     def test_target_end(self):
         self.assertEqual(self.norm(target_end="auto")["target_end"], "AUTO")
@@ -293,6 +331,8 @@ class SingleRunTest(unittest.TestCase):
         self.data_dir = Path(tempfile.mkdtemp())
         self.cfg = config_mod.Config()
         self.cfg.fleet = config_mod.FleetParams(conf_path=str(self.root / "fleet.conf"))
+        # [single] report = classic: most of these tests are about the findings block
+        self.cfg.single.params = config_mod.single_defaults({"report": "classic"}, root=self.root)
         self.args_out = self.data_dir / "args.txt"
         self.rm = runner.RunManager(
             self.cfg, data_dir=self.data_dir, cwd=self.root, trend_wrapper_path=FAKE_TREND
@@ -316,13 +356,24 @@ class SingleRunTest(unittest.TestCase):
         self.fail("run did not finish")
 
     def test_success_stores_report_and_findings(self):
-        done = self.finish(self.rm.enqueue_single("db1", {"step_unit": "h"}, "manual"))
+        done = self.finish(self.rm.enqueue_single("db1", {"step_unit": "h", "report": "classic"}, "manual"))
         self.assertEqual((done["kind"], done["state"], done["exit_code"]), ("single", "success", 0))
         self.assertTrue((self.root / done["report_path"]).is_file())
         self.assertEqual(done["findings"]["db_name"], "FAKE")
         self.assertEqual(done["findings"]["counts"]["cards"], 2)
         self.assertEqual(done["findings"]["cards"][1]["impact_aas"], None)
         self.assertEqual(done["params"]["step_unit"], "h")
+
+    def test_explorer_report_has_no_findings(self):
+        self.env()
+        done = self.finish(self.rm.enqueue_single("db1", {"report": "explorer"}, "manual"))
+        self.assertEqual((done["state"], done["exit_code"], done["findings"]), ("success", 0, None))
+        self.assertRegex(done["report_path"], r"^reports/awr_explorer_FAKE_")
+        self.assertTrue((self.root / done["report_path"]).is_file())
+        self.assertEqual((done["params"]["report"], done["params"]["design"]), ("explorer", "tidy"))
+        self.assertIn("REPORT=explorer", self.args_out.read_text(encoding="utf-8").splitlines())
+        self.assertIn("HISTORY_DAYS=58", self.args_out.read_text(encoding="utf-8").splitlines())
+        self.assertIn("DESIGN=tidy", self.args_out.read_text(encoding="utf-8").splitlines())
 
     def test_argv_and_env(self):
         self.env(ARCHIVE="zip", MARKERS="stale", DBIDS="99")
@@ -333,7 +384,7 @@ class SingleRunTest(unittest.TestCase):
                 {
                     "target_end": "2026-04-15 09:00", "win_hours": 2, "weeks_back": 5, "top_n": 11, "inst_num": 1,
                     "step": 3, "step_unit": "d", "template": "dev", "marker_file": "markers.sql",
-                    "profile_days": 7, "design": "quiet",
+                    "profile_days": 7, "design": "quiet", "report": "classic", "history_days": 30,
                 },
                 "manual",
             )
@@ -344,7 +395,7 @@ class SingleRunTest(unittest.TestCase):
                 SECRET, "2026-04-15 09:00", "2", "5", "11", "1", "3", "d", "dev", "Y", "markers.sql", "7",
             )]
             + ["MARKERS=", "ECHARTS=vendor/echarts.min.js", "SQLMON=Y", "DESIGN=quiet", "DBIDS=", "ARCHIVE=",
-               "REPORT=classic", "HISTORY_DAYS="],
+               "REPORT=classic", "HISTORY_DAYS=30"],
         )
 
     def test_config_defaults_apply(self):
@@ -526,10 +577,10 @@ class DbPageTest(RouteTestBase):
     def recs(self):
         return records.list_records(self.data_dir)
 
-    def add(self, run_id, alias="db1", report=True, age=0, findings="default", state="success", **params):
-        rec = records.new_record(
-            run_id, records.KIND_SINGLE, "manual", alias=alias, params=config_mod.norm_single_params(params, root=self.root)
-        )
+    def add(self, run_id, alias="db1", report=True, age=0, findings="default", state="success", explorer=False, **params):
+        # the classic report unless a test asks for the explorer: it has the findings block
+        params = config_mod.norm_single_params(dict({"report": "explorer" if explorer else "classic"}, **params), root=self.root)
+        rec = records.new_record(run_id, records.KIND_SINGLE, "manual", alias=alias, params=params)
         name = "awr_trend_X_1_2_run%s.html" % run_id
         if report:
             (self.root / "reports" / name).write_text("x", encoding="utf-8")
@@ -585,6 +636,7 @@ class DbPageTest(RouteTestBase):
             "target_end": "2026-04-15 09:00", "win_hours": "2", "weeks_back": "5", "step": "3", "step_unit": "d",
             "top_n": "11", "inst_num": "1", "dbids": "1,2", "template": "dev", "profile_days": "7", "sqlmon": "N",
             "markers": "2026-04-15 08:00|Patch", "marker_file": "markers.sql", "design": "quiet", "echarts": "",
+            "report": "classic", "history_days": "30",
         }
         self.assertEqual(set(given), set(config_mod.SINGLE_DEFAULTS))
         r = self.post(given)
@@ -677,6 +729,8 @@ class DbPageTest(RouteTestBase):
         self.assertIn("4 prior windows, every 2 weeks", rows[1])
         self.assertIn("no SQL Monitor", rows[1])
         self.assertIn("no summary", rows[1])
+        self.add("7-g", explorer=True, findings=None)
+        self.assertIn("explorer: scored in the page", self.page().split('id="reports"')[1].split("<tr>")[2])
         self.assertIn("5 min ago", rows[1])
         for text in (
             "2026-01-02 09:00 to 10:00", "24 prior hours", "2 large", "1 moderate", "Physical I/O", "2 h ago",

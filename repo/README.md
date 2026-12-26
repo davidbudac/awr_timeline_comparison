@@ -361,6 +361,10 @@ does not appear for them; only the snapshot gets older.
   last pulled snapshot. The report says so when it moved the end. Sources and
   repository must share a time zone.
 - **Top bar:** `PROD1 / REPOPDB`. The report adds the container it runs in.
+- **`./run_awr_trend.sh --check`** works for a reader and counts the snapshots
+  the repository holds. It shows no host and only "Oracle 19.0", and asks for a
+  grant on `DBA_HIST_SQL_PLAN`, which the repository does not carry: the query
+  of the plan-change card runs on the source.
 - **A PDB source with two histories.** The reader has only the registered one. On
   the source the report chooses for each run, and takes the root's when the
   PDB's own snapshots do not cover the windows. Such a run shows other windows
@@ -564,7 +568,11 @@ repository in the same PDB, snapshots every 15 minutes in the root. Not tried:
   months at that moment were not disturbed; one that began before the purge and
   still needs the old month could fail with ORA-08103;
 - `compact` on a large month;
-- a repository in a non-CDB.
+- a repository in a non-CDB;
+- the explorer report (the default of `run_awr_trend.sh`) row by row. Through a
+  reader it runs without an error and gives a file of the same size as on the
+  source, with the same list of snapshots. The comparison section by section
+  was made with `REPORT=classic`, which reads the same views.
 
 ## Tests
 

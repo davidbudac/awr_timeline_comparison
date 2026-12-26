@@ -110,6 +110,11 @@ release bumps `awr_version`).
   spike are removed, its record stays (`repo/spike/RESULT.md`).
 - **README: `CONTAINER_DATA`.** A dedicated report user in a CDB root needs it,
   or it sees only the root's own AWR rows, without an error.
+- **Server: explorer or classic.** A single-database run takes `report`
+  (`explorer`, the default as for the wrapper, or `classic`), `history_days` and
+  the `tidy` design. An explorer report is listed without findings and is always
+  made again: its page scores in the browser, and picks other hours and days
+  itself, so its toolbar has only SQL Monitor, the design and the report.
 - **Server: a toolbar above the report.** `/view/<run>` shows a single-database
   report below a toolbar: earlier / later window, more / less history, hourly /
   daily / weekly, SQL Monitor on / off, the design, run again. Each button

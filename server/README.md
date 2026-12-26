@@ -81,6 +81,12 @@ Click a database on the home page to open `/db/<alias>`:
 - **Presets**: "Last hour vs 4 prior weeks", "Last hour vs the 24 hours
   before", "Same hour, 7 prior days", "Fast (no SQL Monitor)". "Fill the form"
   puts the preset and the defaults in the form, "Run now" starts it at once.
+- **Report**: `explorer` (the default, as for `run_awr_trend.sh`) loads
+  `history_days` of AWR into the file, and the page compares any hours or days
+  of it without a new run; the window and cadence of the form are what it opens
+  on. `classic` makes the one comparison of the form, scored in the database.
+  Only a classic report has the findings the server lists, and only a classic
+  report is opened instead of made again (see below).
 - **Reports**: one line per report of that database that still exists: window,
   what it was compared with, findings (large, moderate, top card), age, "open",
   "run again" and "keep". "Run again" always makes a new report and repeats the
@@ -104,8 +110,13 @@ button changes one parameter and goes to the new run:
 | Less / More | `weeks_back` halved (at least 1) / doubled |
 | Hourly / Daily / Weekly | `step` 1 with `step_unit` h / d / w |
 | SQL Monitor On / Off | `sqlmon` |
-| Classic / Quiet / Dashboard | `design` |
+| Tidy / Classic / Quiet / Dashboard | `design`; Tidy is a look of the explorer report only |
+| Explorer / Classic | `report`, with the look of that report |
 | Run again | nothing: the same window and parameters, a new file |
+
+Above an explorer report the first three rows of buttons are missing: "Change"
+at the top of the page picks other hours, days and cadences from the history
+in the file.
 
 - Every button starts from the window the report shows, not from what was
   typed: "More" on yesterday's `AUTO` report stays on yesterday's hour.
@@ -128,7 +139,8 @@ report of the last full hour, however that one was asked for.
   The interval comes from the snapshot calendar, or is taken as 1 hour. With
   hourly snapshots an `AUTO` request therefore always runs.
 - Not opened: a report whose file is gone, one without a findings block, and
-  one whose `marker_file` changed since.
+  one whose `marker_file` changed since. An explorer report has no findings
+  block, so it is always made again (about as long as a classic one).
 - The version of the report scripts does not count: after an update the report
   of the old version is still opened. Use "Run anyway".
 - The clock of the database is known from its newest report or calendar, so
@@ -163,7 +175,9 @@ curl -s http://127.0.0.1:8765/api/runs/1766600000000-0a1b2c3d
 | `template` | a directory under `sql/lib/templates/`, except `fleet` |
 | `dbids` | empty, or a comma list of DBIDs |
 | `sqlmon` | `Y` / `N` |
-| `design` | `classic`, `quiet`, `dashboard` |
+| `report` | `explorer` (default) or `classic` |
+| `history_days` | explorer only: whole days of AWR to load, 1 to 3660 (default 58) |
+| `design` | `tidy` (explorer only), `classic`, `quiet`, `dashboard`; empty = `tidy` for explorer, `classic` for classic |
 | `markers` | `YYYY-MM-DD HH:MM\|label;;...`; no `< > & " ' ~ \` in a label |
 | `marker_file` | a file inside the project directory with only comments and `@@sql/lib/marker` lines |
 | `echarts` | a `.js` file inside the project directory, an http(s) URL, or empty (CDN) |
@@ -183,7 +197,8 @@ curl -s http://127.0.0.1:8765/api/runs/1766600000000-0a1b2c3d
   from the report's `awr-findings` block (schema 1): database name, DBID,
   resolved `target_end`, `made_at` (the database time when the run began), card
   counts, and each card's label, severity and impact. It is `null` when the
-  block is missing or not schema 1. `db_last` is the database time of the last
+  block is missing or not schema 1, and for every explorer report: that page
+  scores in the browser. `db_last` is the database time of the last
   progress line.
 - The wrapper passes the connect string to `sqlplus` as an argument, so a
   password is visible in `ps`, see "Data & security".

@@ -64,7 +64,8 @@ def v_hhmm(value):
 
 # ---------------------------------------------------------------------------
 # Parameters of a single-DB run -- ports of run_awr_trend.sh's v_nonneg,
-# norm_sqlmon, norm_dbids, norm_design and list_templates, plus run_awr_fleet.sh's
+# norm_sqlmon, norm_dbids, norm_report, norm_design, norm_history_days and
+# list_templates, plus run_awr_fleet.sh's
 # marker grammar (_add_marker). Where the wrapper is looser than is safe for a
 # value typed into a web form, the check here is stricter and says why.
 # ---------------------------------------------------------------------------
@@ -87,7 +88,7 @@ DEFINE_MAX_BYTES = 240
 _SQLMON_ON = frozenset(["", "y", "yes", "1", "on", "t", "true"])
 _SQLMON_OFF = frozenset(["n", "no", "0", "off", "f", "false"])
 _DESIGNS = {
-    "": "classic",
+    "tidy": "tidy",
     "classic": "classic",
     "quiet": "quiet",
     "a": "quiet",
@@ -95,7 +96,10 @@ _DESIGNS = {
     "dash": "dashboard",
     "c": "dashboard",
 }
-DESIGNS = ("classic", "quiet", "dashboard")
+DESIGNS = ("tidy", "classic", "quiet", "dashboard")
+_REPORTS = {"explorer": "explorer", "explore": "explorer", "classic": "classic", "trend": "classic"}
+REPORTS = ("explorer", "classic")
+_HISTORY_DAYS_RE = re.compile(r"[0-9]{1,4}")
 
 
 class ParamError(ValueError):
@@ -125,10 +129,37 @@ def norm_sqlmon(value):
 
 
 def norm_design(value):
+    """Empty stays empty: norm_single_params then takes the look of the
+    report (def_design), which it knows only after `report`."""
+    if value == "":
+        return ""
     try:
         return _DESIGNS[value.lower()]
     except KeyError:
-        raise ParamError("design must be classic, quiet or dashboard, got %r" % (value,))
+        raise ParamError("design must be tidy, classic, quiet or dashboard, got %r" % (value,))
+
+
+def def_design(report):
+    """The look a report gets when none is asked for."""
+    return "classic" if report == "classic" else "tidy"
+
+
+def design_fits(design, report):
+    """tidy is a page of the explorer report only."""
+    return not (design == "tidy" and report == "classic")
+
+
+def norm_report(value):
+    try:
+        return _REPORTS[value.lower()]
+    except KeyError:
+        raise ParamError("report must be explorer or classic, got %r" % (value,))
+
+
+def norm_history_days(value):
+    if _HISTORY_DAYS_RE.fullmatch(value) and 1 <= int(value) <= 3660:
+        return str(int(value))
+    raise ParamError("history_days must be a whole number of days from 1 to 3660, got %r" % (value,))
 
 
 def norm_dbids(value):
@@ -242,7 +273,9 @@ SINGLE_DEFAULTS = OrderedDict(
         ("sqlmon", "Y"),
         ("markers", ""),
         ("marker_file", ""),
-        ("design", "classic"),
+        ("report", "explorer"),
+        ("history_days", "58"),
+        ("design", ""),
         ("echarts", "vendor/echarts.min.js"),
     ]
 )
@@ -283,6 +316,8 @@ def norm_single_params(given, defaults=None, root=None):
     normalizers = {
         "target_end": lambda v: "AUTO" if v.upper() == "AUTO" else v,
         "sqlmon": norm_sqlmon,
+        "report": norm_report,
+        "history_days": norm_history_days,
         "design": norm_design,
         "dbids": norm_dbids,
         "markers": norm_markers,
@@ -317,8 +352,28 @@ def norm_single_params(given, defaults=None, root=None):
             p[key] = check(key)
         except ParamError as exc:
             errors[key] = str(exc)
+    # The look depends on the report. A look that was asked for must fit it;
+    # one that only comes from the defaults gives way to the report's own.
+    if "design" not in errors and "report" not in errors:
+        asked = str(given.get("design") or "").strip(" ") != ""
+        if p["design"] == "" or not (asked or design_fits(p["design"], p["report"])):
+            p["design"] = def_design(p["report"])
+        elif not design_fits(p["design"], p["report"]):
+            errors["design"] = (
+                "design tidy is a look of the explorer report; pick classic, quiet or dashboard for the classic report"
+            )
     if errors:
         raise ParamError("; ".join(errors.values()), errors)
+    return p
+
+
+def single_defaults(given, root=None):
+    """The [single] section as defaults for norm_single_params: checked like
+    a request, but a look that was not named stays empty, so that each
+    request gets the look of its own report."""
+    p = norm_single_params(given, root=root)
+    if str(given.get("design") or "").strip(" ") == "":
+        p["design"] = ""
     return p
 
 
@@ -551,7 +606,7 @@ def load_config(path):
         given = dict(cp.items("single", raw=True))
         given.pop("max_run_minutes", None)
         try:
-            single.params = norm_single_params(given)
+            single.params = single_defaults(given)
         except ParamError as exc:
             raise ConfigError("[single] %s" % exc)
     single.max_run_minutes = _getint(cp, "single", "max_run_minutes", 60)

@@ -99,8 +99,14 @@ markers =
 # A file inside the project directory that holds only comments and
 # @@sql/lib/marker lines (see markers.example.sql).
 marker_file =
-# classic, quiet or dashboard.
-design = classic
+# explorer: the file holds history_days of AWR and the page compares any
+# hours or days of it. classic: the one comparison of the window above.
+report = explorer
+# explorer only: days of AWR to load, 1 to 3660.
+history_days = 58
+# tidy (explorer only), classic, quiet or dashboard. Empty = the report's own
+# look: tidy for explorer, classic for classic.
+design =
 # The chart library: a .js file inside the project directory is copied into
 # the report, which then works offline. Empty = public CDN, or give a URL.
 echarts = vendor/echarts.min.js

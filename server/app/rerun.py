@@ -86,6 +86,15 @@ CHANGES = {
 }
 for _design in config_mod.DESIGNS:
     CHANGES["design-" + _design] = lambda rec, d=_design: {"design": d}
+# The other report takes its own look, unless [single] names one that fits.
+for _report in config_mod.REPORTS:
+    CHANGES["report-" + _report] = lambda rec, r=_report: {"report": r, "design": ""}
+
+
+def is_explorer(rec):
+    """An explorer report: the page compares, so the file has no findings
+    block. A record from before the parameter existed is a classic one."""
+    return (rec.get("params") or {}).get("report") == "explorer"
 
 
 def changed_params(rec, action, db_now):
@@ -232,7 +241,8 @@ def find_report(recs, alias, params, reports_dir, root, calendar, now):
     """The newest finished report that answers this request, or None.
 
     `recs` is newest first, `params` is complete and validated. A report
-    without a findings block has no known window end and is never reused.
+    without a findings block has no known window end and is never reused; an
+    explorer report has none.
     Where the database clock is uncertain the answer is None: AUTO takes the
     latest clock, so it never opens the hour before the last full one, and the
     age of a window is counted with the earliest.

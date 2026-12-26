@@ -2,7 +2,8 @@
 # fake_bin/run_awr_trend.sh -- test double for the real run_awr_trend.sh,
 # used only by server/tests. Takes the same 12 positionals and env vars,
 # writes a small report with an awr-findings block and prints the same
-# "Report written to:" line.
+# "Report written to:" line. With REPORT=explorer the file is named
+# awr_explorer_* and has no findings block, as the real one.
 #
 # Test knobs (env vars):
 #   FAKE_SLEEP      seconds to sleep first
@@ -27,10 +28,14 @@ if [[ -n "${FAKE_RC:-}" ]]; then
 fi
 
 mkdir -p reports
-REPORT="reports/awr_trend_FAKE_1_202601010000_run$$.html"
+kind=trend
+[[ "${REPORT:-}" == explorer ]] && kind=explorer
+out="reports/awr_${kind}_FAKE_1_202601010000_run$$.html"
 {
     echo '<html><body>fake single report'
-    if [[ -n "${FAKE_FINDINGS:-}" ]]; then
+    if [[ "$kind" == explorer ]]; then
+        echo '<script type="text/plain" class="awr-z" id="awr-page" data-n="1">x</script>'
+    elif [[ -n "${FAKE_FINDINGS:-}" ]]; then
         cat "$FAKE_FINDINGS"
     else
         echo '<script type="application/json" id="awr-findings">{"schema":1,"report":{"db_name":"FAKE","dbid":1,"target_end":"2026-01-01 00:00:00"},"counts":{"cards":2,"large":1,"moderate":1},"cards":['
@@ -39,6 +44,6 @@ REPORT="reports/awr_trend_FAKE_1_202601010000_run$$.html"
         echo ']}</script>'
     fi
     echo '</body></html>'
-} > "$REPORT"
-[[ "${FAKE_NO_LINE:-}" == 1 ]] || printf '\n  Report written to: %s\n\n' "$REPORT"
+} > "$out"
+[[ "${FAKE_NO_LINE:-}" == 1 ]] || printf '\n  Report written to: %s\n\n' "$out"
 exit 0

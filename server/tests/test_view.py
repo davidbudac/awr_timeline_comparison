@@ -36,6 +36,8 @@ def findings(end, made_at=None):
 
 
 def record(end="2026-01-02 10:00", made_at=None, **params):
+    # the classic report unless a test asks for the explorer: it has the findings block
+    params = dict({"report": "classic", "design": "classic"}, **params)
     rec = records.new_record("1-a", records.KIND_SINGLE, "manual", alias="db1", params=dict(config_mod.SINGLE_DEFAULTS, **params))
     if end:
         rec["findings"] = findings(end, made_at)
@@ -97,6 +99,16 @@ class ChangeTest(unittest.TestCase):
         self.assertEqual(self.change("sqlmon-on", sqlmon="N"), {"sqlmon": "Y"})
         for design in config_mod.DESIGNS:
             self.assertEqual(self.change("design-" + design, design="x"), {"design": design})
+
+    def test_the_other_report_takes_its_own_look(self):
+        norm = lambda rec, action: config_mod.norm_single_params(rerun.changed_params(rec, action, NOW))
+        got = norm(record(None, report="explorer", design="tidy"), "report-classic")
+        self.assertEqual((got["report"], got["design"]), ("classic", "classic"))
+        got = norm(record(), "report-explorer")
+        self.assertEqual((got["report"], got["design"]), ("explorer", "tidy"))
+        self.assertTrue(rerun.is_explorer(record(None, report="explorer")))
+        self.assertFalse(rerun.is_explorer(record()))
+        self.assertFalse(rerun.is_explorer({"params": {"design": "classic"}}), "a record from before the parameter")
 
     def test_later_stops_at_the_present(self):
         self.assertEqual(self.change("later", "2026-01-10 11:00"), {"target_end": "2026-01-10 12:00"})
@@ -175,6 +187,8 @@ class ViewTestBase(unittest.TestCase):
         self.data_dir = Path(tempfile.mkdtemp())
         cfg = config_mod.Config()
         cfg.fleet = config_mod.FleetParams(conf_path=str(self.root / "fleet.conf"))
+        # [single] report = classic: these tests are about the report with a findings block
+        cfg.single.params = config_mod.single_defaults({"report": "classic"}, root=self.root)
         self.rm = runner.RunManager(cfg, data_dir=self.data_dir, cwd=self.root)  # never started
         self.ctx = webapp.AppContext(cfg, self.rm, data_dir=self.data_dir, reports_dir=self.root / "reports")
         self.now = time.mktime(NOW.timetuple())
@@ -183,7 +197,7 @@ class ViewTestBase(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def add(self, run_id, end="2026-01-02 10:00", alias="db1", made="2026-01-10 12:00:00", state="success", kind="single", run_s=0, **params):
-        params = config_mod.norm_single_params(params, root=self.root)
+        params = config_mod.norm_single_params(dict({"report": "classic"}, **params), root=self.root)
         rec = records.new_record(run_id, kind, "manual", alias=alias, params=params)
         when = time.mktime(time.strptime(made, "%Y-%m-%d %H:%M:%S"))
         rec.update(state=state, started_at=when, queued_at=when, ended_at=when + run_s)
@@ -243,6 +257,12 @@ class ReuseTest(ViewTestBase):
         gone = self.add("4-d", target_end=end)
         (self.root / gone["report_path"]).unlink()
         self.assertIsNone(self.ask(target_end=end))
+
+    def test_an_explorer_report_is_made_again(self):
+        self.add("1-a", end=None, report="explorer")
+        self.assertIsNone(self.ask(report="explorer", target_end="AUTO"))
+        self.add("2-b", end="2026-01-02 10:00", report="explorer")
+        self.assertIsNone(self.ask(target_end="2026-01-02 10:00"), "the classic report of that hour is another one")
 
     def test_the_newest_one_is_opened(self):
         self.add("1-a", made="2026-01-09 12:00:00")
@@ -391,6 +411,22 @@ class ViewTest(ViewTestBase):
         self.assertIn('id="parameters"', self.page("/runs/1-a"))
         self.assertNotIn("s3cret", page)
         self.assertNotIn("logbox", page)
+
+    def test_page_with_an_explorer_report(self):
+        self.add("1-a", end=None, report="explorer", history_days="30")
+        page = self.page("/view/1-a")
+        for action in ("earlier", "later", "less", "more", "hourly", "daily", "weekly"):
+            self.assertNotIn('value="%s"' % action, page)
+        for current in ("report-explorer", "design-tidy", "sqlmon-on"):
+            self.assertRegex(page, 'value="%s"[^>]* aria-pressed="true" disabled' % current)
+        self.assertRegex(page, 'value="report-classic"[^>]* aria-pressed="false">')
+        self.assertIn("Load 30 days of AWR", page)
+        self.assertIn("without a new run", page)
+        self.assertIn('value="again"', page)
+
+    def test_tidy_is_not_offered_for_the_classic_report(self):
+        self.add("1-a")
+        self.assertIn('value="design-tidy" title="Tidy is a look of the explorer report" aria-pressed="false" disabled', self.page("/view/1-a"))
 
     def test_the_report_file_is_served_untouched(self):
         rec = self.add("1-a")

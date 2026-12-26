@@ -437,9 +437,24 @@ _SINGLE_GROUPS = (
         ),
     ),
     (
+        "Report",
+        (
+            (
+                "report",
+                "Report",
+                (("explorer", "explorer: pick the comparison in the page"), ("classic", "classic: this one comparison")),
+            ),
+            ("history_days", "Days of AWR to load (explorer)", None),
+        ),
+    ),
+    (
         "Look",
         (
-            ("design", "Design", tuple((d, d) for d in config_mod.DESIGNS)),
+            (
+                "design",
+                "Design (tidy: explorer only)",
+                (("", "the report's own"),) + tuple((d, d) for d in config_mod.DESIGNS),
+            ),
             ("echarts", "ECharts (.js file or URL, empty = CDN)", None),
         ),
     ),
@@ -619,13 +634,24 @@ def _other_params(params):
         value = params.get(name, default)
         if name == "sqlmon" and value == "N":
             out.append("no SQL Monitor")
+        elif name == "report":
+            if value == "classic":
+                out.append("classic report")
+        elif name == "history_days" and params.get("report", "classic") != "explorer":
+            pass
+        elif name == "design":
+            if value != config_mod.def_design(params.get("report", "classic")):
+                out.append("design %s" % value)
         elif name not in _SHOWN_ELSEWHERE and value != default:
             out.append("%s %s" % (name, value if value != "" else "empty"))
     return ", ".join(out)
 
 
-def _cards_cell(findings):
+def _cards_cell(rec):
     """'2 large 1 moderate', then the first (heaviest) card."""
+    findings = rec.get("findings")
+    if not findings and rerun.is_explorer(rec):
+        return '<span class="muted">explorer: scored in the page</span>'
     if not findings:
         return '<span class="muted">no summary in the report</span>'
     if not findings["cards"]:
@@ -676,7 +702,7 @@ def _single_report_row(rec):
         html.escape(other, quote=True),
         html.escape(_cadence_text(params)),
         ' <span class="notes">%s</span>' % html.escape(other) if other else "",
-        _cards_cell(rec.get("findings")),
+        _cards_cell(rec),
         ended,
         _fmt_ts(ended),
         _fmt_age(ended),
@@ -1009,7 +1035,7 @@ def _latest_single_cell(rec):
         html.escape(rec["run_id"], quote=True),
         html.escape(_window_text(rec)),
         _fmt_age(rec.get("ended_at")),
-        _cards_cell(rec.get("findings")),
+        _cards_cell(rec),
     )
 
 
@@ -1363,6 +1389,53 @@ def _toolbar(ctx, rec):
 
     weeks = int(params["weeks_back"])
     cadence = params["step_unit"] if params["step"] == "1" else ""
+    explorer = rerun.is_explorer(rec)
+    report = "explorer" if explorer else "classic"
+    look = (
+        _seg(
+            "SQL Monitor",
+            [
+                ("sqlmon-" + text, text.capitalize(), "SQL Monitor section " + text, params["sqlmon"] == value, None)
+                for text, value in (("on", "Y"), ("off", "N"))
+            ],
+        ),
+        _seg(
+            "Design",
+            [
+                (
+                    "design-" + d,
+                    d.capitalize(),
+                    "The %s design" % d,
+                    params["design"] == d,
+                    None if config_mod.design_fits(d, report) else "Tidy is a look of the explorer report",
+                )
+                for d in config_mod.DESIGNS
+            ],
+        ),
+        _seg(
+            "Report",
+            (
+                (
+                    "report-explorer",
+                    "Explorer",
+                    "Load %s days of AWR and pick the comparison in the page" % params.get("history_days", "58"),
+                    explorer,
+                    None,
+                ),
+                ("report-classic", "Classic", "This one comparison, scored in the database", not explorer, None),
+            ),
+        ),
+    )
+    if explorer:
+        # The page itself picks other hours, days and cadences.
+        return (
+            '<form method="post" action="/view/%s" class="row">%s%s<span class="muted">Other hours or days: '
+            "&ldquo;Change&rdquo; at the top of the page, without a new run.</span></form>"
+        ) % (
+            html.escape(rec["run_id"], quote=True),
+            "".join(look),
+            _seg("", (("again", "Run again", "Load the AWR history again: same parameters", None, None),)),
+        )
     return '<form method="post" action="/view/%s" class="row">%s</form>' % (
         html.escape(rec["run_id"], quote=True),
         "".join(
@@ -1388,22 +1461,9 @@ def _toolbar(ctx, rec):
                         for action, unit, key in (("hourly", "hours", "h"), ("daily", "days", "d"), ("weekly", "weeks", "w"))
                     ],
                 ),
-                _seg(
-                    "SQL Monitor",
-                    [
-                        ("sqlmon-" + text, text.capitalize(), "SQL Monitor section " + text, params["sqlmon"] == value, None)
-                        for text, value in (("on", "Y"), ("off", "N"))
-                    ],
-                ),
-                _seg(
-                    "Design",
-                    [
-                        ("design-" + d, d.capitalize(), "The %s design" % d, params["design"] == d, None)
-                        for d in config_mod.DESIGNS
-                    ],
-                ),
-                _seg("", (("again", "Run again", "Make this report again: same window, same parameters", None, None),)),
             )
+            + look
+            + (_seg("", (("again", "Run again", "Make this report again: same window, same parameters", None, None),)),)
         ),
     )
 

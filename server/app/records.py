@@ -274,8 +274,9 @@ def fleet_workdir_name(wrapper_run_id):
 # Single-DB runs (run_awr_trend.sh)
 # ---------------------------------------------------------------------------
 
-# awr_trend.sql, after SPOOL OFF: "PROMPT  Report written to: ~report_path".
-_TREND_REPORT_RE = re.compile(r"\s*Report written to:\s+(reports/awr_trend_[A-Za-z0-9._-]+\.html)\s*")
+# awr_trend.sql and awr_explorer.sql, after SPOOL OFF:
+# "PROMPT  Report written to: ~report_path".
+_TREND_REPORT_RE = re.compile(r"\s*Report written to:\s+(reports/awr_(?:trend|explorer)_[A-Za-z0-9._-]+\.html)\s*")
 
 # awr_trend.sql prints one before each section and one after the last.
 _PROGRESS_RE = re.compile(r"^\[awr_trend ([01]\d|2[0-3]):([0-5]\d):([0-5]\d)\.\d{3}\] ", re.MULTILINE | re.ASCII)
