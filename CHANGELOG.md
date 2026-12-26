@@ -14,7 +14,8 @@ release bumps `awr_version`).
   reports over ssh, with every parameter of both wrappers and the four presets of
   the web server. Runs queue up and go on when the session drops; logs are live;
   a finished report shows the `scp` line that fetches and opens it on your own
-  computer. Bash 4.3+ and POSIX tools only, written for AIX 7.2 (not yet run
+  computer. Screens speak in words: findings instead of codes, the comparison as a
+  sentence, progress and usual duration of a run, `?` for help. Bash 4.3+ and POSIX tools only, written for AIX 7.2 (not yet run
   there). The wrappers are unchanged. See `tui/README.md`.
 - **A first run that works.** `./run_awr_trend.sh --check user/pw@svc` tests the
   connection, the grants and the AWR history in a few seconds and prints the

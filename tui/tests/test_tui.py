@@ -112,7 +112,8 @@ class Screen:
         elif final == "K":
             for c in range(self.c, self.cols):
                 self.cells[self.r][c] = " "
-        elif final == "J":
+        elif final == "J" or args + final == "?1049l":  # that one: back to the shell's screen
+            self.r = self.c = 0
             self.cells = [[" "] * self.cols for _ in range(self.rows)]
         elif final not in "mhl":
             raise AssertionError("unknown sequence %s%s" % (args, final))
@@ -332,24 +333,114 @@ class FunctionTests(Base):
                 self.assertNotRegex(l, bad, "line %d" % n)
 
 
+    def test_the_comparison_as_a_sentence(self):
+        for args, want in (
+            ("AUTO 1 4 1 w", "The last full hour, compared with the same time in each of the 4 weeks before."),
+            ("AUTO 1 7 1 d", "The last full hour, compared with the same time on each of the 7 days before."),
+            ("AUTO 1 24 1 h", "The last full hour, compared with the 24 hours before it."),
+            ("AUTO 2 24 1 h", "The 2 h ending with the last full hour, compared with 24 earlier windows, one every hour."),
+            ("AUTO 1 1 1 w", "The last full hour, compared with the same time one week earlier."),
+            ("AUTO 1 3 2 w", "The last full hour, compared with 3 earlier windows, one every 2 weeks."),
+        ):
+            self.assertEqual(self.sh("say_window v $1; echo \"$v\"", args).strip(), want)
+
+    def test_day_time(self):
+        now = time.time()
+        for back, want in ((0, "today"), (86400, "yesterday")):
+            stamp = time.strftime("%Y%m%d%H%M", time.localtime(now - back))
+            self.assertEqual(self.sh('day_time v "$1"; echo "$v"', stamp).strip(), "%s %s:%s" % (want, stamp[8:10], stamp[10:]))
+        self.assertEqual(self.sh("day_time v 200108090807; echo $v").strip(), "2001-08-09 08:07")
+
+    def test_fold_text(self):
+        def fold(text):
+            return self.sh('fold_text a "$1" "  " 20; printf "%s\\n" "${a[@]}"', text).splitlines()
+
+        self.assertEqual(fold("short"), ["short"])
+        self.assertEqual(fold("one two three four five six"), ["one two three four", "  five six"])
+        long = "x" * 50
+        self.assertEqual("".join(r.strip() for r in fold(long)), long)
+        self.assertEqual("".join(fold("a " + long)).replace(" ", ""), "a" + long)
+
+    def test_a_log_line_starts_with_its_time(self):
+        for raw, want in (("[awr_trend 17:31:29.467] connected", "17:31:29  connected"), ("[17:31:29] [1/2] a: x", "17:31:29  [1/2] a: x"),
+                          ("ORA-1 [x]", "ORA-1 [x]")):
+            self.assertEqual(self.sh('tidy_line v "$1"; echo "$v"', raw).rstrip("\n"), want)
+
+
 class ScreenTests(Base):
+    def test_help_and_every_screen_on_80_columns(self):
+        """The way out and "? Help" are never cut, and Help returns to where it was opened."""
+        t = self.tui(rows=24, cols=80)
+        t.wait("Start here")
+
+        def look(here, way_out):
+            self.assertRegex(t.wait(here).splitlines()[-1], way_out + r"   \? Help$")
+            t.send("?")
+            text = t.wait("Everywhere")
+            self.assertEqual(text.splitlines()[-1], "Esc Back", text)
+            t.send(ESC)
+            t.wait(here)
+
+        look("Last fleet check", "q Quit")
+        t.send(" ")
+        t.wait("f Fleet, 1 marked   d . details   Space Mark")
+        t.send(UP, " ")
+        t.send("f")
+        look("New fleet check", "Esc Back")
+        t.send("r")
+        t.wait("Done in")
+        look("fleet check, all\n", "Esc Back")
+        t.send("p")
+        t.wait("Time limit, sec: 900")
+        t.send("p", ENTER)
+        look("Paste this", "Esc Back")
+        t.send(ESC, ESC)
+        look("Started +State", "q Quit")
+        t.send("\t")
+        look("Made +Database", "q Quit")
+        t.send("\t")
+        t.wait("Last fleet check, just now")
+
+    def test_a_running_run_is_seen_everywhere_and_after_quitting(self):
+        script = self.root / "run_awr_fleet.sh"
+        script.write_text(
+            "#!/usr/bin/env bash\n"
+            "for i in 1 2 3; do echo \"[10:00:0$i] [$i/3] prod$i: extract started (x)\"; done\n"
+            "echo '[10:00:05] [2/3] prod2: extract OK in 1s'; sleep 20\n")
+        t = self.tui()
+        t.send("f", "\t", "\t", "\t", ENTER, "\025", "7", ENTER)
+        t.wait("Rows per ranking +7   default: 10")
+        t.send("r")
+        text = t.wait(r"Running for \d+s: 1 of 3 databases read")
+        self.assertIn("Not the default: Rows per ranking: 7", text)
+        self.assertIn("10:00:05  [2/3] prod2: extract OK", text)
+        t.send(ESC)
+        t.wait(r"running +\d+s +fleet check, all +1 of 3 databases read")
+        t.send("1")
+        t.wait(r"prod3 +not checked yet +fleet run, \d+s")
+        self.assertIn("Running: fleet check, all", t.screen.text())
+        t.send("q")
+        t.wait("1 run still going in the background")
+
     def test_single_run(self):
         t = self.tui()
         text = t.wait("prod3")
         self.assertIn("[1 Databases]", text)
         t.send(DOWN, ENTER)
-        text = t.wait("Report of prod2")
+        text = t.wait("New report of prod2")
         self.assertIn("< Last hour vs 4 prior weeks >", text)
         t.send(RIGHT)  # the next preset
         t.wait("< Last hour vs the 24 hours before >")
         t.send(DOWN, ENTER, "\025", "2026-04-15 09:0", LEFT, LEFT, "\033[3~", "9", ENTER)
         t.wait(r"needs: AUTO or a real time")
         t.send("r")
-        t.wait("Not started: 1 value")
+        t.wait("Not started: 1 value to correct")
         t.send(ENTER, "\025", "2026-04-15 09:00", ENTER)
-        t.wait(r"Preset +< \(own values\) >")
+        text = t.wait(r"Preset +< \(your own values\) >")
+        self.assertIn("The 1 h before 2026-04-15 09:00, compared with the 24 hours before it.", text)
+        self.assertRegex(text, r"Earlier windows +24   default: 4")
         t.send("r")
-        t.wait("prod2 explorer   ok")
+        t.wait(r"prod2 explorer\nDone in \d+s. Press Enter to get the report")
         t.wait("Report written to")
         self.wait_states(["ok"])
         args, env = self.seen("run_awr_trend.sh")
@@ -370,7 +461,7 @@ class ScreenTests(Base):
         )
         self.assertIn(t.screen.clipboard, t.screen.text().replace("\n", ""))
         t.send(ESC, ESC, "3")
-        t.wait(time.strftime("%Y-%m-%d") + r" \d\d:\d\d explorer  prod2")  # not the 2026-01-01 of the file name
+        t.wait(r"(today|yesterday) \d\d:\d\d +prod2 +explorer report")  # not the 2026-01-01 of the file name
         t.send("q")
         self.assertFalse(t.pump(1), "still running after q")
         self.assert_no_secret()
@@ -378,9 +469,8 @@ class ScreenTests(Base):
     def test_wrong_look_for_the_classic_report(self):
         t = self.tui(rows=40)
         t.send(ENTER)
-        t.wait("Report of prod1")
-        t.send(*[DOWN] * 6)
-        t.send(RIGHT)
+        t.wait("New report of prod1")
+        t.send("\t", "\t", "\t", RIGHT)  # by group
         t.wait("Report +< classic >")
         t.send(*[DOWN] * 10)
         t.send(RIGHT)
@@ -388,16 +478,15 @@ class ScreenTests(Base):
         t.send("r")
         t.wait("needs: tidy is a look of the explorer")
         t.send("u", "r")
-        t.wait("prod1 classic   ok")
+        t.wait(r"prod1 classic\nDone in")
 
     def test_fleet_run_of_marked_databases(self):
         t = self.tui(env={"FAKE_FORCE_ERROR_ALIASES": "prod3", "FLEET_PAR": "99", "SQLMON": "N"})
         t.send(DOWN, " ", " ", "f")
-        text = t.wait("Fleet report")
+        text = t.wait("New fleet check")
         self.assertRegex(text, r"Databases +prod2,prod3")
         t.send("r")
-        text = t.wait("fleet: prod2,prod3   partial")
-        self.assertIn("1 ok, 1 failed", text)
+        t.wait(r"fleet check: prod2, prod3\nPartly done in \d+s: 1 ok, 1 failed")
         args, env = self.seen("run_awr_fleet.sh")
         self.assertEqual(args[1:], ["AUTO", "1", "4", "10", "1", "w"])
         self.assertEqual(
@@ -412,60 +501,62 @@ class ScreenTests(Base):
         self.assertFalse(Path(args[0]).exists(), "the copy with the connect strings is still there")
         self.assert_no_secret()
         t.send(ESC, "1")
-        text = t.wait("ERROR +simulated failure")
-        self.assertRegex(text, r"prod2 +3 +0 crit 1 warn")
+        text = t.wait("failed: simulated failure")
+        self.assertRegex(text, r"prod2 +1 warning \(score 3\)")
+        self.assertRegex(text, r"prod1 +not checked yet")
 
     def test_detail_run_and_its_reports(self):
         t = self.tui()
         t.send(DOWN, " ", UP, "d")
-        text = t.wait("Fleet report")
+        text = t.wait("New fleet check")
         self.assertRegex(text, r"Databases +prod2\b")
-        self.assertRegex(text, r"Make them for +< all >")
+        self.assertRegex(text, r"Detailed reports +< all databases >")
         t.send("r")
-        t.wait(r"fleet \+ detail: prod2   ok")
+        t.wait(r"fleet check with details: prod2\nDone in")
         t.send(ENTER)
         t.wait("Paste this")
         self.assertRegex(t.screen.clipboard, r"^scp -r '.*/reports/awr_fleet_\d+_run\d+' .*/index\.html$")
         t.send(ESC, ESC, "1", "o")
-        text = t.wait(r"detail    prod2     awr_fleet_\d+")
-        self.assertNotRegex(text, r"\d fleet ")
+        text = t.wait(r"prod2 +detailed, from a fleet run")
+        self.assertIn("Only: prod2", text)
+        self.assertNotIn("fleet check", text)
         t.send("a")
-        t.wait(r"\d fleet ")
+        t.wait("several +fleet check")
         t.send("/", "index", ENTER)
         t.pump(0.3)
-        self.assertNotRegex(t.screen.text(), r"detail +prod2")
+        self.assertNotIn("detailed, from", t.screen.text())
 
     def test_all_databases_use_the_file_itself(self):
         t = self.tui()
         t.send("f")
         t.wait(r"Databases +\(all in fleet.conf\)")
         t.send("r")
-        t.wait("fleet   ok")
+        t.wait(r"fleet check, all\nDone in \d+s, 3 databases")
         self.assertEqual(self.seen("run_awr_fleet.sh")[0][0], str(self.root / "fleet.conf"))
 
     def test_queue_survives_the_terminal_and_can_be_stopped(self):
         nap = "4.0%d" % (time.time_ns() % 10**9)  # to find this sleep again, and no other
         t = self.tui(env={"FAKE_SLEEP": nap})
         t.send(ENTER)
-        t.wait("Report of prod1")
+        t.wait("New report of prod1")
         t.send("r")
-        t.wait("prod1 explorer   (queued|running)")
+        t.wait(r"prod1 explorer\n(Waiting|Running)")
         t.send(ESC, "1", ENTER)
-        t.wait("Report of prod1")
+        t.wait("New report of prod1")
         t.send("r")
         t.wait("Not started: the same run is already")
         t.send(ESC, DOWN, "f")
-        t.wait("Fleet report")
+        t.wait("New fleet check")
         t.send("r")
-        t.wait("Waiting for the run before it")
+        t.wait("Waiting. It starts when the run before it has ended")
         self.wait_states(["running", "queued"], 5)
         t.close()  # the ssh session drops
         self.wait_states(["ok", "running"])
         t2 = self.tui()
         t2.send("2")
-        t2.wait(r"running +\S+ +fleet")
+        t2.wait(r"running +\S+ +fleet check")
         t2.send("x")
-        t2.wait("Stop fleet")
+        t2.wait("Stop fleet check, all.*\n.*y Yes +n No")
         t2.send("n")
         t2.pump(0.3)
         self.assertEqual(self.states()[1]["state"], "running")
@@ -478,9 +569,9 @@ class ScreenTests(Base):
     def test_failed_run_says_why(self):
         t = self.tui(env={"FAKE_RC": "1"})
         t.send(ENTER)
-        t.wait("Report of prod1")
+        t.wait("New report of prod1")
         t.send("r")
-        t.wait("prod1 explorer   failed .*ORA-01017")
+        t.wait(r"prod1 explorer\nFailed after \d+s: ORA-01017")
         t.send(ENTER)
         t.wait("This run has no report")
 
@@ -518,19 +609,19 @@ class ScreenTests(Base):
         (run / "pid").write_text("%d\n" % os.getpid())
         t = self.tui()
         t.send("2")
-        t.wait(r"queued +- +prod1")
+        t.wait(r"waiting +- +prod1")
         t.pump(2.5)
-        self.assertRegex(t.screen.text(), r"queued +- +prod1")
+        self.assertRegex(t.screen.text(), r"waiting +- +prod1")
 
     def test_small_and_changing_terminal(self):
         t = self.tui(rows=24, cols=80)
         t.send(ENTER)
-        t.wait("Report of prod1")
+        t.wait("New report of prod1")
         t.send(*[DOWN] * 20)
-        t.wait("Archive")
+        t.wait("Pack it, too")
         t.screen = Screen(12, 60)
         t.size(12, 60)
-        t.wait("Report of prod1")
+        t.wait("New report of prod1")
         t.send(*[UP] * 20)
         t.wait("Preset")
 

@@ -31,11 +31,12 @@ tui/awr_tui.sh                        # another list: -f other_fleet.conf
 | I want | Keys |
 |---|---|
 | A report on one database | select it, `Enter`, then `r` |
-| The fleet report, all databases | `f`, then `r` |
+| A fleet check: one page that ranks all databases | `f`, then `r` |
 | The same with detailed reports | `d`, then `r` |
 | Only some of the databases | mark them with `Space`, then `f` or `d` |
 
-The form opens with the defaults: change what you need, or nothing.
+The form opens with the defaults: change what you need, or nothing. The green
+sentence at its top says what will be compared. `?` explains the keys of any screen.
 
 **4. Watch it.** The log opens by itself. You can quit or lose the ssh session, the
 run goes on: start the program again and press `2`.
@@ -49,24 +50,35 @@ report. Paste the line it shows in a terminal **on your own computer**.
 | A run failed | `2`, select it, `Enter`: the reason is in the top line and the log |
 | Wrong host in the `scp` line | `cp tui/tui.conf.example tui/tui.conf`, set `scp_host` |
 | The line was not copied | Select it with the mouse |
+| A word or key is unclear | `?` on that screen |
 | The weekly comparison finds too little | AWR keeps 8 days by default: take the preset "Last hour vs the 24 hours before" |
 
 ## Screens
 
 | Screen | Content | Keys |
 |---|---|---|
-| 1 Databases | `fleet.conf`, the newest fleet score and the newest report of each | `Enter` report, `f` fleet run, `d` fleet run with detailed reports, `Space` mark, `o` its reports, `R` read `fleet.conf` and `reports/` again |
-| 2 Runs | What was started here | `Enter` log, `g` get the report, `x` stop |
+| 1 Databases | `fleet.conf`: what the last fleet check found in each, its newest report, what runs for it now | `Enter` report, `f` fleet check, `d` fleet check with detailed reports, `Space` mark, `o` its reports, `R` read `fleet.conf` and `reports/` again |
+| 2 Runs | What was started here, and how far it is | `Enter` log, `g` get the report, `x` stop |
 | 3 Reports | Every report in `reports/`, whoever made it | `Enter` get it, `/` find, `a` all |
 
-`1` `2` `3` change the screen, `Esc` goes back, `q` quits. Arrow keys, Page Up /
-Down, Home and End move; so do `j` and `k`.
+`1` `2` `3` or `Tab` change the screen, `Esc` goes back, `q` quits, `?` is help. Arrow
+keys, Page Up / Down, Home and End move; so do `j` and `k`. The bottom row shows the
+keys that work now; the row above it shows in full what a column has cut.
+
+- Red is critical or failed, yellow is a warning, running or not the default, green
+  is fine. Each also says so in words (`NO_COLOR=1` turns the colors off).
+- "4 critical, 2 warnings (score 56)": the findings of the last fleet check against
+  the earlier windows. The score is 10 per critical and 3 per warning finding plus
+  points for new top SQL; "nothing unusual" has neither.
 
 - `f` and `d` run for the marked databases, or for all when none is marked.
 - A form has every parameter of `run_awr_trend.sh` or `run_awr_fleet.sh`.
-  `Enter` edits a text, `Left` / `Right` change a choice, `u` puts the default
-  back, `r` runs. `*` marks a changed value. The first line of the
-  single-database form holds the presets.
+  `Enter` edits a text, `Left` / `Right` change a choice, `Tab` / `Shift-Tab` go to
+  the next or previous group, `u` puts the default back, `r` runs. A changed value is
+  yellow with its default beside it. The first line of the single-database form
+  holds the presets.
+- The top of a log says how far the run is, how long the last one like it took, what
+  is compared and which values are not the default; `p` shows every parameter.
 - Two things are fixed, because the live log needs them: `debug` is `Y` and
   `FLEET_QUIET` is `0`. The forms ignore `FLEET_*`, `ECHARTS` and the like from
   your shell: what the form shows is what runs.
