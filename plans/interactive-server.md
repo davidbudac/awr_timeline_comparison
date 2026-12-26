@@ -17,6 +17,11 @@ tested on dbmint with small data, sizing measured on a quiet database
 (`awr_purge.compact`) is by hand only. B-4 done: fleet report from the
 readers compared with the sources, pull lag in the server, documentation, spike
 files removed.
+2026-12-26: `main` merged in (explorer report, packed page, preflight check,
+REFERENCE.md). The server now takes `report` (explorer, the default, or
+classic), `history_days` and the tidy design; where this plan says "the
+report", it means the classic one. An explorer report has no findings block,
+so it is not reused and its toolbar is short. PR #40.
 Branch `feature/interactive-server` (worktree). Written 2026-12-24.
 
 ## Decisions taken (owner, 2026-12-24)
