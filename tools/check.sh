@@ -9,6 +9,7 @@
 #   6. client JS unit tests           tools/js_unit_tests.js, tools/js_explorer_tests.js
 #                                     (the explorer's sections against their Python twins,
 #                                     about 10 s); skipped without node
+#   7. repository tools               tools/test_repo_tools.sh, on a temporary copy
 # Read-only: writes nothing but Python bytecode caches.  Dev/CI tooling only;
 # nothing in the report path may depend on it.
 set -u
@@ -18,6 +19,9 @@ step() { printf '\n== %s\n' "$1"; }
 
 step "lint.sh"
 ./lint.sh || fail=1
+
+step "repository tools"
+tools/test_repo_tools.sh || fail=1
 
 step "bash -n (tracked *.sh)"
 for f in $(git ls-files '*.sh'); do

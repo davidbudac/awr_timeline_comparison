@@ -14,15 +14,20 @@
 # localhost. This server has NO built-in authentication. The reports it
 # serves, and the run-history pages it renders, can expose SQL text,
 # hostnames and (masked, but present) usernames from every database in your
-# fleet.conf. Keep bind_host at 127.0.0.1 (the default) and reach it via an
-# SSH tunnel, or front it with a reverse proxy that adds auth (nginx +
-# basic-auth, an internal SSO proxy, etc). Do not bind 0.0.0.0 on a host
-# that isn't already inside a trust boundary you control.
+# fleet.conf, and anyone who can open the port can start runs. Pick one:
+#   - 127.0.0.1 (the default), reached on the machine or via an SSH tunnel.
+#   - The tailscale address of this machine, when you are the only user of the
+#     tailnet (or its access rules let only you reach the port).
+#   - A reverse proxy that adds a login (nginx + basic-auth, an SSO proxy).
+# Do not bind 0.0.0.0: that also listens on every other network.
 # ---------------------------------------------------------------------------
 
 [server]
 # Loopback-only by default -- see the security warning above before
-# changing this.
+# changing this. For a tailnet, put the address that `tailscale ip -4` prints
+# (a 100.x.y.z address) here; the server listens on nothing else then.
+# If the address is not up, the server exits with code 1; the systemd unit in
+# server/deploy/ tries again until it is.
 bind_host = 127.0.0.1
 port = 8765
 
@@ -65,6 +70,58 @@ max_run_minutes = 60
 # FLEET_DETAIL_ECHARTS   =
 # FLEET_PROFILE_DAYS     = 0     # N > 0 adds the per-DB "Day profile" band
 
+[single]
+# On-demand report of one database (run_awr_trend.sh): POST /api/single/run,
+# or "Run report" on the home page. The values below are the defaults of a
+# request; a request may override any of them except max_run_minutes. "Run
+# report" opens a report that already exists for the same window. A key
+# that is not listed here is a startup error.
+target_end = AUTO
+win_hours = 1
+weeks_back = 4
+step = 1
+step_unit = w
+top_n = 10
+# RAC instance number, 0 = all instances together.
+inst_num = 0
+# AWR DBID or comma list; empty = chosen from the data.
+dbids =
+# A directory under sql/lib/templates/: comprehensive, simple or dev.
+template = comprehensive
+# Day profile: score each of the last 24 hours against N prior days, 0 = off.
+profile_days = 0
+# N skips the SQL Monitor section, which can take minutes on a busy database.
+sqlmon = Y
+# Timeline markers, "YYYY-MM-DD HH:MM|label;;YYYY-MM-DD HH:MM|label". A label
+# must not contain any of < > & " ' ~ \ . At most 240 bytes in all (a SQL*Plus
+# limit); use marker_file for more. marker_file wins over markers.
+markers =
+# A file inside the project directory that holds only comments and
+# @@sql/lib/marker lines (see markers.example.sql).
+marker_file =
+# explorer: the file holds history_days of AWR and the page compares any
+# hours or days of it. classic: the one comparison of the window above.
+report = explorer
+# explorer only: days of AWR to load, 1 to 3660.
+history_days = 58
+# tidy (explorer only), classic, quiet or dashboard. Empty = the report's own
+# look: tidy for explorer, classic for classic.
+design =
+# The chart library: a .js file inside the project directory is copied into
+# the report, which then works offline. Empty = public CDN, or give a URL.
+echarts = vendor/echarts.min.js
+# Wall-clock ceiling per run, in minutes.
+max_run_minutes = 60
+
+[calendar]
+# The snapshot calendar on the page of a database: which hours have AWR
+# snapshots. It is read only when you press "Read calendar" or "Refresh".
+# How many days back to look (1-3999). Lower it when the read takes too long on
+# a database with a long AWR history.
+days = 400
+# Wall-clock ceiling per read, in minutes.
+max_run_minutes = 5
+
 [schedule]
 # enabled=false ships the server as on-demand-only; flip to true and pick a
 # mode to also run automatically.
@@ -93,20 +150,27 @@ every_hours = 24
 catchup = true
 
 [retention]
+# A single-database report with the "keep" flag (the "Keep" button) is never
+# removed by any value here.
+#
 # Prune only what this server has a run record for -- it never touches
 # reports/ files it didn't itself generate and track.
 #
 # Applied automatically at server start and after every run.
 # Per-DB detail reports follow keep_days too, except that the newest
 # successful detail report of each database is always kept.
-# The most recent fleet run and the most recent record are never removed,
-# even when a value below is 0.
+# The most recent fleet run, the most recent single report of each database
+# and the most recent record are never removed, even when a value below is 0.
 #
 # Keep the newest N fleet runs' report/detail-report/workdir artifacts...
 keep_fleet_runs = 14
 # ...OR anything younger than this many days, whichever keeps more.
 keep_days = 30
+# Single-database reports: keep the newest N of each database, OR anything
+# younger than keep_days. The flagged ones do not count.
+keep_single_per_alias = 30
 # Beyond this many total run records (any kind), old .json records and
 # .log files are deleted outright, and a record removed by this limit
-# takes its report files with it.
+# takes its report files with it. The single-database reports kept by the
+# flag or by keep_single_per_alias stay and do not count here.
 keep_run_records = 200

@@ -210,8 +210,10 @@ missing one. When several databases go wrong in the same hour it says so,
 which usually means shared storage, a network or a host. Add
 `FLEET_DETAIL=all` and every row links to its full report.
 
-The optional [web server](server/README.md) runs the fleet on a schedule and
-keeps the history. For other schedulers, a `REPORT=classic` report carries its
+The optional [web server](server/README.md) runs the fleet on a schedule,
+runs a report on one database from a form, and keeps the history. The optional
+[repository](repo/README.md) keeps the AWR history of several databases in one
+database, for longer than they do. For other schedulers, a `REPORT=classic` report carries its
 [findings as JSON](REFERENCE.md#machine-readable-result).
 
 ## What it does to your database
@@ -220,7 +222,8 @@ It reads. The report issues `SELECT` statements against `DBA_HIST_*` views and a
 few instance views: no DDL, no DML, no scratch schema. That also makes it safe on
 an open physical standby. One script can write, and only if you call it yourself:
 [`side/create_weekly_baselines.sql`](side/create_weekly_baselines.sql) creates
-AWR baselines.
+AWR baselines. The optional repository in `repo/` also writes, but only in the
+database you install it in; the databases it copies from are only read.
 
 The tool does not send your data anywhere, and the page loads nothing from the
 network. Only the [other looks](REFERENCE.md#report-designs-design) and

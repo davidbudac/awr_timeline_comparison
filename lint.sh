@@ -679,6 +679,37 @@ done < <(sql_files | xargs awk '
     sql && /;[ \t]*$/ { sql = 0 }
 ')
 
+# ----------------------------------------------------------------------
+# 39. The AWR repository (repo/) carries every AWR view the report reads:
+#     repo/ddl/views.conf lists them, repo/ddl/tables.sql is generated from
+#     it, and repo/source_user.sql and the grant list of REFERENCE.md name them.  A
+#     section that starts to read another DBA_HIST_* view would otherwise
+#     fail, or show a "needs SELECT on" note, only when it runs against a
+#     repository.  To add one: views.conf, then
+#     tools/gen_repo_ddl.sh --columns <connect to a 19c database>.
+#     DBA_HIST_SQL_PLAN is named but not read: the preflight check tests its
+#     grant, for a query the reader of a report copies and runs.  A FROM or
+#     JOIN on it is still found.
+# ----------------------------------------------------------------------
+if [ -f repo/ddl/views.conf ]; then
+    views=$(tools/list_awr_views.sh && tools/list_awr_views.sh --mentions | grep -v '^DBA_HIST_SQL_PLAN$') || finding repo-view "tools/list_awr_views.sh" "failed"
+    for v in $(printf '%s\n' "$views" | sort -u); do
+        grep -q "^$v " repo/ddl/views.conf || finding repo-view "repo/ddl/views.conf" "the report reads $v, the repository does not carry it"
+    done
+    for v in $(grep -v '^ *#' repo/ddl/views.conf | cut -d'|' -f1); do
+        grep -q "'$v'" repo/source_user.sql || finding repo-grant "repo/source_user.sql" "no grant on $v, which the repository pulls"
+        grep -q "^GRANT SELECT ON $v " REFERENCE.md || finding repo-grant "REFERENCE.md" "$v is not in the grant list"
+    done
+    if ! msg=$(tools/gen_repo_ddl.sh --check 2>&1); then
+        finding generated-repo-ddl "tools/gen_repo_ddl.sh" "$msg"
+    fi
+    # SQL*Plus reads these on any client: ASCII only, and failures must stop
+    for f in repo/*.sql repo/lib/*.sql repo/ddl/*.sql repo/test/*.sql; do
+        LC_ALL=C grep -q "[^ -~$(printf '\t')]" "$f" && finding repo-ascii "$f" "non-ASCII byte in a SQL*Plus script"
+        case "$f" in repo/*/*|repo/*_pkg.sql) ;; *) grep -q '^WHENEVER SQLERROR EXIT' "$f" || finding repo-sqlerror "$f" "no WHENEVER SQLERROR EXIT" ;; esac
+    done
+fi
+
 [ -s "$failflag" ] && fail=1
 if [ "$fail" -eq 0 ]; then
     echo "lint: clean ($(sql_files | wc -l | tr -d ' ') files checked)"

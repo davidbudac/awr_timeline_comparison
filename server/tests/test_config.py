@@ -144,6 +144,11 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(cfg.retention.keep_fleet_runs, 14)
         self.assertEqual(cfg.retention.keep_days, 30)
         self.assertEqual(cfg.retention.keep_run_records, 200)
+        self.assertEqual(cfg.retention.keep_single_per_alias, 30)
+        for value in ("-1", "x"):
+            bad = self._write("[fleet]\nconf_path = fleet.conf\n[retention]\nkeep_single_per_alias = %s\n" % value)
+            with self.assertRaises(config_mod.ConfigError):
+                config_mod.load_config(bad)
 
     def test_bad_port_errors(self):
         p = self._write(

@@ -67,6 +67,96 @@ release bumps `awr_version`).
   moderate changes. Some round values printed a stray dot ("52. MB",
   "3,180. /s"). The Activity and per-SQL ASH charts ended on an empty bucket
   for some cadences. A full stop was missing in the "Windows" note.
+- **AWR repository, first version** (`repo/`, optional). One 19c database keeps
+  the AWR history of several databases, copied over links; the unchanged report
+  runs against a reader account per source. Install, add and remove a source,
+  a restartable pull, `status` and `verify`. New: `tools/list_awr_views.sh`, `tools/gen_repo_ddl.sh`, lint
+  check 39 (the repository carries every view the report reads). A pull stops
+  when the source purges a snapshot of the batch it is reading, and says when
+  the source purged snapshots before they were pulled. One pull per source at
+  a time, and `drop_source` is refused while one runs. `source_user.sql` must
+  run `AS SYSDBA` and says so.
+- **AWR repository: jobs, purge and a real `status`.** A scheduler job per source
+  pulls each snapshot 6 minutes after it ended, a daily one removes history
+  older than 400 days (one value for all sources). `repo/status.sql` shows the jobs,
+  the lag behind the source, gaps, and compares every table with the source.
+  A pull that finds snapshots purged before they were pulled ends with status
+  `GAP`; one whose session was killed is marked `KILLED` by the next.
+  `awr_admin.set_enabled` switches a source off and on. A purge that was
+  interrupted is finished by the next one, the unused SQL texts included, and
+  `status.sql` warns of a pull that has been running for 3 hours. To upgrade, run
+  `repo/install.sql` again: it makes the jobs of the sources that exist.
+- **AWR repository: the purge drops partitions.** History older than the retention
+  goes as whole months, so it lives 400 to about 430 days. Only the snapshot that
+  crosses the cut date and unused SQL texts are deleted row by row. A purge that was
+  killed shows as `CUT OFF` in `status.sql`, and the next one finishes it. A
+  partition stays while any source has a snapshot in it or a pull could still
+  write there. A first pull uses the same cut date. `status.sql` names gaps between
+  snapshots that were not pulled yet. A snapshot dated in the future does not stop the
+  purge; when another wrong date keeps old snapshots, the purge and `status.sql`
+  warn. The unique indexes are smaller; `repo/install.sql`
+  builds them anew in an existing repository. New: `awr_purge.compact` rewrites a month, by hand only.
+  `repo/README.md` has the measured sizes, times and redo, and what was
+  not measured (13 months of history, a busy source).
+- **AWR repository in the server and the fleet.** A reader has one more view,
+  `AWRREPO_SOURCE` (source, newest snapshot, last pull, last error). The server
+  reads it with the snapshot calendar and shows "repository copy of PROD1, last pull
+  4 min ago" on the home page, `/db/<alias>` and above the report, with a warning when
+  the last pull failed or the newest snapshot is older than two snapshot
+  intervals. A direct database shows nothing. For readers that exist: run
+  `repo/install.sql`, then the new `repo/reader_views.sql`. The fleet report was compared,
+  readers against sources (`repo/README.md`). The README warns
+  that a first pull can fill the recovery area. The scripts of the feasibility
+  spike are removed, its record stays (`repo/spike/RESULT.md`).
+- **README: `CONTAINER_DATA`.** A dedicated report user in a CDB root needs it,
+  or it sees only the root's own AWR rows, without an error.
+- **Server: explorer or classic.** A single-database run takes `report`
+  (`explorer`, the default as for the wrapper, or `classic`), `history_days` and
+  the `tidy` design. An explorer report is listed without findings and is always
+  made again: its page scores in the browser, and picks other hours and days
+  itself, so its toolbar has only SQL Monitor, the design and the report.
+- **Server: a toolbar above the report.** `/view/<run>` shows a single-database
+  report below a toolbar: earlier / later window, more / less history, hourly /
+  daily / weekly, SQL Monitor on / off, the design, run again. Each button
+  changes one parameter and opens the new report, with the live log until it is
+  done. The report file is not changed.
+- **Server: a finished report is opened, not made again.** The same database,
+  parameters and window end open the existing report, with "Run anyway"; not
+  while the window ended less than one snapshot interval ago, however long the
+  runs of that database take.
+  `POST /api/single/run` then answers 200 with `"reused": true`; `"force": true`
+  runs anyway.
+- **Server: queued runs after a restart.** A run that was still queued when the
+  server stopped is now marked failed at the next start; it stayed "queued" for
+  good.
+- **Server: retention of single-database reports.** `keep_single_per_alias`
+  (default 30) and `keep_days`, and a "Keep" button that exempts a report.
+  Until now such a report went when its record fell out of `keep_run_records`.
+- **Server: use on a tailnet.** Documented as a supported setup for one user.
+  The systemd unit starts after `tailscaled` and tries again while the address
+  is not up; the server now listens before it starts any run, so a failed
+  start leaves none behind.
+- **Server: snapshot calendar.** The form on `/db/<alias>` shows a day by hour
+  grid of the AWR history: hours without a snapshot cannot be picked, restarts
+  are marked, the shade follows the ASH samples, and a click sets the window
+  end. It is read on request ("Read calendar" / "Refresh"), cached with its age,
+  and never holds up a report. New: `server/sql/probe.sql`, the first SQL file
+  the server owns (SELECT only, same grants, same choice of AWR history as the
+  report), and the `[calendar]` section of `server.conf`.
+- **Server: a page per database.** `/db/<alias>` has a form with every
+  parameter of `run_awr_trend.sh`, four presets (fill the form, or run at
+  once) and the list of that database's reports with their findings, "open"
+  and "run again". A wrong value is explained next to its field; the API's
+  400 answer now names every bad parameter, not only the first. The home page
+  shows the latest report of each database.
+- **Server: single-database reports on demand.** `server/` can now run
+  `run_awr_trend.sh` for one `fleet.conf` alias: "Run report" on the home
+  page, "Run again" with every parameter on the run page, or
+  `POST /api/single/run`. Every value is checked before anything starts, the
+  same request twice at once is refused (409), and the run record keeps the
+  report's findings (database, DBID, window end, counts, each card's label,
+  severity and impact). Defaults live in the new `[single]` section of
+  `server.conf`. The report itself is unchanged.
 - **A shorter report.** Removed: Instance map, Blocking, Volume vs unit cost,
   Plan shape, Database time (the full-span chart),
   Utilization, the "Reading the charts" guide, and section 09's visible part

@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# fake_bin/sqlplus -- test double for `sqlplus -S /nolog`, used only by
+# server/tests for the snapshot calendar. Reads the commands from stdin and
+# prints what server/sql/probe.sql prints.
+#
+# Test knobs (env vars):
+#   FAKE_SQLPLUS_OUT    file whose content replaces the default output
+#   FAKE_SQLPLUS_RC     print an ORA- line and exit with this code
+#   FAKE_SQLPLUS_SEEN   file that receives the argv and stdin
+#   FAKE_SQLPLUS_BLOCK  while this file exists, do not answer
+set -uo pipefail
+IN="$(cat)"
+[[ -n "${FAKE_SQLPLUS_SEEN:-}" ]] && printf 'argv=%s\n%s\n' "$*" "$IN" > "$FAKE_SQLPLUS_SEEN"
+while [[ -n "${FAKE_SQLPLUS_BLOCK:-}" && -e "$FAKE_SQLPLUS_BLOCK" ]]; do sleep 0.05; done
+if [[ -n "${FAKE_SQLPLUS_RC:-}" ]]; then
+    printf 'ERROR:\nORA-01017: invalid username/password; logon denied\n'
+    exit "$FAKE_SQLPLUS_RC"
+fi
+if [[ -n "${FAKE_SQLPLUS_OUT:-}" ]]; then cat "$FAKE_SQLPLUS_OUT"; exit 0; fi
+cat <<'JSON'
+Session altered.
+
+{"schema":1,"db_now":"2026-01-02 11:07:09","dbid":"42","dbid_list":"42","dbid_skipped":"7","hours":[
+ ["2026-01-01 23",1,0,1,400]
+,["2026-01-02 09",4,1,1,0]
+,["2026-01-02 10",1,0,0,25]
+],"db_end":"2026-01-02 11:07:12"}
+JSON

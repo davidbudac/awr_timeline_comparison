@@ -281,6 +281,49 @@ class RecordThinningTest(unittest.TestCase):
         self.assertIsNotNone(records.load_record(self.data_dir, "d_only"))
         self.assertTrue(f_detail.exists())
 
+    def _single(self, run_id, alias="prod_east", age_days=0, state=records.STATE_SUCCESS, **fields):
+        rec = records.new_record(run_id, records.KIND_SINGLE, "manual", alias=alias)
+        started = self.now - age_days * 86400
+        report = self.reports_dir / ("awr_trend_X_1_2_run%s.html" % run_id)
+        report.write_text("x", encoding="utf-8")
+        rec.update(started_at=started, queued_at=started, state=state, report_path="reports/" + report.name, **fields)
+        records.save_record(self.data_dir, rec)
+        return report
+
+    def test_single_reports_newest_n_per_alias_or_young(self):
+        east = [self._single("e%d" % i, age_days=40 + i) for i in range(4)]
+        west = self._single("w0", alias="prod_west", age_days=300)
+        failed = self._single("x0", age_days=39, state=records.STATE_FAILED)
+        self._prune(keep_single_per_alias=2, keep_days=30)
+        self.assertEqual([p.exists() for p in east], [True, True, False, False])
+        self.assertTrue(west.exists())
+        self.assertFalse(failed.exists(), "a failed run does not count as a report")
+        self.assertTrue(records.load_record(self.data_dir, "e2")["artifacts_pruned"])
+        young = [self._single("y%d" % i, age_days=i) for i in range(4)]
+        self._prune(keep_single_per_alias=1, keep_days=30)
+        self.assertTrue(all(p.exists() for p in young))
+
+    def test_keep_flag_survives_every_limit(self):
+        kept = self._single("k", age_days=900, keep=True)
+        other = self._single("o", age_days=800)
+        self._single("n", age_days=1)
+        for i in range(3):
+            self._fleet("f%d" % i, i, str(50 + i))
+        self._prune(keep_single_per_alias=1, keep_days=0, keep_run_records=1, keep_fleet_runs=1)
+        self.assertTrue(kept.exists())
+        self.assertTrue(records.load_record(self.data_dir, "k")["keep"])
+        self.assertFalse(other.exists())
+        self.assertIsNone(records.load_record(self.data_dir, "o"))
+        self.assertIsNotNone(records.load_record(self.data_dir, "n"), "newest of the alias")
+
+    def test_kept_single_reports_do_not_push_out_fleet_runs(self):
+        _, folder = self._fleet("f", 10, "60")
+        for i in range(5):
+            self._single("s%d" % i, age_days=i)
+        self._prune(keep_single_per_alias=5, keep_run_records=1)
+        self.assertTrue(folder.is_dir())
+        self.assertEqual(len(records.list_records(self.data_dir)), 6)
+
 
 if __name__ == "__main__":
     unittest.main()

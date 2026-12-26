@@ -1,11 +1,13 @@
-"""Run records: JSON-on-disk state for every fleet/detail job, plus the
-tolerant parser for run_awr_fleet.sh's stdout summary.
+"""Run records: JSON-on-disk state for every fleet/detail/single job, plus the
+tolerant parsers for run_awr_fleet.sh's stdout summary and for what a
+single-DB run leaves behind (report line, findings block).
 
 Every record transition is a full-file atomic write (tempfile + os.replace)
 so a crash mid-write can never leave a half-written / corrupt record --
 readers either see the old value or the new one, never a torn file.
 """
 
+import datetime
 import json
 import os
 import re
@@ -28,6 +30,8 @@ TERMINAL_STATES = frozenset([STATE_SUCCESS, STATE_PARTIAL, STATE_FAILED, STATE_S
 
 KIND_FLEET = "fleet"
 KIND_DETAIL = "detail"
+KIND_SINGLE = "single"
+KIND_PROBE = "probe"  # snapshot calendar, see snapcal.py
 
 _counter = 0
 
@@ -53,9 +57,9 @@ def new_record(run_id, kind, trigger, alias=None, params=None):
     now = time.time()
     return {
         "run_id": run_id,
-        "kind": kind,  # 'fleet' | 'detail'
+        "kind": kind,  # 'fleet' | 'detail' | 'single' | 'probe'
         "trigger": trigger,  # 'schedule' | 'manual'
-        "alias": alias,  # only for kind='detail'
+        "alias": alias,  # every kind but 'fleet'
         "state": STATE_QUEUED,
         "queued_at": now,
         "started_at": None,
@@ -67,6 +71,9 @@ def new_record(run_id, kind, trigger, alias=None, params=None):
         "wrapper_run_id": None,
         "workdir": None,
         "databases": [],
+        "findings": None,  # only for kind='single', see read_findings()
+        "db_last": None,  # kind='single': see last_db_time()
+        "keep": False,  # kind='single': retention leaves the report alone
         "error": None,
         "warnings": [],
     }
@@ -116,14 +123,16 @@ def list_records(data_dir):
     return out
 
 
-def recover_stuck_running(data_dir):
-    """Startup recovery: any record left in 'running' (server died mid-run)
-    flips to 'failed'. Returns the list of run_ids that were recovered."""
+def recover_unfinished(data_dir):
+    """Startup recovery: the queue is only in memory, so nothing will finish a
+    record left in 'running' or 'queued' by the previous server. Both flip to
+    'failed'. Returns the list of run_ids that were recovered."""
     recovered = []
     for rec in list_records(data_dir):
-        if rec.get("state") == STATE_RUNNING:
+        if rec.get("state") in (STATE_RUNNING, STATE_QUEUED):
+            queued = rec["state"] == STATE_QUEUED
             rec["state"] = STATE_FAILED
-            rec["error"] = "server restarted mid-run"
+            rec["error"] = "not started: the server was restarted" if queued else "server restarted mid-run"
             rec["ended_at"] = rec.get("ended_at") or time.time()
             if rec.get("started_at"):
                 rec["duration_s"] = rec["ended_at"] - rec["started_at"]
@@ -259,3 +268,109 @@ def detail_report_filename(alias, wrapper_run_id, report_path=None):
 def fleet_workdir_name(wrapper_run_id):
     """reports/fleet_work_<wrapper_run_id>/ -- port of run_awr_fleet.sh:1131."""
     return "fleet_work_%s" % (wrapper_run_id,)
+
+
+# ---------------------------------------------------------------------------
+# Single-DB runs (run_awr_trend.sh)
+# ---------------------------------------------------------------------------
+
+# awr_trend.sql and awr_explorer.sql, after SPOOL OFF:
+# "PROMPT  Report written to: ~report_path".
+_TREND_REPORT_RE = re.compile(r"\s*Report written to:\s+(reports/awr_(?:trend|explorer)_[A-Za-z0-9._-]+\.html)\s*")
+
+# awr_trend.sql prints one before each section and one after the last.
+_PROGRESS_RE = re.compile(r"^\[awr_trend ([01]\d|2[0-3]):([0-5]\d):([0-5]\d)\.\d{3}\] ", re.MULTILINE | re.ASCII)
+_WRAPPER_RUN_ID_RE = re.compile(r"([0-9]{4})([0-9]{2})([0-9]{2})([0-9]{2})([0-9]{2})([0-9]{2})[0-9]{3}")
+
+# sql/07_summary.sql prints the block at the start of a line.
+_FINDINGS_RE = re.compile(
+    r'^<script type="application/json" id="awr-findings">(.*?)</script>', re.DOTALL | re.MULTILINE
+)
+
+
+def parse_trend_report_path(text):
+    """The report path run_awr_trend.sh announced, or None."""
+    path = None
+    for line in text.splitlines():
+        m = _TREND_REPORT_RE.fullmatch(line)
+        if m:
+            path = m.group(1)
+    return path
+
+
+def _reject_constant(name):
+    raise ValueError("%s is not valid JSON" % name)
+
+
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _made_at(run_id):
+    """The report's run_id is the clock of the database when the run began,
+    'YYYYMMDDHH24MISSFF3'. None when it is anything else."""
+    m = _WRAPPER_RUN_ID_RE.fullmatch(run_id) if isinstance(run_id, str) else None
+    return "%s-%s-%s %s:%s:%s" % m.groups() if m else None
+
+
+def last_db_time(log_text, made_at):
+    """The database time of the last progress line in the log of a single run,
+    cut to the second, or None. The lines have no date: it starts at `made_at`
+    and goes on by a day whenever the time of day falls back."""
+    try:
+        last = datetime.datetime.strptime(made_at, "%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError):
+        return None
+    found = False
+    for h, m, s in _PROGRESS_RE.findall(log_text):
+        when = last.replace(hour=int(h), minute=int(m), second=int(s))
+        last = when if when >= last else when + datetime.timedelta(days=1)
+        found = True
+    return last.isoformat(" ") if found else None
+
+
+def parse_findings(html_text):
+    """What the run record keeps of a report's awr-findings block (schema 1).
+
+    Returns None unless there is exactly one block, it is schema 1 and every
+    field used here has the documented type: a half-read block is not shown.
+    """
+    blocks = _FINDINGS_RE.findall(html_text)
+    if len(blocks) != 1:
+        return None
+    try:
+        data = json.loads(blocks[0], parse_constant=_reject_constant)
+        if not _is_int(data["schema"]) or data["schema"] != 1:
+            return None
+        report, counts = data["report"], data["counts"]
+        out = {
+            "db_name": report["db_name"],
+            "dbid": report["dbid"],
+            "target_end": report["target_end"],
+            "made_at": _made_at(report.get("run_id")),
+            "counts": {k: counts[k] for k in ("cards", "large", "moderate")},
+            "cards": [
+                {"label": c["label"], "severity": c["severity"], "impact_aas": c["impact_aas"]}
+                for c in data["cards"]
+            ],
+        }
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return None
+    strings = [out["db_name"], out["target_end"]]
+    ints = [out["dbid"]] + list(out["counts"].values())
+    for c in out["cards"]:
+        strings += [c["label"], c["severity"]]
+        impact = c["impact_aas"]
+        if impact is not None and not _is_int(impact) and not isinstance(impact, float):
+            return None
+    if not all(isinstance(s, str) for s in strings) or not all(_is_int(i) for i in ints):
+        return None
+    return out
+
+
+def read_findings(report_file):
+    try:
+        text = Path(report_file).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return parse_findings(text)

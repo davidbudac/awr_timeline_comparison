@@ -1,0 +1,120 @@
+--- a/sql/14_segment_io.sql
++++ b/sql/14_segment_io.sql
+@@ -129,7 +129,7 @@
+         -- once per snap row.
+         seg_raw AS (
+             SELECT w.week_offset,
+-                   ss.dbid, ss.ts#, ss.obj#, ss.dataobj#,
++                   ss.dbid, ss.con_dbid, ss.ts#, ss.obj#, ss.dataobj#,
+                    SUM(NVL(ss.physical_reads_delta, 0))          AS phys_reads,
+                    SUM(NVL(ss.physical_writes_delta, 0))         AS phys_writes,
+                    SUM(NVL(ss.physical_read_requests_delta, 0))  AS read_reqs,
+@@ -139,7 +139,7 @@
+                 ON ss.dbid = w.dbid
+                AND ss.snap_id BETWEEN w.begin_snap_id + 1 AND w.end_snap_id
+                AND ss.instance_number = w.instance_number
+-            GROUP BY w.week_offset, ss.dbid, ss.ts#, ss.obj#, ss.dataobj#
++            GROUP BY w.week_offset, ss.dbid, ss.con_dbid, ss.ts#, ss.obj#, ss.dataobj#
+         ),
+         -- Name lookup is deduped to one row per (dbid, ts#, obj#, dataobj#):
+         -- the underlying WRH$ table is additionally keyed by con_dbid, so a
+@@ -148,13 +148,13 @@
+         -- and selecting ROWID raises ORA-01445 (same caveat as the
+         -- dba_hist_sqltext lookups in section 06).
+         obj_names AS (
+-            SELECT dbid, ts#, obj#, dataobj#, owner, object_name,
++            SELECT dbid, con_dbid, ts#, obj#, dataobj#, owner, object_name,
+                    subobject_name, tablespace_name, object_type
+             FROM (
+-                SELECT o.dbid, o.ts#, o.obj#, o.dataobj#, o.owner,
++                SELECT o.dbid, o.con_dbid, o.ts#, o.obj#, o.dataobj#, o.owner,
+                        o.object_name, o.subobject_name, o.tablespace_name,
+                        o.object_type,
+-                       ROW_NUMBER() OVER (PARTITION BY o.dbid, o.ts#, o.obj#,
++                       ROW_NUMBER() OVER (PARTITION BY o.dbid, o.con_dbid, o.ts#, o.obj#,
+                                           o.dataobj# ORDER BY NULL) AS rn
+                 FROM   dba_hist_seg_stat_obj o
+                 WHERE  o.dbid IN (~dbid_list)
+@@ -172,6 +172,7 @@
+             FROM   seg_raw r
+             LEFT JOIN obj_names o
+                 ON o.dbid     = r.dbid
++               AND o.con_dbid = r.con_dbid
+                AND o.ts#      = r.ts#
+                AND o.obj#     = r.obj#
+                AND o.dataobj# = r.dataobj#
+@@ -447,7 +448,7 @@
+         ,
+         seg_raw AS (
+             SELECT w.week_offset,
+-                   ss.dbid, ss.ts#, ss.obj#, ss.dataobj#,
++                   ss.dbid, ss.con_dbid, ss.ts#, ss.obj#, ss.dataobj#,
+                    SUM(NVL(ss.physical_reads_delta, 0))          AS phys_reads,
+                    SUM(NVL(ss.physical_writes_delta, 0))         AS phys_writes,
+                    SUM(NVL(ss.physical_read_requests_delta, 0))  AS read_reqs,
+@@ -457,16 +458,16 @@
+                 ON ss.dbid = w.dbid
+                AND ss.snap_id BETWEEN w.begin_snap_id + 1 AND w.end_snap_id
+                AND ss.instance_number = w.instance_number
+-            GROUP BY w.week_offset, ss.dbid, ss.ts#, ss.obj#, ss.dataobj#
++            GROUP BY w.week_offset, ss.dbid, ss.con_dbid, ss.ts#, ss.obj#, ss.dataobj#
+         ),
+         -- Same deduped name lookup as the per-segment cursor above (the
+         -- WRH$ table is additionally keyed by con_dbid; ORDER BY NULL to
+         -- stay PDB-join-view-safe).
+         obj_names AS (
+-            SELECT dbid, ts#, obj#, dataobj#, object_type
++            SELECT dbid, con_dbid, ts#, obj#, dataobj#, object_type
+             FROM (
+-                SELECT o.dbid, o.ts#, o.obj#, o.dataobj#, o.object_type,
+-                       ROW_NUMBER() OVER (PARTITION BY o.dbid, o.ts#, o.obj#,
++                SELECT o.dbid, o.con_dbid, o.ts#, o.obj#, o.dataobj#, o.object_type,
++                       ROW_NUMBER() OVER (PARTITION BY o.dbid, o.con_dbid, o.ts#, o.obj#,
+                                           o.dataobj# ORDER BY NULL) AS rn
+                 FROM   dba_hist_seg_stat_obj o
+                 WHERE  o.dbid IN (~dbid_list)
+@@ -479,6 +480,7 @@
+             FROM   seg_raw r
+             LEFT JOIN obj_names o
+                 ON o.dbid     = r.dbid
++               AND o.con_dbid = r.con_dbid
+                AND o.ts#      = r.ts#
+                AND o.obj#     = r.obj#
+                AND o.dataobj# = r.dataobj#
+--- a/sql/17_narrative.sql
++++ b/sql/17_narrative.sql
+@@ -415,21 +415,21 @@
+                 @@sql/lib/windows_cte.sql
+                 ,
+                 ns_raw AS (
+-                    SELECT w.week_offset, ss.dbid, ss.ts#, ss.obj#, ss.dataobj#,
++                    SELECT w.week_offset, ss.dbid, ss.con_dbid, ss.ts#, ss.obj#, ss.dataobj#,
+                            SUM(NVL(ss.physical_reads_delta, 0)) AS phys_reads
+                     FROM   valid_windows w
+                     JOIN   dba_hist_seg_stat ss
+                         ON ss.dbid = w.dbid
+                        AND ss.snap_id BETWEEN w.begin_snap_id + 1 AND w.end_snap_id
+                        AND ss.instance_number = w.instance_number
+-                    GROUP BY w.week_offset, ss.dbid, ss.ts#, ss.obj#, ss.dataobj#
++                    GROUP BY w.week_offset, ss.dbid, ss.con_dbid, ss.ts#, ss.obj#, ss.dataobj#
+                 ),
+                 ns_names AS (
+-                    SELECT dbid, ts#, obj#, dataobj#, owner, object_name, subobject_name
++                    SELECT dbid, con_dbid, ts#, obj#, dataobj#, owner, object_name, subobject_name
+                     FROM (
+-                        SELECT o.dbid, o.ts#, o.obj#, o.dataobj#,
++                        SELECT o.dbid, o.con_dbid, o.ts#, o.obj#, o.dataobj#,
+                                o.owner, o.object_name, o.subobject_name,
+-                               ROW_NUMBER() OVER (PARTITION BY o.dbid, o.ts#,
++                               ROW_NUMBER() OVER (PARTITION BY o.dbid, o.con_dbid, o.ts#,
+                                    o.obj#, o.dataobj# ORDER BY NULL) AS rn
+                         FROM   dba_hist_seg_stat_obj o
+                         WHERE  o.dbid IN (~dbid_list)
+@@ -445,6 +445,7 @@
+                     FROM   ns_raw r
+                     LEFT JOIN ns_names o
+                         ON o.dbid     = r.dbid
++                       AND o.con_dbid = r.con_dbid
+                        AND o.ts#      = r.ts#
+                        AND o.obj#     = r.obj#
+                        AND o.dataobj# = r.dataobj#

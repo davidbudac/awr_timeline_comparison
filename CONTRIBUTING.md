@@ -8,7 +8,8 @@ few rules here are unusual. Read this before changing anything under `sql/`.
 
 ```sh
 ./tools/check.sh      # what CI runs: lint.sh, bash -n, Python parse,
-                      # server unit tests, client JS unit tests (no DB needed)
+                      # server unit tests, client JS unit tests,
+                      # repository tools (no DB needed)
 ```
 
 If you changed a section's markup or client script, also regenerate the
@@ -37,7 +38,9 @@ smoke test that works on any generated report but a tidy one,
 - **Read-only.** The driver and every numbered section issue `SELECT` only:
   no DDL, DML, `COMMIT` or scratch schema. Shared SQL lives in `@@`-included
   files under `sql/lib/`, or in a `BULK COLLECT`-ed collection inside one
-  section.
+  section. Only two directories write to a database, both optional and never
+  part of a report run: `side/` (AWR baselines) and `repo/` (the repository
+  database, never a source).
 - **The preflight check knows the grants.** `sql/check/main.sql` tests the
   views that REFERENCE.md lists under "Grants"; change both together (lint
   check 36).
@@ -50,10 +53,23 @@ smoke test that works on any generated report but a tidy one,
   New visual components are inline SVG / CSS.
 - **The fleet report never edits single-DB files.** Fleet code lives only in
   `run_awr_fleet.sh`, `awr_fleet_extract.sql`, `sql/fleet/` and
-  `sql/lib/templates/fleet/`; `server/` only shells out to the wrappers.
+  `sql/lib/templates/fleet/`.
   Each per-DB fleet fragment ends with an `<!-- AWR-DB: <alias> OK -->`
   sentinel and carries byte-exact `<!-- FLEET-COUNTS ... -->` comments that
   `run_awr_fleet.sh` parses for scoring: change both sides together.
+- **The server edits no generator file.** `server/` makes reports only by
+  running the wrappers. It owns exactly one SQL file, `server/sql/probe.sql`
+  (the snapshot calendar, and the pull state of a repository reader): SELECT
+  only, no grant beyond the report's, and it includes
+  `sql/lib/dbid_resolve.sql` instead of copying its rule.
+- **The repository changes no report and never writes to a source.** `repo/`
+  holds all its DDL and DML and runs only in the repository database; sources
+  are read over a link. `repo/source_user.sql`, which makes the account for that
+  link, is the one script a DBA runs on a source. When a
+  section starts to read another `DBA_HIST_*` view, add it to
+  `repo/ddl/views.conf`, run `tools/gen_repo_ddl.sh --columns <connect>` against
+  a 19c database and add the grant to `repo/source_user.sql` (lint check 39).
+  Test with `repo/test/run_tests.sh` (needs a database).
 - **Portable shell.** The wrappers run on AIX / Solaris DB hosts: no
   GNU-only flags (`grep -o`, `sed -E`, `find -maxdepth`, `tar -z`,
   unguarded `date -d`). `lint.sh` checks for them.
