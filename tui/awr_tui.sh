@@ -4,7 +4,7 @@
 # and single-database reports, follow their logs, get the finished files.
 # See tui/README.md.
 #
-# Usage:
+# Usage (press ? inside for help):
 #   tui/awr_tui.sh [-f <fleet.conf>]
 #   tui/awr_tui.sh --help
 #
@@ -56,6 +56,24 @@ ago() {
     fi
     printf -v "$1" '%s' "$__t"
 }
+
+MONTHS=(x Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec)
+# day_time <var> YYYYMMDDHHMM -- "today 17:31", "yesterday 17:31", "24 Dec 17:31"
+day_time() {
+    local __now __a __b __d
+    printf -v __now '%(%Y%m%d%H%M)T' -1
+    civil_minutes __a "$2"; civil_minutes __b "$__now"
+    case $((__b / 1440 - __a / 1440)) in
+        0) __d=today ;;
+        1) __d=yesterday ;;
+        *) if [[ "${2:0:4}" == "${__now:0:4}" ]]; then __d="$((10#${2:6:2})) ${MONTHS[10#${2:4:2}]}"
+           else __d="${2:0:4}-${2:4:2}-${2:6:2}"; fi ;;
+    esac
+    printf -v "$1" '%s %s:%s' "$__d" "${2:8:2}" "${2:10:2}"
+}
+
+# count_of <var> <number> <noun> -- "1 day", "4 days"
+count_of() { if [[ "$2" == 1 ]]; then printf -v "$1" '1 %s' "$3"; else printf -v "$1" '%s %ss' "$2" "$3"; fi; }
 
 # fmt_secs <var> <seconds>
 fmt_secs() {
@@ -278,62 +296,68 @@ list_templates() {  # list_templates <var> [fleet]
 _window_fields() {
     _group 'Window'
     _text target_end 'Window end' AUTO target_end '' 'AUTO = the last full hour, or YYYY-MM-DD HH:MM (24-hour clock)'
-    _text win_hours 'Width, hours' 1 posdec '' 'Fractions work: 0.25 = 15 minutes'
+    _text win_hours 'Window length, h' 1 posdec '' 'Hours. Fractions work: 0.25 = 15 minutes'
     _group 'Compared with'
-    _text weeks_back 'Prior windows' 4 posint '' 'How many earlier windows; at least 3 usable ones are needed for a score'
-    _text step 'Every' 1 posdec '' 'Distance between two windows, in the unit below'
-    _choice step_unit 'Unit' w 'h,d,w' '' 'h = hours, d = days, w = weeks'
+    _text weeks_back 'Earlier windows' 4 posint '' 'How many earlier windows; at least 3 usable ones are needed for a score'
+    _text step 'One every' 1 posdec '' 'Distance between two windows, in the unit below'
+    _choice step_unit 'Unit' w 'h,d,w' '' 'Of the distance above'
 }
 
-form_open() {  # form_open single <alias> | form_open fleet <databases> [detail]
-    local tpl all_tpl key
+form_fields() {  # form_fields single | fleet -- the rows and their defaults
+    local tpl all_tpl
     F_ROWS=(); F_LABEL=(); F_OPTS=(); F_CHECK=(); F_EMPTY=(); F_HELP=(); F_VAL=(); F_DEF=(); F_ERR=()
-    FORM_KIND="$1"; FORM_ALIAS=''
     list_templates tpl
     if [[ "$1" == single ]]; then
-        FORM_ALIAS="$2"
         _choice preset 'Preset' '' 'weeks,hours,days,fast' 'own values' 'Sets window, comparison and SQL Monitor; the rest stays as it is'
         _window_fields
         _group 'Report'
-        _choice report 'Report' explorer 'explorer,classic' '' 'explorer = weeks of AWR in the file, compare in the page; classic = this one comparison, scored in the database'
-        _text history_days 'History, days' 58 history_days '' 'Explorer only: days of AWR to load, 1 to 3660'
+        _choice report 'Report' explorer 'explorer,classic' '' 'explorer = weeks of AWR, compare in the page; classic = only this comparison'
+        _text history_days 'Days of history' 58 history_days '' 'Explorer only: days of AWR to load, 1 to 3660'
         _choice template 'Template' comprehensive "$tpl" '' 'Which metrics and waits to show'
-        _text top_n 'Top N' 10 posint '' 'Rows per ranking (Top SQL, waits)'
+        _text top_n 'Rows per ranking' 10 posint '' 'Top N: how many statements, waits, ... to list'
         _text inst_num 'RAC instance' 0 nonneg '' '0 = all instances together'
-        _text dbids 'DBIDs' '' dbids 'automatic' 'Which AWR history to read, one DBID or a comma list'
-        _choice sqlmon 'SQL Monitor' Y 'Y,N' '' 'N skips the section; reading it can take minutes'
+        _text dbids 'Database IDs' '' dbids 'automatic' 'DBID: which AWR history to read, one or a comma list'
+        _choice sqlmon 'SQL Monitor' Y 'Y,N' '' '"no" skips the section; reading it can take minutes'
         _text profile_days 'Day profile' 0 nonneg '' '0 = off; N scores each of the last 24 hours against the same hour of N prior days'
         _group 'Markers'
         _text markers 'Markers' '' markers 'none' 'YYYY-MM-DD HH:MM|label;;YYYY-MM-DD HH:MM|label'
         _text marker_file 'Marker file' '' sql_file 'none' 'A file like markers.example.sql; wins over the line above'
         _group 'File'
         _choice design 'Look' '' ',tidy,classic,quiet,dashboard' "the report's own" 'tidy is for the explorer report only'
-        _text echarts 'ECharts' 'vendor/echarts.min.js' echarts 'public CDN' 'A file goes into the report, which then needs no network; or an http(s) address'
-        _choice archive 'Archive' '' ',auto,zip,tgz,tar' 'no' 'Also pack the finished report'
+        _text echarts 'Chart library' 'vendor/echarts.min.js' echarts 'public CDN' 'ECharts. A file goes into the report, which then needs no network; or an http(s) address'
+        _choice archive 'Pack it, too' '' ',auto,zip,tgz,tar' 'no' 'Also make an archive of the finished report'
     else
         list_templates all_tpl none
         _group 'Databases'
         _text databases 'Databases' '' databases 'all in fleet.conf' 'Comma list; or mark them with Space in the list of databases'
         _window_fields
         _group 'Report'
-        _text top_n 'Top N' 10 posint '' 'Rows per ranking'
+        _text top_n 'Rows per ranking' 10 posint '' 'Top N: how many statements, waits, ... to list'
         _choice template 'Template' fleet "$all_tpl" '' 'FLEET_TEMPLATE: what the fleet report shows per database'
         _text profile_days 'Day profile' 0 nonneg '' 'FLEET_PROFILE_DAYS: 0 = off; N scores each of the last 24 hours against N prior days'
         _text markers 'Markers' '' markers 'none' 'YYYY-MM-DD HH:MM|label;;YYYY-MM-DD HH:MM|label'
         _text marker_file 'Marker file' '' file 'none' 'MARKER_FILE: one YYYY-MM-DD HH:MM|label per line; wins over the line above'
         _group 'Detailed reports'
-        _choice detail 'Make them for' '' ',all,none' 'as in fleet.conf' 'FLEET_DETAIL: a full report per database next to the fleet report'
-        _choice detail_template 'Template' comprehensive "$tpl" '' 'FLEET_DETAIL_TEMPLATE'
-        _choice detail_design 'Look' classic 'classic,quiet,dashboard' '' 'FLEET_DETAIL_DESIGN'
-        _choice detail_sqlmon 'SQL Monitor' Y 'Y,N' '' 'FLEET_DETAIL_SQLMON: N skips the section; reading it can take minutes'
-        _text detail_echarts 'ECharts' '' detail_echarts 'inside the file' 'FLEET_DETAIL_ECHARTS: empty, cdn, an http(s) address or a file'
-        _text detail_timeout 'Limit, seconds' 3600 nonneg '' 'FLEET_DETAIL_TIMEOUT per database, 0 = none; needs timeout or gtimeout on PATH'
+        _choice detail 'Detailed reports' '' ',all,none' 'as in fleet.conf' 'FLEET_DETAIL: a full report per database next to the fleet report'
+        _choice detail_template 'Detail template' comprehensive "$tpl" '' 'FLEET_DETAIL_TEMPLATE: which metrics and waits to show'
+        _choice detail_design 'Detail look' classic 'classic,quiet,dashboard' '' 'FLEET_DETAIL_DESIGN: the look of the detailed reports'
+        _choice detail_sqlmon 'Detail SQL Monitor' Y 'Y,N' '' 'FLEET_DETAIL_SQLMON: "no" skips the section; reading it can take minutes'
+        _text detail_echarts 'Detail charts' '' detail_echarts 'inside the file' 'FLEET_DETAIL_ECHARTS, the chart library: empty, cdn, an http(s) address or a file'
+        _text detail_timeout 'Detail limit, sec' 3600 nonneg '' 'FLEET_DETAIL_TIMEOUT per database, 0 = none; needs timeout or gtimeout on PATH'
         _group 'Run'
-        _text par 'In parallel' 4 posint '' 'FLEET_PAR: databases read at the same time'
-        _text timeout 'Limit, seconds' 900 posint '' 'FLEET_TIMEOUT per database; needs timeout or gtimeout on PATH'
-        _choice keep_work 'Keep work files' 0 '0,1' '' 'FLEET_KEEP_WORK: 1 keeps reports/fleet_work_<id>/ after a clean run'
-        _choice archive 'Archive' '' ',auto,zip,tgz,tar' 'no' 'FLEET_ARCHIVE: also pack the folder of the run'
-        F_DEF[databases]="$2"; F_DEF[detail]="${3:-}"
+        _text par 'At the same time' 4 posint '' 'FLEET_PAR: databases read at the same time'
+        _text timeout 'Time limit, sec' 900 posint '' 'FLEET_TIMEOUT per database; needs timeout or gtimeout on PATH'
+        _choice keep_work 'Keep work files' 0 '0,1' '' 'FLEET_KEEP_WORK: "yes" keeps reports/fleet_work_<id>/ after a clean run'
+        _choice archive 'Pack it, too' '' ',auto,zip,tgz,tar' 'no' 'FLEET_ARCHIVE: also make an archive of the folder of the run'
+    fi
+}
+
+form_open() {  # form_open single <alias> | form_open fleet <databases> [detail]
+    local key
+    form_fields "$1"
+    FORM_KIND="$1"; FORM_ALIAS=''
+    if [[ "$1" == single ]]; then FORM_ALIAS="$2"
+    else F_DEF[databases]="$2"; F_DEF[detail]="${3:-}"
     fi
     for key in "${!F_LABEL[@]}"; do F_VAL[$key]="${F_DEF[$key]}"; done
     [[ "$1" == single ]] && preset_name
@@ -361,6 +385,43 @@ preset_name() {  # which preset the values are, if any
     for p in weeks hours days fast; do
         [[ "$now ${F_VAL[weeks_back]} ${F_VAL[step_unit]} ${F_VAL[sqlmon]}" == "AUTO 1 1 ${PRESET[$p]}" ]] && F_VAL[preset]="$p"
     done
+}
+
+# show_value <var> <key> <value> -- the value as the screens show it
+show_value() {
+    local __v="$3"
+    case "$2:$3" in
+        preset:?*) __v="${PRESET_LABEL[$3]}" ;;
+        step_unit:h) __v=hours ;; step_unit:d) __v=days ;; step_unit:w) __v=weeks ;;
+        sqlmon:Y|detail_sqlmon:Y|keep_work:1) __v=yes ;;
+        sqlmon:N|detail_sqlmon:N|keep_work:0) __v=no ;;
+        detail:all) __v='all databases' ;;
+        *:) __v="(${F_EMPTY[$2]:-})" ;;
+    esac
+    printf -v "$1" '%s' "$__v"
+}
+
+# say_window <var> <end> <hours> <how many> <step> <unit> -- the comparison as
+# a sentence
+say_window() {
+    local __what __with __n __u
+    if   [[ "$2" == AUTO && "$3" == 1 ]]; then __what='The last full hour'
+    elif [[ "$2" == AUTO ]]; then __what="The $3 h ending with the last full hour"
+    else __what="The $3 h before $2"
+    fi
+    case "$6" in h) __u=hour ;; d) __u=day ;; *) __u=week ;; esac
+    if [[ "$5" != 1 ]]; then
+        count_of __n "$4" 'earlier window'
+        __with="$__n, one every $5 ${__u}s"
+    elif [[ "$6" == h && "$3" == 1 ]]; then
+        count_of __n "$4" hour; __with="the $__n before it"
+    elif [[ "$6" == h ]]; then
+        count_of __n "$4" 'earlier window'; __with="$__n, one every hour"
+    elif [[ "$4" == 1 ]]; then __with="the same time one $__u earlier"
+    else __with="the same time on each of the $4 ${__u}s before"
+         [[ "$6" == w ]] && __with="the same time in each of the $4 weeks before"
+    fi
+    printf -v "$1" '%s, compared with %s.' "$__what" "$__with"
 }
 
 form_check() {  # form_check <key> -- validates and normalizes one value
@@ -686,7 +747,8 @@ load_reports() {
     done < <(printf '%s\n' "${rows[@]}" | sort -r)
 }
 
-# The newest fleet result of each database: "3|0 crit 1 warn" or "ERROR|why".
+# The newest fleet result of each database: "<crit>|<warn>|<score>|<ended>" or
+# "ERROR|<why>".
 declare -A SCORE=()
 load_scores() {
     local id line db ok_re='^([^[:space:]]+)[[:space:]]+OK[[:space:]]+score=([^[:space:]]+)[[:space:]]+crit=([^[:space:]]+)[[:space:]]+warn=([^[:space:]]+)'
@@ -697,7 +759,7 @@ load_scores() {
         while IFS= read -r line; do
             if   [[ "$line" =~ $ok_re ]]; then
                 db="${BASH_REMATCH[1]}"
-                [[ -n "${SCORE[$db]:-}" ]] || SCORE[$db]="${BASH_REMATCH[2]}|${BASH_REMATCH[3]} crit ${BASH_REMATCH[4]} warn"
+                [[ -n "${SCORE[$db]:-}" ]] || SCORE[$db]="${BASH_REMATCH[3]}|${BASH_REMATCH[4]}|${BASH_REMATCH[2]}|${R[$id.ended]:-}"
             elif [[ "$line" =~ $err_re ]]; then
                 db="${BASH_REMATCH[1]}"
                 [[ -n "${SCORE[$db]:-}" ]] || SCORE[$db]="ERROR|${BASH_REMATCH[2]}"
@@ -748,7 +810,7 @@ if [[ -n "${NO_COLOR:-}" ]]; then
 else
     RED=$'\033[31m' GREEN=$'\033[32m' YELLOW=$'\033[33m'
 fi
-BOLD=$'\033[1m' REV=$'\033[7m' OFF=$'\033[0m' CLEAR=$'\033[K'
+BOLD=$'\033[1m' DIM=$'\033[2m' REV=$'\033[7m' OFF=$'\033[0m' CLEAR=$'\033[K'
 
 term_size() {
     local s a
@@ -795,27 +857,92 @@ line() {
     fi
     FRAME+="$CLEAR"
 }
-# wrap_line <text> -- as many rows as it takes
-wrap_line() {
-    local s="$1" at=0
-    while :; do
-        line "${s:at:COLS_N-1}"
-        at=$((at + COLS_N - 1))
-        ((at < ${#s})) || return 0
-    done
+# A row of parts with their own style:
+#   row [1]                      starts it; 1 = the selected one
+#   part <text> [style] [width]  the text, cut or filled to the width
+#   row_end
+ROW_TEXT='' ROW_LEN=0 ROW_SEL=''
+row() { ROW_TEXT='' ROW_LEN=0 ROW_SEL=''; [[ -n "${1:-}" ]] && ROW_SEL="$REV"; return 0; }
+part() {
+    local s="${1//[[:cntrl:]]/ }" st="${2:-}" w="${3:-}" pad
+    if [[ -n "$w" ]]; then
+        if ((${#s} > w)); then
+            if ((w > 6)); then s="${s:0:w-2}.."; else s="${s:0:w}"; fi
+        fi
+        printf -v pad '%*s' $((w - ${#s})) ''; s+="$pad"
+    fi
+    s="${s:0:COLS_N-1-ROW_LEN}"
+    [[ -n "$s" ]] || return 0
+    ROW_LEN=$((ROW_LEN + ${#s}))
+    # The selected row is one even bar: colors would tear it to pieces.
+    st="${ROW_SEL:-$st}"
+    if [[ -n "$st" ]]; then ROW_TEXT+="$st$s$OFF"; else ROW_TEXT+="$s"; fi
 }
-rule() { local s; printf -v s '%*s' $((COLS_N - 1)) ''; line "${s// /-}"; }
+row_end() {
+    ((ROW >= LINES_N)) && return 0
+    [[ -n "$ROW_SEL" ]] && part '' '' $((COLS_N - 1 - ROW_LEN))
+    ((ROW > 0)) && FRAME+=$'\r\n'
+    ROW=$((ROW + 1))
+    FRAME+="$ROW_TEXT$CLEAR"
+}
+
+# fold_text <array> <text> <indent of the rows after the first> [width] --
+# appends rows, broken at a space where there is one
+fold_text() {
+    local -n __rows="$1"
+    local __s="$2" __w="${4:-$((COLS_N - 1))}" __cut
+    while ((${#__s} > __w)); do
+        __cut="${__s:0:__w+1}"
+        __cut="${__cut% *}"
+        # Nothing but the indent before the space, or no space at all.
+        ((${#__cut} > __w || ${#__cut} <= ${#3} + 10)) && __cut="${__s:0:__w}"
+        __rows+=("$__cut")
+        __s="${__s:${#__cut}}"
+        __s="$3${__s#"${__s%%[! ]*}"}"
+    done
+    __rows+=("$__s")
+}
+wrap_line() {  # wrap_line <text> -- as many rows as it takes
+    local s
+    local -a rows=()
+    fold_text rows "$1" ''
+    for s in "${rows[@]}"; do line "$s"; done
+}
+rule() { local s; printf -v s '%*s' $((COLS_N - 1)) ''; line "${s// /-}" "$DIM"; }
 fill_to() { while ((ROW < $1)); do line ''; done; }
 
 frame_start() { FRAME=$'\033[H'; ROW=0; }
-frame_end() {  # frame_end <keys>
+# frame_end <key> <what it does> ... -- the last two rows.  What does not fit
+# is left out, but never the last pair (the way out) nor "? Help".
+frame_end() {
+    local room n
+    local -a k=("$@") tail=()
+    if   ((ASKING)); then k=(y Yes n No)
+    elif [[ -n "$EDIT_ASK" ]]; then k=(Enter 'Take it' Ctrl-U Empty Esc Cancel)
+    fi
+    n=${#k[@]}
+    tail=("${k[n-2]}" "${k[n-1]}"); unset "k[n-1]" "k[n-2]"
+    ((ASKING)) || [[ -n "$EDIT_ASK$EDIT_KEY" || "$SCREEN" == help ]] || tail+=('?' Help)
     fill_to $((LINES_N - 2))
-    if [[ -n "$NOTE" ]]; then line "$NOTE" "$BOLD"; else line ''; fi
-    line "$1"
+    if [[ -n "$NOTE" ]]; then line "$NOTE" "$BOLD$YELLOW"; else line ''; fi
+    room=$((COLS_N - 6))
+    for n in "${tail[@]}"; do room=$((room - ${#n})); done
+    row
+    while ((${#k[@]})); do
+        n=$((${#k[0]} + ${#k[1]} + 4))
+        ((n <= room)) || break
+        room=$((room - n))
+        part "${k[0]}" "$BOLD"; part " ${k[1]}   "
+        k=("${k[@]:2}")
+    done
+    part "${tail[0]}" "$BOLD"; part " ${tail[1]}   "
+    ((${#tail[@]} > 2)) && { part "${tail[2]}" "$BOLD"; part " ${tail[3]}"; }
+    row_end
     [[ "$FRAME" == "$LAST_FRAME" ]] && return 0
     printf '%s' "$FRAME"
     LAST_FRAME="$FRAME"
 }
+ASKING=0
 
 # read_key [seconds] -- KEY is a character or a name (up, enter, esc, ...).
 # Returns 1 when nothing came.
@@ -846,7 +973,7 @@ read_key() {
                 A) KEY=up ;; B) KEY=down ;; C) KEY=right ;; D) KEY=left ;;
                 H|1~|7~) KEY=home ;; F|4~|8~) KEY=end ;;
                 5~) KEY=pgup ;; 6~) KEY=pgdn ;; 3~) KEY=delete ;;
-                Z) KEY=left ;;
+                Z) KEY=backtab ;;
                 *) KEY=other ;;
             esac ;;
         [[:cntrl:]]) KEY=other ;;
@@ -882,9 +1009,9 @@ scroll_to() {
 }
 
 ask_yes() {  # ask_yes <question>
-    NOTE="$1  y / n"
+    NOTE="$1"; ASKING=1
     draw
-    NOTE=''
+    NOTE=''; ASKING=0
     until read_key 60; do :; done
     [[ "$KEY" == [yY] ]]
 }
@@ -917,54 +1044,120 @@ alias_width() {
 }
 
 draw_head() {
-    local id n_run=0 n_wait=0 s
+    local id now='' n_wait=0 s len tab="$SCREEN" i
     for id in "${RUN[@]}"; do
-        case "${R[$id.state]}" in running) n_run=1 ;; queued) n_wait=$((n_wait + 1)) ;; esac
+        case "${R[$id.state]}" in running) now="$id" ;; queued) n_wait=$((n_wait + 1)) ;; esac
     done
-    s="AWR control center   $WHO"
-    ((n_run)) && s+='   1 running'
-    ((n_wait)) && s+="   $n_wait queued"
-    line "$s" "$BOLD"
-    s=' 1 Databases   2 Runs   3 Reports '
-    case "$SCREEN" in
-        dbs) s='[1 Databases]  2 Runs   3 Reports ' ;;
-        runs) s=' 1 Databases  [2 Runs]  3 Reports ' ;;
-        reports) s=' 1 Databases   2 Runs  [3 Reports]' ;;
-    esac
-    [[ -n "$NO_SQLPLUS" ]] && s+='   sqlplus is not on PATH: runs will fail'
-    line "$s"
+    row
+    part 'AWR control center' "$BOLD"; part "   $WHO   " "$DIM"
+    if [[ -n "$now" ]]; then
+        run_what s "$now"; run_length len "$now"
+        part "Running: $s, $len" "$YELLOW"
+    fi
+    ((n_wait)) && part "${now:+  }$n_wait waiting" "$YELLOW"
+    row_end
+    # A screen behind one of the three belongs to it.
+    [[ "$tab" == dbs || "$tab" == runs || "$tab" == reports ]] || tab="${BACK[0]:-dbs}"
+    row
+    i=0
+    for s in 'dbs Databases' 'runs Runs' 'reports Reports'; do
+        i=$((i + 1))
+        if [[ "${s%% *}" == "$tab" ]]; then part "[$i ${s#* }]" "$BOLD"; else part " $i ${s#* } "; fi
+        part ' '
+    done
+    [[ -n "$NO_SQLPLUS" ]] && part '  sqlplus is not on PATH: quit, run . oraenv' "$RED"
+    row_end
     rule
 }
 
+# busy_with <var> <database> -- what is going on for it, if anything
+busy_with() {
+    local __id __l
+    printf -v "$1" '%s' ''
+    for __id in "${RUN[@]}"; do
+        active "$__id" || continue
+        if [[ "${R[$__id.kind]}" == single ]]; then [[ "${R[$__id.alias]}" == "$2" ]] || continue
+        else [[ -z "${R[$__id.p.databases]:-}" || ",${R[$__id.p.databases]}," == *",$2,"* ]] || continue
+        fi
+        if [[ "${R[$__id.state]}" == queued ]]; then printf -v "$1" 'waiting to run'; continue; fi
+        run_length __l "$__id"
+        if [[ "${R[$__id.kind]}" == single ]]; then printf -v "$1" 'running, %s' "$__l"
+        else printf -v "$1" 'fleet run, %s' "$__l"; fi
+        return 0
+    done
+}
+
+# health <text var> <style var> <database> -- its newest fleet result in words
+health() {
+    local __c __w __s __e __t __st=''
+    IFS='|' read -r __c __w __s __e <<< "${SCORE[$3]:-}"
+    if   [[ -z "$__c" ]]; then __t='not checked yet'; __st="$DIM"
+    elif [[ "$__c" == ERROR ]]; then __t="failed: ${SCORE[$3]#*|}"; __st="$RED"
+    else
+        __t=''
+        [[ "$__c" == 0 ]] || { __t="$__c critical"; __st="$RED"; }
+        if [[ "$__w" != 0 ]]; then
+            count_of __w "$__w" warning
+            __t+="${__t:+, }$__w"; __st="${__st:-$YELLOW}"
+        fi
+        [[ -n "$__t" ]] || { __t='nothing unusual'; __st="$GREEN"; }
+        __t+=" (score $__s)"
+    fi
+    printf -v "$1" '%s' "$__t"; printf -v "$2" '%s' "$__st"
+}
+
 draw_dbs() {
-    local i db s mark score note rep when h=$((LINES_N - 6)) st w nw
+    local i db s st rep when busy sel h=$((LINES_N - 8)) w nw checked='' n
+    local -a list=()
     draw_head
-    alias_width w Database "${DB[@]}"
-    nw=$((COLS_N - w - 37)); ((nw < 16)) && nw=16; ((nw > 60)) && nw=60
-    printf -v s '   %-*s  %-*s %s' "$w" Database $((nw + 6)) 'Fleet score' 'Last report'
-    line "$s" "$BOLD"
     if [[ -n "$CONF_ERR" ]]; then
         line ''; line "  $CONF_ERR" "$RED"
-        line '  Copy fleet.conf.example to fleet.conf, or start with -f <file>.'
-        frame_end 'R read again   2 Runs   3 Reports   q Quit'
+        line ''; line '  Copy fleet.conf.example to fleet.conf and put one line per database in it:'
+        line '      name|connect string'
+        line '  Then press R. Another file: start with -f <file>.'
+        frame_end R 'Read it again' 2 Runs 3 Reports q Quit
         return
     fi
+    alias_width w Database "${DB[@]}"
+    nw=$((COLS_N - w - 38)); ((nw < 24)) && nw=24; ((nw > 46)) && nw=46
+    for s in "${SCORE[@]}"; do
+        s="${s##*|}"
+        [[ "$s" =~ ^[0-9]+$ ]] && ((s > ${checked:-0})) && checked="$s"
+    done
+    if [[ -n "$checked" ]]; then printf -v s '%(%Y%m%d%H%M)T' "$checked"; ago checked "$s"; checked=", $checked"; fi
+    row
+    part '' '' 6; part Database "$BOLD" $((w + 2)); part "Last fleet check$checked" "$BOLD" $((nw + 2)); part 'Last report' "$BOLD"
+    row_end
     scroll_to DB_TOP "$DB_SEL" "${#DB[@]}" "$h"
     for ((i = DB_TOP; i < ${#DB[@]} && i < DB_TOP + h; i++)); do
-        db="${DB[i]}"; mark=' '; st=''
-        [[ -n "${MARK[$db]:-}" ]] && mark='*'
-        score='-'; note=''
-        if [[ -n "${SCORE[$db]:-}" ]]; then
-            score="${SCORE[$db]%%|*}"; note="${SCORE[$db]#*|}"
-            [[ "$score" == ERROR ]] && st="$RED"
+        db="${DB[i]}"; sel=''
+        ((i == DB_SEL)) && sel=1
+        row "$sel"
+        part "${sel:+>}" '' 2
+        if [[ -n "${MARK[$db]:-}" ]]; then part '[x] ' "$BOLD"; else part '[ ] ' "$DIM"; fi
+        part "$db" "$BOLD" $((w + 2))
+        health s st "$db"
+        part "$s" "$st" "$nw"; part '  '
+        busy_with busy "$db"
+        rep="${REP_OF_DB[${db,,}]:-}"
+        if [[ -n "$busy" ]]; then part "$busy" "$YELLOW"
+        elif [[ -n "$rep" ]]; then ago when "${REP_TS[$rep]}"; part "$when"; part ", ${REP_KIND[$rep]}" "$DIM"
+        else part none "$DIM"
         fi
-        rep="${REP_OF_DB[${db,,}]:-}"; when='-'
-        if [[ -n "$rep" ]]; then ago when "${REP_TS[$rep]}"; printf -v when '%-9s%s' "${REP_KIND[$rep]}" "$when"; fi
-        printf -v s ' %s %-*s  %-5s %-*.*s %s' "$mark" "$w" "$db" "$score" "$nw" "$nw" "$note" "$when"
-        ((i == DB_SEL)) && st+="$REV"
-        line "$s" "$st"
+        row_end
     done
-    frame_end 'Enter Report  f Fleet run  d Detailed  Space Mark  o Its reports  q Quit'
+    fill_to $((LINES_N - 3))
+    db="${DB[DB_SEL]}"
+    marked s
+    IFS=, read -r -a list <<< "$s"
+    n=${#list[@]}
+    if   [[ "${SCORE[$db]:-}" == ERROR* ]]; then line "  $db: ${SCORE[$db]#*|}" "$RED"
+    elif ((n)); then line "  Marked: ${s//,/, }.  f and d run for these only."
+    elif ((${#RUN[@]} == 0)); then line '  Start here: Enter makes a report of one database, f checks all of them.' "$DIM"
+    else line ''
+    fi
+    if ((n)); then s="$n marked"; else s="all ${#DB[@]}"; fi
+    frame_end Enter Report f "Fleet, $s" d '+ details' Space Mark o 'Its reports' q Quit
 }
 
 marked() {  # marked <var> -- the marked databases in the order of fleet.conf
@@ -994,9 +1187,9 @@ key_dbs() {
 run_what() {
     local __s="${R[$2.alias]}" __d="${R[$2.p.databases]:-}"
     if [[ "${R[$2.kind]}" == fleet ]]; then
-        __s="fleet"
-        [[ "${R[$2.p.detail]}" == all ]] && __s='fleet + detail'
-        [[ -n "$__d" ]] && __s+=": $__d"
+        __s='fleet check'
+        [[ "${R[$2.p.detail]}" == all ]] && __s='fleet check with details'
+        if [[ -n "$__d" ]]; then __s+=": ${__d//,/, }"; else __s+=', all'; fi
     else
         __s+=" ${R[$2.p.report]}"
     fi
@@ -1012,13 +1205,56 @@ run_length() {  # run_length <var> <id>
 }
 
 run_result() {  # run_result <var> <id>
-    local __s="${R[$2.error]:-}"
-    if [[ "${R[$2.kind]}" == fleet && "${R[$2.state]}" == partial && -z "$__s" ]]; then
-        __s="${R[$2.n_ok]} ok, ${R[$2.n_err]} failed"
-    elif [[ "${R[$2.state]}" == ok && "${R[$2.kind]}" == fleet ]]; then
-        __s="${R[$2.n_ok]} ok"
+    local __s="${R[$2.error]:-}" __st="${R[$2.state]}"
+    if [[ "$__st" == running ]]; then run_step __s "$2"
+    elif [[ "$__st" == queued ]]; then __s='starts after the run before it'
+    elif [[ -n "$__s" ]]; then :
+    elif [[ "${R[$2.kind]}" == fleet && "$__st" == partial ]]; then __s="${R[$2.n_ok]} ok, ${R[$2.n_err]} failed"
+    elif [[ "${R[$2.kind]}" == fleet && "$__st" == ok ]]; then count_of __s "${R[$2.n_ok]}" database
     fi
     printf -v "$1" '%s' "$__s"
+}
+
+# tidy_line <var> <line of a log> -- the time first and no more than a second
+# of it: "[awr_trend 17:31:29.467] text" and "[17:31:29] text" are "17:31:29  text"
+tidy_line() {
+    local __re='^\[(awr_trend )?([0-9]{2}:[0-9]{2}:[0-9]{2})(\.[0-9]+)?\] (.*)$' __s="$2"
+    [[ "$__s" =~ $__re ]] && __s="${BASH_REMATCH[2]}  ${BASH_REMATCH[4]}"
+    printf -v "$1" '%s' "$__s"
+}
+
+# run_step <var> <id> -- what a running script does at the moment
+run_step() {
+    local __l __last='' __n=0 __all='' __re='^[0-9:]{8}  \[[0-9]+/([0-9]+)\] .*: extract (started|OK|FAILED)'
+    while IFS= read -r __l; do
+        [[ "$__l" == '['* ]] || continue
+        tidy_line __l "$__l"
+        __last="${__l:10}"
+        if [[ "$__l" =~ $__re ]]; then
+            __all="${BASH_REMATCH[1]}"
+            [[ "${BASH_REMATCH[2]}" == started ]] || __n=$((__n + 1))
+        fi
+    done < "$RUNS/$2/log"
+    [[ -n "$__all" ]] && ((__n < __all)) && __last="$__n of $__all databases read"
+    printf -v "$1" '%s' "${__last:-starting}"
+}
+
+# last_length <var> <id> -- how long the newest good run of the same kind took
+last_length() {
+    local __id __k
+    printf -v "$1" '%s' ''
+    for __id in "${RUN[@]}"; do
+        [[ "$__id" != "$2" && "${R[$__id.state]}" == ok ]] || continue
+        for __k in kind alias p.report p.databases p.detail p.sqlmon; do
+            [[ "${R[$__id.$__k]:-}" == "${R[$2.$__k]:-}" ]] || continue 2
+        done
+        run_length "$1" "$__id"
+        return 0
+    done
+}
+
+state_word() {  # state_word <var> <state>
+    case "$2" in ok) printf -v "$1" 'done' ;; queued) printf -v "$1" 'waiting' ;; *) printf -v "$1" '%s' "$2" ;; esac
 }
 
 state_style() {
@@ -1031,23 +1267,39 @@ state_style() {
 }
 
 draw_runs() {
-    local i id s what len res st h=$((LINES_N - 6)) w=$((COLS_N * 3 / 10))
+    local i id s what len res='' st sel h=$((LINES_N - 8)) w=$(((COLS_N - 42) / 2))
+    local -a keys=()
     draw_head
-    printf -v s ' %-12s %-8s %-8s %-*s %s' Started State Length "$w" What Result
-    line "$s" "$BOLD"
+    row
+    part '' '' 2; part Started "$BOLD" 17; part State "$BOLD" 9; part Took "$BOLD" 9; part What "$BOLD" $((w + 2)); part Result "$BOLD"
+    row_end
     ((RUN_SEL >= ${#RUN[@]})) && RUN_SEL=$((${#RUN[@]} ? ${#RUN[@]} - 1 : 0))
-    ((${#RUN[@]})) || { line ''; line '  No runs yet. Start one from the list of databases.'; }
+    ((${#RUN[@]})) || { line ''; line '  No runs yet. Press 1 and start one from the list of databases.'; }
     scroll_to RUN_TOP "$RUN_SEL" "${#RUN[@]}" "$h"
     for ((i = RUN_TOP; i < ${#RUN[@]} && i < RUN_TOP + h; i++)); do
-        id="${RUN[i]}"
-        run_what what "$id"; run_length len "$id"; run_result res "$id"
-        printf -v s ' %s-%s %s:%s  %-8s %-8s %-*.*s %s' "${id:4:2}" "${id:6:2}" "${id:8:2}" "${id:10:2}" \
-            "${R[$id.state]}" "$len" "$w" "$w" "$what" "$res"
-        state_style st "${R[$id.state]}"
-        ((i == RUN_SEL)) && st="$REV"
-        line "$s" "$st"
+        id="${RUN[i]}"; sel=''
+        ((i == RUN_SEL)) && sel=1
+        row "$sel"
+        part "${sel:+>}" '' 2
+        day_time s "${id:0:12}"; part "$s" '' 17
+        state_style st "${R[$id.state]}"; state_word s "${R[$id.state]}"; part "$s" "$st" 9
+        run_length len "$id"; part "$len" '' 9
+        run_what what "$id"; part "$what" "$BOLD" "$w"; part '  '
+        run_result res "$id"; [[ "${R[$id.state]}" == failed ]] || st=''
+        part "$res" "$st"
+        row_end
     done
-    frame_end 'Enter Log   g Get the report   x Stop   q Quit'
+    fill_to $((LINES_N - 3))
+    # In full, what the columns may have cut.
+    if ((${#RUN[@]})); then
+        id="${RUN[RUN_SEL]}"; run_what what "$id"; run_result res "$id"
+        line "  $what${res:+ -- $res}" "$DIM"
+        [[ -n "${R[$id.report]:-}" ]] && keys+=(g 'Get the report')
+        active "$id" && keys+=(x Stop)
+        frame_end Enter 'Open the log' "${keys[@]}" q Quit
+    else
+        frame_end 1 Databases q Quit
+    fi
 }
 
 key_runs() {
@@ -1077,37 +1329,73 @@ file_of_run() {
     fi
 }
 
-log_open() { LOG_ID="$1"; LOG_FOLLOW=1; LOG_TOP=0; go log; }
+# log_open <id> -- LOG_ALL is every parameter, LOG_CHANGED the ones that are
+# not the default.  What the sentence above the log says is not in it.
+log_open() {
+    local key v
+    LOG_ID="$1"; LOG_FOLLOW=1; LOG_TOP=0; LOG_CHANGED=''; LOG_ALL=''; LOG_PARAMS=0
+    form_fields "${R[$1.kind]}"
+    for key in "${F_ROWS[@]}"; do
+        [[ "$key" == '#'* || "$key" == preset || -z "${R[$1.p.$key]+set}" ]] && continue
+        show_value v "$key" "${R[$1.p.$key]}"
+        v="${F_LABEL[$key]}: $v"
+        LOG_ALL+="${LOG_ALL:+;  }$v"
+        [[ "$key" =~ ^(databases|target_end|win_hours|weeks_back|step|step_unit|report)$ ]] && continue
+        [[ "$key" == detail && "${R[$1.p.$key]}" == all ]] && continue
+        [[ "${R[$1.p.$key]}" == "${F_DEF[$key]}" ]] || LOG_CHANGED+="${LOG_CHANGED:+;  }$v"
+    done
+    go log
+}
+LOG_CHANGED='' LOG_ALL='' LOG_PARAMS=0
 
 draw_log() {
-    local id="$LOG_ID" what len res st s key h i
-    local -a file=() text=()
+    local id="$LOG_ID" what len res st s h i
+    local -a file=() text=() keys=()
     draw_head
     run_what what "$id"; run_length len "$id"; run_result res "$id"
     state_style st "${R[$id.state]}"
-    line "$what   ${R[$id.state]}   $len${res:+   $res}" "$BOLD$st"
-    s="end=${R[$id.p.target_end]}"
-    for key in win_hours weeks_back step step_unit; do s+=" $key=${R[$id.p.$key]}"; done
-    for key in history_days template top_n inst_num dbids sqlmon profile_days design detail detail_template detail_design \
-               detail_sqlmon detail_echarts detail_timeout par timeout keep_work echarts archive markers marker_file; do
-        [[ -n "${R[$id.p.$key]:-}" ]] && s+=" $key=${R[$id.p.$key]}"
-    done
-    wrap_line "$s"
+    line "$what" "$BOLD"
+    case "${R[$id.state]}" in
+        queued) s='Waiting. It starts when the run before it has ended.' ;;
+        running) last_length s "$id"; s="Running for $len${s:+ (the last one took $s)}: $res" ;;
+        ok) s="Done in $len${res:+, $res}. Press Enter to get the report." ;;
+        partial) s="Partly done in $len: $res. Press Enter to get the report." ;;
+        failed) s="Failed after $len: $res" ;;
+        *) s="Stopped by hand after $len." ;;
+    esac
+    line "$s" "$BOLD$st"
+    if ((LOG_PARAMS)); then wrap_line "$LOG_ALL"
+    else
+        [[ -n "${R[$id.p.target_end]:-}" ]] &&
+            { say_window s "${R[$id.p.target_end]}" "${R[$id.p.win_hours]}" "${R[$id.p.weeks_back]}" "${R[$id.p.step]}" "${R[$id.p.step_unit]}"
+              wrap_line "$s"; }
+        [[ -n "$LOG_CHANGED" ]] && line "Not the default: $LOG_CHANGED"
+    fi
     rule
     h=$((LINES_N - ROW - 2))
     mapfile -t file < "$RUNS/$id/log" 2>/dev/null
     for s in "${file[@]}"; do
-        while ((${#s} >= COLS_N)); do text+=("${s:0:COLS_N-1}"); s="    ${s:COLS_N-1}"; done
-        text+=("$s")
+        tidy_line s "$s"
+        if ((${#s} < COLS_N)); then text+=("$s"); else fold_text text "$s" '          '; fi
     done
-    if [[ "${R[$id.state]}" == queued ]]; then text=('Waiting for the run before it.'); fi
     LOG_COUNT=${#text[@]} LOG_H=$h
     ((LOG_FOLLOW || LOG_TOP > LOG_COUNT - h)) && LOG_TOP=$((LOG_COUNT - h))
     ((LOG_TOP < 0)) && LOG_TOP=0
-    for ((i = LOG_TOP; i < LOG_COUNT && i < LOG_TOP + h; i++)); do line "${text[i]}"; done
-    if active "$id"; then s='x Stop   '; else s=''; fi
-    [[ -n "${R[$id.report]:-}" ]] && s="Enter Get the report   $s"
-    frame_end "${s}Up/Down Scroll   Esc Back"
+    for ((i = LOG_TOP; i < LOG_COUNT && i < LOG_TOP + h; i++)); do
+        s="${text[i]}"; st=''
+        if   [[ "$s" =~ (ORA|TNS|SP2|PLS)-[0-9]|^error:|FAILED|TIMED\ OUT|[[:space:]]ERROR[[:space:]] ]]; then st="$RED"
+        elif [[ "$s" == warning:* ]]; then st="$YELLOW"
+        fi
+        if [[ -z "$st" && "$s" =~ ^[0-9]{2}:[0-9]{2}:[0-9]{2}\ \  ]]; then
+            row; part "${s:0:10}" "$DIM"; part "${s:10}"; row_end
+        else line "$s" "$st"
+        fi
+    done
+    [[ -n "${R[$id.report]:-}" ]] && keys+=(Enter 'Get the report')
+    active "$id" && keys+=(x Stop)
+    if ((LOG_PARAMS)); then s='Hide them'; else s='All parameters'; fi
+    ((LOG_COUNT > h)) && keys+=(Up/Down Scroll)
+    frame_end "${keys[@]}" p "$s" Esc Back
 }
 
 key_log() {
@@ -1118,6 +1406,7 @@ key_log() {
         pgdn) LOG_TOP=$((LOG_TOP + LOG_H)) ;;
         home) LOG_TOP=0; LOG_FOLLOW=0 ;;
         end) LOG_FOLLOW=1 ;;
+        p) LOG_PARAMS=$((1 - LOG_PARAMS)) ;;
         enter|g) file_of_run "$LOG_ID" ;;
         x) stop_asked "$LOG_ID" ;;
         esc|q|left) go_back ;;
@@ -1127,11 +1416,9 @@ key_log() {
 }
 
 draw_reports() {
-    local i f s st when h=$((LINES_N - 6)) text w
+    local i f s sel h=$((LINES_N - 8)) text w
     draw_head
     alias_width w Database "${REP_DB[@]}"
-    printf -v s ' %-16s %-9s %-*s  %s' Made Kind "$w" Database File
-    line "$s" "$BOLD"
     SHOWN=()
     for f in "${REP[@]}"; do
         [[ -n "$REP_ONLY" && "${REP_DB[$f],,}" != "${REP_ONLY,,}" ]] && continue
@@ -1139,19 +1426,41 @@ draw_reports() {
         [[ -n "$REP_TEXT" && "${text,,}" != *"${REP_TEXT,,}"* ]] && continue
         SHOWN+=("$f")
     done
+    row
+    part '' '' 2; part Made "$BOLD" 18; part Database "$BOLD" $((w + 2)); part Kind "$BOLD" 30
+    if [[ -n "$REP_ONLY$REP_TEXT" ]]; then
+        part "Only: ${REP_ONLY}${REP_ONLY:+${REP_TEXT:+, }}${REP_TEXT:+\"$REP_TEXT\"} (a = all)" "$YELLOW"
+    fi
+    row_end
     ((REP_SEL >= ${#SHOWN[@]})) && REP_SEL=$((${#SHOWN[@]} ? ${#SHOWN[@]} - 1 : 0))
-    ((${#SHOWN[@]})) || { line ''; line '  No reports here.'; }
+    if ((${#SHOWN[@]} == 0)); then
+        line ''
+        if ((${#REP[@]})); then line '  No report matches. Press a to see all.'
+        else line '  No reports yet. Press 1 and start one from the list of databases.'; fi
+    fi
     scroll_to REP_TOP "$REP_SEL" "${#SHOWN[@]}" "$h"
     for ((i = REP_TOP; i < ${#SHOWN[@]} && i < REP_TOP + h; i++)); do
-        f="${SHOWN[i]}"; when="${REP_TS[$f]}"; st=''
-        printf -v s ' %s-%s-%s %s:%s %-9s %-*s  %s' "${when:0:4}" "${when:4:2}" "${when:6:2}" "${when:8:2}" "${when:10:2}" \
-            "${REP_KIND[$f]}" "$w" "${REP_DB[$f]:--}" "${f#reports/}"
-        ((i == REP_SEL)) && st="$REV"
-        line "$s" "$st"
+        f="${SHOWN[i]}"; sel=''
+        ((i == REP_SEL)) && sel=1
+        row "$sel"
+        part "${sel:+>}" '' 2
+        day_time s "${REP_TS[$f]}"; part "$s" '' 18
+        part "${REP_DB[$f]:-several}" "$BOLD" $((w + 2))
+        kind_word s "${REP_KIND[$f]}"; part "$s"
+        row_end
     done
-    s='Enter Get it   / Find   '
-    [[ -n "$REP_ONLY$REP_TEXT" ]] && s+="a All (now: ${REP_ONLY:-}${REP_ONLY:+ }${REP_TEXT})   "
-    frame_end "${s}q Quit"
+    fill_to $((LINES_N - 3))
+    if ((${#SHOWN[@]})); then line "  File: ${SHOWN[REP_SEL]}" "$DIM"; else line ''; fi
+    if [[ -n "$REP_ONLY$REP_TEXT" ]]; then frame_end Enter 'Get it' / Find a 'Show all' q Quit
+    else frame_end Enter 'Get it' / Find q Quit; fi
+}
+
+kind_word() {  # kind_word <var> <kind>
+    case "$2" in
+        fleet) printf -v "$1" 'fleet check' ;;
+        detail) printf -v "$1" 'detailed, from a fleet run' ;;
+        *) printf -v "$1" '%s report' "$2" ;;
+    esac
 }
 
 key_reports() {
@@ -1185,7 +1494,7 @@ file_open() {  # file_open <path below the project>
     done
     go file
     to_clipboard "$FILE_CMD"
-    NOTE='Copied, if your terminal allows it.'
+    NOTE='Copied to your clipboard. Nothing there? Select the line with the mouse.'
 }
 
 # A command is longer than the row on purpose: the terminal wraps it, so
@@ -1197,29 +1506,41 @@ long_line() {
 }
 
 draw_file() {
+    local s when="${REP_TS[$FILE]:-}" db="${REP_DB[$FILE]:-}"
     draw_head
-    line "$ROOT/$FILE"
-    line "${FILE_SIZE:+$FILE_SIZE}"
+    if [[ -n "$when" ]]; then
+        kind_word s "${REP_KIND[$FILE]}"; day_time when "$when"
+        s="${s^}${db:+ of $db}, made $when"
+    else s=Report
+    fi
+    line "$s${FILE_SIZE:+, $FILE_SIZE}" "$BOLD"
+    line "$ROOT/$FILE" "$DIM"
     line ''
     line 'Paste this in a terminal on your own computer:'
     line ''
     long_line "$FILE_CMD"
     line ''
+    s="It copies the report to ${CFG[local_dir]}"
+    [[ -n "${CFG[open_cmd]}" ]] && s+=' and opens it there'
+    line "$s." "$DIM"
     if [[ -n "$FILE_CMD2" ]]; then
-        line 'Or the archive:'
+        line ''
+        line 'Or get the archive:'
         line ''
         long_line "$FILE_CMD2"
-        line ''
     fi
-    [[ -z "${CFG[scp_host]}" && -z "${SSH_CONNECTION:-}" ]] &&
+    if [[ -z "${CFG[scp_host]}" && -z "${SSH_CONNECTION:-}" ]]; then
+        line ''
         line 'No ssh session found: set scp_host in tui/tui.conf if this address is wrong.' "$YELLOW"
-    frame_end "c Copy   ${FILE_CMD2:+a Copy the archive line   }Esc Back"
+    fi
+    if [[ -n "$FILE_CMD2" ]]; then frame_end c 'Copy again' a 'Copy the archive line' Esc Back
+    else frame_end c 'Copy again' Esc Back; fi
 }
 
 key_file() {
     case "$KEY" in
-        c|enter) to_clipboard "$FILE_CMD"; NOTE='Copied, if your terminal allows it.' ;;
-        a) [[ -n "$FILE_CMD2" ]] && { to_clipboard "$FILE_CMD2"; NOTE='Archive line copied, if your terminal allows it.'; } ;;
+        c|enter) to_clipboard "$FILE_CMD"; NOTE='Copied to your clipboard. Nothing there? Select the line with the mouse.' ;;
+        a) [[ -n "$FILE_CMD2" ]] && { to_clipboard "$FILE_CMD2"; NOTE='Archive line copied. Nothing there? Select it with the mouse.'; } ;;
         esc|q|left) go_back ;;
     esac
 }
@@ -1261,42 +1582,77 @@ edit_text() {
 # ---- the form ----------------------------------------------------------------
 
 draw_form() {
-    local i key s st v h title
+    local i key s st v h title sel small=0 opt
+    local -a opts=() help=() said=()
+    ((LINES_N < 18)) && small=1
     draw_head
-    if [[ "$FORM_KIND" == single ]]; then title="Report of $FORM_ALIAS"; else title='Fleet report'; fi
-    h=$((LINES_N - ROW - 5))
+    if [[ "$FORM_KIND" == single ]]; then title="New report of $FORM_ALIAS"; else title='New fleet check'; fi
+    h=$((LINES_N - ROW - (small ? 5 : 8)))
     scroll_to FORM_TOP "$FORM_SEL" "${#F_ROWS[@]}" "$h"
     # Show the heading above the first field, too.
     ((FORM_SEL == 1 && FORM_TOP == 1)) && FORM_TOP=0
-    ((FORM_TOP > 0)) && title+='   (more above)'
-    ((FORM_TOP + h < ${#F_ROWS[@]})) && title+='   (more below)'
-    line "$title" "$BOLD"
+    row
+    part "$title" "$BOLD"
+    ((FORM_TOP > 0)) && part "   $FORM_TOP more above" "$DIM"
+    i=$((${#F_ROWS[@]} - FORM_TOP - h))
+    ((i > 0)) && part "   $i more below" "$DIM"
+    row_end
+    if ((!small)); then
+        if [[ -n "${F_ERR[target_end]:-}${F_ERR[win_hours]:-}${F_ERR[weeks_back]:-}${F_ERR[step]:-}" ]]; then line 'Correct the red values.' "$RED"
+        else
+            say_window s "${F_VAL[target_end]}" "${F_VAL[win_hours]}" "${F_VAL[weeks_back]}" "${F_VAL[step]}" "${F_VAL[step_unit]}"
+            fold_text said "$s" ''
+            line "${said[0]}" "$GREEN"
+        fi
+        line "${said[1]:-}" "$GREEN"
+    fi
     for ((i = FORM_TOP; i < ${#F_ROWS[@]} && i < FORM_TOP + h; i++)); do
         key="${F_ROWS[i]}"
-        if [[ "$key" == '#'* ]]; then line " ${key:1}" "$BOLD"; continue; fi
-        v="${F_VAL[$key]}"
-        printf -v s '   %-18s ' "${F_LABEL[$key]}"
+        if [[ "$key" == '#'* ]]; then line "${key:1}" "$BOLD"; continue; fi
+        sel=''
+        ((i == FORM_SEL)) && sel=1
         if [[ "$EDIT_KEY" == "$key" ]]; then
-            edit_view v $((COLS_N - 1 - ${#s}))
-            line "$s"
+            row; part '>' '' 2; part "${F_LABEL[$key]}" "$BOLD" 20
+            edit_view v $((COLS_N - 1 - ROW_LEN))
+            row_end
             FRAME="${FRAME%"$CLEAR"}$v$CLEAR"
             continue
         fi
-        [[ "$key" == preset && -n "$v" ]] && v="${PRESET_LABEL[$v]}"
-        [[ -z "$v" ]] && v="(${F_EMPTY[$key]})"
+        row "$sel"
+        part "${sel:+>}" '' 2
+        part "${F_LABEL[$key]}" '' 20
+        if [[ "$key" == preset && -z "${F_VAL[$key]}" ]]; then v='(your own values)'; else show_value v "$key" "${F_VAL[$key]}"; fi
         [[ -n "${F_OPTS[$key]:-}" ]] && v="< $v >"
-        [[ "${F_VAL[$key]}" != "${F_DEF[$key]}" && "$key" != preset ]] && v+='  *'
         st=''
-        if [[ -n "${F_ERR[$key]:-}" ]]; then v+="   needs: ${F_ERR[$key]}"; st="$RED"; fi
-        ((i == FORM_SEL)) && st+="$REV"
-        line "$s$v" "$st"
+        [[ "${F_VAL[$key]}" != "${F_DEF[$key]}" && "$key" != preset ]] && st="$YELLOW"
+        [[ -n "${F_ERR[$key]:-}" ]] && st="$RED"
+        part "$v" "$st"
+        if [[ -n "${F_ERR[$key]:-}" ]]; then part "   needs: ${F_ERR[$key]}" "$RED"
+        elif [[ -n "$st" ]]; then show_value v "$key" "${F_DEF[$key]}"; v="${v#(}"; part "   default: ${v%)}" "$DIM"
+        fi
+        row_end
     done
-    fill_to $((LINES_N - 3))
+    fill_to $((LINES_N - (small ? 3 : 4)))
     key="${F_ROWS[FORM_SEL]}"
-    line "   ${F_HELP[$key]:-}"
-    if [[ -n "$EDIT_KEY" ]]; then frame_end 'Enter Take it   Esc Leave as it was   Ctrl-U Empty'
-    elif [[ -n "${F_OPTS[$key]:-}" ]]; then frame_end 'r Run   Left/Right Change   u Default   Esc Back      * changed'
-    else frame_end 'r Run   Enter Edit   u Default   Esc Back      * changed'
+    fold_text help "  ${F_HELP[$key]:-}" '  '
+    line "${help[0]}"
+    if ((!small)); then
+        row
+        if [[ -z "${F_OPTS[$key]:-}" ]]; then part "${help[1]:-}"
+        else
+            part '  Choices: ' "$DIM"
+            IFS=, read -r -a opts <<< "${F_OPTS[$key]}"
+            for opt in "${opts[@]}"; do
+                show_value v "$key" "$opt"
+                if [[ "$opt" == "${F_VAL[$key]}" ]]; then part "[$v]" "$BOLD"; else part " $v "; fi
+                part ' '
+            done
+        fi
+        row_end
+    fi
+    if [[ -n "$EDIT_KEY" ]]; then frame_end Enter 'Take it' Ctrl-U Empty Esc 'Leave as it was'
+    elif [[ -n "${F_OPTS[$key]:-}" ]]; then frame_end r 'Run it' Left/Right Change u Default Tab 'Next group' Esc Back
+    else frame_end r 'Run it' Enter Edit u Default Tab 'Next group' Esc Back
     fi
 }
 
@@ -1315,8 +1671,9 @@ form_choose() {  # form_choose <key> <1 or -1> -- the next option
 }
 
 key_form() {
-    local key="${F_ROWS[FORM_SEL]}" old=$FORM_SEL
-    if move_sel FORM_SEL "${#F_ROWS[@]}" $((LINES_N - 10)); then
+    local key="${F_ROWS[FORM_SEL]}" old=$FORM_SEL i page=$((LINES_N - 12))
+    ((page < 3)) && page=3
+    if move_sel FORM_SEL "${#F_ROWS[@]}" "$page"; then
         # Headings are not a place to stop.
         if [[ "${F_ROWS[FORM_SEL]}" == '#'* ]]; then
             if ((FORM_SEL >= old && FORM_SEL < ${#F_ROWS[@]} - 1 || FORM_SEL == 0)); then FORM_SEL=$((FORM_SEL + 1))
@@ -1325,7 +1682,19 @@ key_form() {
         return
     fi
     case "$KEY" in
-        enter|space|left|right|tab)
+        tab)  # the first field of the next group
+            for ((i = FORM_SEL + 1; i < ${#F_ROWS[@]}; i++)); do
+                [[ "${F_ROWS[i]}" == '#'* ]] && { FORM_SEL=$((i + 1)); return; }
+            done
+            FORM_SEL=0; [[ "${F_ROWS[0]}" == '#'* ]] && FORM_SEL=1
+            return ;;
+        backtab)  # of this group, or of the one before
+            for ((i = FORM_SEL - 2; i >= 0; i--)); do
+                [[ "${F_ROWS[i]}" == '#'* ]] && { FORM_SEL=$((i + 1)); return; }
+            done
+            FORM_SEL=0; [[ "${F_ROWS[0]}" == '#'* ]] && FORM_SEL=1
+            return ;;
+        enter|space|left|right)
             if [[ -n "${F_OPTS[$key]:-}" ]]; then
                 if [[ "$KEY" == left ]]; then form_choose "$key" -1; else form_choose "$key" 1; fi
             elif [[ "$KEY" == enter ]]; then
@@ -1339,7 +1708,7 @@ key_form() {
             fi ;;
         u) F_VAL[$key]="${F_DEF[$key]}"; unset "F_ERR[$key]" ;;
         r)
-            if ! form_check_all; then NOTE="Not started: ${#F_ERR[@]} value(s) to correct."
+            if ! form_check_all; then count_of i "${#F_ERR[@]}" value; NOTE="Not started: $i to correct, in red."
             elif ! run_start; then NOTE="Not started: $ERR."
             else
                 MARK=()
@@ -1352,6 +1721,70 @@ key_form() {
     esac
     [[ "$FORM_KIND" == single ]] && preset_name
 }
+
+# ---- help --------------------------------------------------------------------
+
+_h() { row; part '  '; part "$1" "$BOLD" 14; part "$2"; row_end; }
+draw_help() {
+    draw_head
+    case "${BACK[${#BACK[@]}-1]}" in
+        dbs)
+            line 'Databases: the start of everything' "$BOLD"
+            _h Enter 'A report of the selected database: opens its form, r runs it'
+            _h f 'Fleet check: one page that ranks the databases, worst first'
+            _h d 'The same, plus a detailed report of each database'
+            _h Space 'Mark a database. f and d then run for the marked ones only'
+            _h o 'The reports of the selected database'
+            _h R 'Read fleet.conf and reports/ again'
+            line ''
+            line 'Score: 10 per critical and 3 per warning finding, plus points for new top SQL.'
+            line 'Critical and warning: how unusual the hour is against the earlier windows.' ;;
+        runs)
+            line 'Runs: what was started here' "$BOLD"
+            _h Enter 'The log, live'
+            _h g 'Get the report of a finished run'
+            _h x 'Stop a waiting or running one'
+            line ''
+            line 'One run at a time, the others wait. Runs go on when you quit or lose ssh.'
+            line '"partial": the report is there, but a database or a part of it failed.' ;;
+        log)
+            line 'Log of one run' "$BOLD"
+            _h Enter 'Get the report, once it is done'
+            _h x 'Stop the run'
+            _h p 'Show every parameter of the run'
+            _h 'Up / Down' 'Scroll. End follows the log again'
+            line ''
+            line 'You can leave at any time, the run goes on.' ;;
+        reports)
+            line 'Reports: every file in reports/, whoever made it' "$BOLD"
+            _h Enter 'Get it: shows the line that copies it to your computer'
+            _h / 'Find: a part of the database, kind or file name'
+            _h a 'Show all again' ;;
+        file)
+            line 'Get a report' "$BOLD"
+            line 'Paste the line in a terminal on your own computer, not here.'
+            _h c 'Put it on the clipboard again'
+            line ''
+            line 'Wrong address, port or folder? Set them in tui/tui.conf, see tui.conf.example.' ;;
+        form)
+            line 'What to run' "$BOLD"
+            _h r 'Run it. The defaults are fine for a first look'
+            _h 'Left / Right' 'Change a value in < >'
+            _h Enter 'Edit any other value'
+            _h u 'Back to the default. Yellow values are not the default'
+            _h 'Tab' 'Next group of values, Shift-Tab the one before'
+            _h Esc 'Back, nothing is started'
+            line ''
+            line 'The green sentence says what will be compared.' ;;
+    esac
+    line ''
+    line 'Everywhere' "$BOLD"
+    _h '1  2  3' 'Databases, Runs, Reports (on those three also Tab)'
+    _h 'Up / Down' 'Move; also j k, Page Up, Page Down, Home, End'
+    _h Esc 'Back.  q quits'
+    frame_end Esc Back
+}
+key_help() { [[ "$KEY" == other ]] || go_back; }
 
 # ===========================================================================
 # Main loop
@@ -1367,6 +1800,15 @@ draw() {
         printf '\033[%d;1H\033[K%s%s' "$((LINES_N - 1))" "$EDIT_ASK" "$v"
         LAST_FRAME=''
     fi
+}
+
+quit() {
+    local id n=0 s
+    for id in "${RUN[@]}"; do active "$id" && n=$((n + 1)); done
+    term_end
+    count_of s "$n" run
+    ((n)) && echo "$s still going in the background. Start awr_tui.sh again and press 2 to see it."
+    exit 0
 }
 
 main() {
@@ -1402,13 +1844,19 @@ main() {
         read_key 2 || continue
         case "$SCREEN" in
             dbs|runs|reports)
+                case "$KEY$SCREEN" in
+                    tabdbs|backtabreports) KEY=2 ;;
+                    tabruns|backtabdbs) KEY=3 ;;
+                    tabreports|backtabruns) KEY=1 ;;
+                esac
                 case "$KEY" in
                     1) go_tab dbs; continue ;;
                     2) go_tab runs; continue ;;
                     3) go_tab reports; REP_ONLY=''; continue ;;
-                    q) exit 0 ;;
+                    q) quit ;;
                 esac ;;
         esac
+        [[ "$KEY" == '?' && "$SCREEN" != help ]] && { go help; continue; }
         NOTE=''
         "key_$SCREEN"
     done
