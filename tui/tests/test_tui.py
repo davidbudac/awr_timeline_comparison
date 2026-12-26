@@ -370,7 +370,7 @@ class ScreenTests(Base):
         )
         self.assertIn(t.screen.clipboard, t.screen.text().replace("\n", ""))
         t.send(ESC, ESC, "3")
-        t.wait("2026-01-01 00:00 explorer  prod2")
+        t.wait(time.strftime("%Y-%m-%d") + r" \d\d:\d\d explorer  prod2")  # not the 2026-01-01 of the file name
         t.send("q")
         self.assertFalse(t.pump(1), "still running after q")
         self.assert_no_secret()
@@ -482,6 +482,17 @@ class ScreenTests(Base):
         t.wait("prod1 explorer   failed .*ORA-01017")
         t.send(ENTER)
         t.wait("This run has no report")
+
+    def test_an_unfinished_report_is_not_handed_out(self):
+        f = self.root / "reports" / "awr_explorer_X_1_202601010000_run1.html"
+        f.write_text("<html><body>half")
+        t = self.tui()
+        t.send("3", ENTER)
+        t.wait("Not complete: still being written")
+        self.assertIsNone(t.screen.clipboard)
+        f.write_text("<html><body>half</body></html>\n\n")
+        t.send(ENTER)
+        t.wait("Paste this")
 
     def test_a_dead_worker_is_noticed(self):
         run = self.root / "tui" / "data" / "runs" / "20260101000000_0000100"

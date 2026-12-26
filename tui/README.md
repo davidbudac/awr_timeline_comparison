@@ -32,8 +32,11 @@ Down, Home and End move; so do `j` and `k`.
 - Two things are fixed, because the live log needs them: `debug` is `Y` and
   `FLEET_QUIET` is `0`. The forms ignore `FLEET_*`, `ECHARTS` and the like from
   your shell: what the form shows is what runs.
-- A report made from the shell shows the name of its database, one made here
-  the alias.
+- A report made from the shell shows the name of its database and the time of
+  the database's clock, both from the file name; one made here shows the alias
+  and the time of this host.
+- A report that is still being written, or that a failed run left half done,
+  is not handed out.
 
 ## Runs
 

@@ -653,16 +653,20 @@ declare -A REP_TS=() REP_KIND=() REP_DB=() REP_OF_DB=()
 load_reports() {
     local f n id line
     local -a rows=()
-    local -A alias_of=()
+    local -A alias_of=() made=()
     REP=(); REP_TS=(); REP_KIND=(); REP_DB=(); REP_OF_DB=()
     for id in "${RUN[@]}"; do
-        [[ "${R[$id.kind]}" == single && -n "${R[$id.report]:-}" ]] && alias_of[${R[$id.report]}]="${R[$id.alias]}"
+        f="${R[$id.report]:-}"
+        [[ "${R[$id.kind]}" == single && -n "$f" ]] || continue
+        alias_of[$f]="${R[$id.alias]}"
+        # The time in the file name is the clock of the database.
+        printf -v "made[$f]" '%(%Y%m%d%H%M)T' "${R[$id.started]}"
     done
     for f in "$ROOT"/reports/awr_*.html "$ROOT"/reports/awr_fleet_*/*.html; do
         f="${f#"$ROOT/"}"
         if [[ "$f" =~ ^reports/awr_(trend|explorer)_(.+)_[0-9]+_([0-9]{12})_run[0-9]+\.html$ ]]; then
             REP_KIND[$f]="${BASH_REMATCH[1]/trend/classic}"
-            REP_TS[$f]="${BASH_REMATCH[3]}"
+            REP_TS[$f]="${made[$f]:-${BASH_REMATCH[3]}}"
             REP_DB[$f]="${alias_of[$f]:-${BASH_REMATCH[2]}}"
         elif [[ "$f" =~ ^reports/awr_fleet_([0-9]{12})_run[0-9]+(/index)?\.html$ ]]; then
             REP_KIND[$f]=fleet; REP_TS[$f]="${BASH_REMATCH[1]}"; REP_DB[$f]=''
@@ -1162,6 +1166,11 @@ key_reports() {
 
 file_open() {  # file_open <path below the project>
     local size_of="$1" n base ext
+    # SQL*Plus writes into the final name, and a run that failed leaves a part.
+    if [[ "$(tail -c 200 "$ROOT/$1" 2>/dev/null)" != *'</html>'* ]]; then
+        NOTE='Not complete: still being written, or its run failed.'
+        return
+    fi
     FILE="$1"
     scp_line FILE_CMD "$FILE"
     [[ "$FILE" == */index.html ]] && size_of="${FILE%/index.html}"
