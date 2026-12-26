@@ -430,11 +430,12 @@ write_state() {
 worker_alive() {
     local pid='' now
     read -r pid < "$RUNS/$1/pid" 2>/dev/null
-    if [[ ! "$pid" =~ ^[0-9]+$ ]]; then  # being started
-        now_epoch now
-        ((now - ${R[$1.queued]:-0} < 15)); return
-    fi
-    kill -0 "$pid" 2>/dev/null && [[ "$(ps -p "$pid" -o args= 2>/dev/null)" == *"$1"* ]]
+    [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null &&
+        [[ "$(ps -p "$pid" -o args= 2>/dev/null)" == *"$1"* ]] && return 0
+    # Being started: no number yet, or the new process still shows the command
+    # line of this program instead of its own.
+    now_epoch now
+    ((now - ${R[$1.queued]:-0} < 15))
 }
 
 active() { [[ "${R[$1.state]:-}" == queued || "${R[$1.state]:-}" == running ]]; }
