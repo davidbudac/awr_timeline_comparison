@@ -8,7 +8,7 @@ few rules here are unusual. Read this before changing anything under `sql/`.
 
 ```sh
 ./tools/check.sh      # what CI runs: lint.sh, bash -n, Python parse,
-                      # server unit tests, client JS unit tests,
+                      # server and terminal UI tests, client JS unit tests,
                       # repository tools (no DB needed)
 ```
 
@@ -62,6 +62,10 @@ smoke test that works on any generated report but a tidy one,
   (the snapshot calendar, and the pull state of a repository reader): SELECT
   only, no grant beyond the report's, and it includes
   `sql/lib/dbid_resolve.sql` instead of copying its rule.
+- **The terminal UI edits no generator file either.** `tui/awr_tui.sh` is bash
+  4.3+ and POSIX tools only, for AIX 7.2: no `tput`, `mktemp`, `readlink`, no
+  Python. A new parameter of a wrapper needs a field in its form (a test
+  compares them).
 - **The repository changes no report and never writes to a source.** `repo/`
   holds all its DDL and DML and runs only in the repository database; sources
   are read over a link. `repo/source_user.sql`, which makes the account for that
