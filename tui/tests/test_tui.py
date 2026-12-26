@@ -1,8 +1,8 @@
 """Tests of tui/awr_tui.sh: its functions, sourced, and the program itself in
 a pseudo terminal, with the server's fake report scripts instead of a database.
 
-    python3 -m unittest discover -s tui/tests -t .
-    TUI_TEST_BASH=/path/to/bash-4.3 python3 -m unittest ...
+    python3 -m tui.tests
+    TUI_TEST_BASH=/path/to/bash-4.3 python3 -m tui.tests
 
 Python is for the tests only; the program is bash.
 """

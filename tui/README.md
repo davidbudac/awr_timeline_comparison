@@ -84,11 +84,12 @@ scp oracle@10.1.2.3:/path/reports/awr_explorer_X.html ~/Downloads/ && open ~/Dow
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tui/tests -t .
-TUI_TEST_BASH=/path/to/bash-4.3 python3 -m unittest discover -s tui/tests -t .
+python3 -m tui.tests                                  # all, several at once
+TUI_TEST_BASH=/path/to/bash-4.3 python3 -m tui.tests
+python3 -m unittest tui.tests.test_tui.ScreenTests.test_single_run    # one
 ```
 
 They drive the program in a pseudo terminal with the fake report scripts of
-`server/tests/fake_bin`; no database, about 45 s, part of `tools/check.sh`. Tested
+`server/tests/fake_bin`; no database, about 10 s, part of `tools/check.sh`. Tested
 with bash 4.3 and 5.2 on Linux. **Not tested on AIX yet**: written for AIX 7.2
 with POSIX tools only, which `lint.sh` (check 10) and a test look for.

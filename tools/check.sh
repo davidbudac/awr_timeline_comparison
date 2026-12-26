@@ -4,7 +4,7 @@
 #   2. bash -n                        syntax of every tracked *.sh
 #   3. strict Python parse            any SyntaxWarning in a tracked *.py is an error
 #   4. server unit tests              python3 -m unittest (stdlib only)
-#      terminal UI tests              tui/tests, in a pseudo terminal, about 45 s
+#      terminal UI tests              tui/tests, in a pseudo terminal, about 10 s
 #   5. generated docs                 demo pages, policy page + home page data match their
 #                                     generators; sql/explorer/app.plsql matches its sources
 #   6. client JS unit tests           tools/js_unit_tests.js, tools/js_explorer_tests.js
@@ -53,7 +53,7 @@ step "server unit tests"
 python3 -m unittest discover -s server/tests -t . || fail=1
 
 step "terminal UI tests"
-python3 -m unittest discover -s tui/tests -t . || fail=1
+python3 -m tui.tests || fail=1
 
 step "client JS unit tests (node)"
 if command -v node >/dev/null 2>&1; then
