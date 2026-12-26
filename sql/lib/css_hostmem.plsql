@@ -13,10 +13,6 @@
 --
 BEGIN
     DBMS_OUTPUT.PUT_LINE('<style>');
-    DBMS_OUTPUT.PUT_LINE('/* css_hostmem: plan 046, section 30_host_memory (Host and memory).  Four');
-    DBMS_OUTPUT.PUT_LINE('   blocks of section-13-style tables (the chrome wraps a wide one in its');
-    DBMS_OUTPUT.PUT_LINE('   own scrolling .tblwrap), the configuration / resize lines and');
-    DBMS_OUTPUT.PUT_LINE('   the notes in the muted text colour. */');
     DBMS_OUTPUT.PUT_LINE('#host-memory{min-width:0}');
     DBMS_OUTPUT.PUT_LINE('#host-memory .hm-rd{margin:var(--s2) 0;max-width:80em}');
     DBMS_OUTPUT.PUT_LINE('#host-memory .hm-blk{min-width:0;margin:var(--s3) 0 var(--s4)}');

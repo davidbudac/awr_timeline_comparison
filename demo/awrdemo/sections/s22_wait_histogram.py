@@ -130,25 +130,27 @@ def _counts(n, probs):
     return {k: v for k, v in base.items() if v > 0}
 
 
+def histogram(w, ev, key, end_ts, waits, us):
+    """{k: waits} of one event in the window (or hour) `key` that ends at end_ts"""
+    n = int(round(waits))
+    if n <= 0 or us <= 0:
+        return {}
+    release = next((t for t, l in w.markers if l == "Release 4.2"), None)
+    s_ev = 0.5 if ev == TAIL_EVENT else 0.6 + 0.4 * w.rng("waithist", ev).random()
+    s = s_ev * (1 + 0.05 * q10(w.rng("waithist", ev, key).gauss(0, 1)))
+    tail = ev == TAIL_EVENT and release is not None and end_ts > release
+    return _counts(n, _probs(us / waits / 1000, s, tail))
+
+
 def histograms(w, deltas, events):
     """{(event, week_offset): {k: waits}} for every VALID window."""
-    release = next((t for t, l in w.markers if l == "Release 4.2"), None)
     out = {}
     for ev in events:
-        r0 = w.rng("waithist", ev)
-        s_ev = 0.5 if ev == TAIL_EVENT else 0.6 + 0.4 * r0.random()
         for k, d in enumerate(deltas):
-            if d is None or ev not in d:
-                continue
-            _, waits, us = d[ev]
-            n = int(round(waits))
-            if n <= 0 or us <= 0:
-                continue
-            r = w.rng("waithist", ev, k)
-            s = s_ev * (1 + 0.05 * q10(r.gauss(0, 1)))
-            tail = (ev == TAIL_EVENT and release is not None
-                    and w.windows[k].win_end_ts > release)
-            out[(ev, k)] = _counts(n, _probs(us / waits / 1000, s, tail))
+            if d is not None and ev in d:
+                h_ = histogram(w, ev, k, w.windows[k].win_end_ts, d[ev][1], d[ev][2])
+                if h_:
+                    out[(ev, k)] = h_
     return out
 
 

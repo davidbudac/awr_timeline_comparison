@@ -61,7 +61,7 @@ them. The script says so before it changes anything. Every other script in
 `repo/` works with a DBA account.
 
 It grants `CREATE SESSION` and `SELECT` on the views of the grant list in the
-main README, the optional ones included. **In a CDB root it also sets
+REFERENCE.md ("Grants"), the optional ones included. **In a CDB root it also sets
 `CONTAINER_DATA = ALL`.** Without it the account sees only the rows of the
 root itself, without any error: on the test database 38% of the ASH rows.
 

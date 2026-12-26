@@ -52,7 +52,7 @@
 -- names it: "SYS (CDB$ROOT)", "SYS (PDB1)", "user id 105 (con_id 3)" --
 -- user id 0 is SYS in every container, so two rows read "SYS" otherwise.
 -- Service and PDB names
--- come from views the README lists as OPTIONAL grants, read only through
+-- come from views REFERENCE.md lists as OPTIONAL grants, read only through
 -- dynamic SQL inside a handler for ORA-00942 / ORA-01031 (lint check 35):
 -- DBA_HIST_SERVICE_NAME (service_name_hash -> service_name) and
 -- DBA_HIST_PDB_INSTANCE (con_id -> pdb_name, the latest open_time).
@@ -72,7 +72,6 @@
 --
 
 SET DEFINE '~'
-SET SERVEROUTPUT ON SIZE UNLIMITED
 
 BEGIN DBMS_OUTPUT.PUT_LINE('<!-- AWR-SECTION: 29_who BEGIN -->'); END;
 /

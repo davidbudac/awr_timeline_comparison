@@ -7,7 +7,9 @@ marked on the timelines.
 No Oracle needed.  The page chrome (CSS, shared JS) is lifted verbatim
 from the SQL sources so it never drifts from the real report; each
 section's markup is a hand-ported twin of the corresponding sql/NN_*.sql
-emitter, fed from one coherent hourly model (awrdemo/model.py).
+emitter, fed from one coherent hourly model (awrdemo/model.py).  render() is
+the page; the file holds it packed, as awr_trend.sql does (awrdemo/shell.py,
+awrdemo/pack.py).
 
     python3 demo/gen_demo_report.py                # -> the three demo pages (one per design):
                                                    #    docs/examples/demo_busy_db.html (classic),
@@ -28,7 +30,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from awrdemo import chrome                       # noqa: E402
+from awrdemo import chrome, pack, shell          # noqa: E402
 from awrdemo.model import world                  # noqa: E402
 
 ROOT = chrome.ROOT
@@ -101,8 +103,6 @@ def prologue(w, echarts_src: str, design: str = "classic") -> str:
         out.append(chrome.lib_script("css_design.plsql"))
     out.append(chrome.lib_script("css_navigation.plsql"))
     out.append("</head><body>")
-    out.append('<script src="' + echarts_src
-               + '" onerror="document.body.classList.add(\'no-charts\')"></script>')
     if echarts_src.startswith("http"):
         out.append('<div class="cdn-warn">Charts hidden: the ECharts CDN (cdn.jsdelivr.net) '
                    'could not be reached. Tables still show every number.</div>')
@@ -138,8 +138,9 @@ def epilogue(w, design: str = "classic") -> str:
             "</footer>\n" + tail + "</body></html>\n")
 
 
-def render(w, echarts_src: str, only: set | None = None, design: str = "classic") -> str:
-    parts = [prologue(w, echarts_src, design)]
+def sections(w, only: set | None = None) -> str:
+    """the body: the same in every design"""
+    parts = []
     for mod_name, tag in SECTIONS:
         if only and tag not in only:
             continue
@@ -154,17 +155,22 @@ def render(w, echarts_src: str, only: set | None = None, design: str = "classic"
         if not body.endswith("\n"):
             body += "\n"
         parts.append(body)
-    parts.append(epilogue(w, design))
     return "".join(parts)
 
 
+def render(w, echarts_src: str, only: set | None = None, design: str = "classic", body: str | None = None) -> str:
+    return prologue(w, echarts_src, design) + (sections(w, only) if body is None else body) + epilogue(w, design)
+
+
 def inline_echarts(html: str, src_rel: str) -> str:
-    """run_awr_trend.sh's inline_echarts: splice vendor/echarts.min.js in
+    """run_awr_trend.sh's inline_echarts: vendor/echarts.min.js, packed, in
     place of the <script src=...> tag for a self-contained file."""
     tag = '<script src="' + src_rel + '" onerror="document.body.classList.add(\'no-charts\')"></script>'
-    with open(os.path.join(ROOT, src_rel), encoding="utf-8") as fh:
-        js = fh.read()
-    return html.replace(tag, "<script>\n" + js + "\n</script>", 1)
+    with open(os.path.join(ROOT, src_rel), "rb") as fh:
+        lib = pack.library(fh.read())
+    if tag not in html:
+        raise ValueError("no such line: " + tag)
+    return html.replace(tag, lib, 1)
 
 
 def main(argv):
@@ -190,17 +196,18 @@ def main(argv):
         if f.startswith("--only="):
             only = set(f[len("--only="):].split(","))
     rc = 0
+    body = sections(w, only)
     for design, out_path in jobs:
-        html = render(w, src, only, design)
+        html = shell.classic(render(w, src, only, design, body), w.run_id, "" if src.startswith("http") else src)
         if "--cdn" not in flags and "--no-inline" not in flags:
             html = inline_echarts(html, src)
         if "--check" in flags:
             try:
                 with open(out_path, encoding="utf-8") as fh:
-                    current = fh.read()
+                    current = pack.unpack(fh.read())
             except OSError:
                 current = None
-            if current != html:
+            if current != pack.unpack(html):
                 print(f"STALE: {out_path} is not what the generator produces now. "
                       "Run: python3 demo/gen_demo_report.py  and commit the result.")
                 rc = 1

@@ -21,9 +21,19 @@ python3 demo/gen_demo_report.py --cdn out.html       # link ECharts from the pub
 python3 demo/gen_demo_report.py --only=06_top_sql x.html   # one section (debugging a port)
 python3 demo/gen_demo_report.py --check   # CI gate: exit 1 if any of the three demo pages is stale
 node demo/verify_report.js docs/examples/demo_busy_db.html shots/   # headless smoke test + screenshots
+python3 demo/gen_demo_explorer.py                    # -> docs/examples/demo_busy_db_explorer.html (awr_explorer.sql's page;
+                                                     #    its default look, tidy; data parts from awrdemo/parts.py;
+                                                     #    --check, --cdn, --design= like above)
+node demo/verify_tidy.js docs/examples/demo_busy_db_explorer.html shots/       # its smoke test, about 30 s
+python3 demo/gen_demo_explorer.py --design=classic /tmp/x.html   # the classic look (no committed page)
+node demo/verify_report.js /tmp/x.html                           # the classic report's smoke test runs on it
+node demo/verify_explorer.js /tmp/x.html shots/                  # and one for its Compare panel
 # no node_modules in the repo: point NODE_PATH at any playwright install, e.g.
 #   T=$(mktemp -d); (cd $T && npm i playwright@1.55); NODE_PATH=$T/node_modules node demo/verify_report.js ...
 ```
+
+The files hold the page packed, as a real report does. To look at or diff the
+HTML: `python3 tools/unpack_report.py docs/examples/demo_busy_db.html`.
 
 ## How it stays faithful to the real report
 

@@ -662,7 +662,9 @@ class RunManager:
         """Every env knob of the wrapper is set, empty ones too, so nothing
         leaks in from the server's own environment. [env] is not applied: it
         belongs to run_awr_fleet.sh. ARCHIVE stays off: the server tracks and
-        prunes the report, not an archive next to it."""
+        prunes the report, not an archive next to it. REPORT is classic: the
+        run record, the reuse rule and the toolbar read the findings block,
+        which only awr_trend.sql writes."""
         env = dict(os.environ)
         env.update(
             {
@@ -672,6 +674,8 @@ class RunManager:
                 "DESIGN": params["design"],
                 "DBIDS": params["dbids"],
                 "ARCHIVE": "",
+                "REPORT": "classic",
+                "HISTORY_DAYS": "",
             }
         )
         return env

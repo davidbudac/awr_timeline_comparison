@@ -10,9 +10,6 @@
 --
 BEGIN
     DBMS_OUTPUT.PUT_LINE('<style>');
-    DBMS_OUTPUT.PUT_LINE('/* css_reldelta: styles of section 28_release_delta (Before and after a release).');
-    DBMS_OUTPUT.PUT_LINE('   Every selector starts with #release-delta; colours are the report''s tokens');
-    DBMS_OUTPUT.PUT_LINE('   (status: --crit-dot worse, --imp better, --warn-dot changed, --ink-4 inside). */');
     DBMS_OUTPUT.PUT_LINE('#release-delta .rd-app[hidden],#release-delta .rd-body[hidden],#release-delta .rd-more[hidden],#release-delta .rd-why[hidden]{display:none}');
     DBMS_OUTPUT.PUT_LINE('#release-delta .rd-pick{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:6px 0 4px}');
     DBMS_OUTPUT.PUT_LINE('#release-delta .rd-pl{font-size:12px;font-weight:600;color:var(--ink-2)}');

@@ -343,7 +343,8 @@ class SingleRunTest(unittest.TestCase):
             ["arg=" + a for a in (
                 SECRET, "2026-04-15 09:00", "2", "5", "11", "1", "3", "d", "dev", "Y", "markers.sql", "7",
             )]
-            + ["MARKERS=", "ECHARTS=vendor/echarts.min.js", "SQLMON=Y", "DESIGN=quiet", "DBIDS=", "ARCHIVE="],
+            + ["MARKERS=", "ECHARTS=vendor/echarts.min.js", "SQLMON=Y", "DESIGN=quiet", "DBIDS=", "ARCHIVE=",
+               "REPORT=classic", "HISTORY_DAYS="],
         )
 
     def test_config_defaults_apply(self):

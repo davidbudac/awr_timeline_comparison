@@ -3,11 +3,12 @@
 # Prints the AWR views the report reads, one per line, in upper case.  Needs
 # no database.
 #
-# Sources: the two drivers, everything under sql/ and the server's calendar
+# Sources: the three drivers, everything under sql/ and the server's calendar
 # probe.  A view counts as read when its name follows FROM, JOIN or a comma of
 # a FROM list, in static SQL or inside a dynamic SQL string.  Comments are
-# skipped, and so is sql/lib/finding_hints.plsql: it holds the text of
-# commands the reader of a report can copy, no SQL the report runs.
+# skipped, and so are sql/lib/finding_hints.plsql and the page scripts
+# sql/explorer/app.plsql and tidy.plsql: they hold the text of commands the
+# reader of a report can copy, no SQL the report runs.
 #
 # --mentions prints every DBA_HIST_* name that occurs outside a comment
 # instead, whatever stands before it.  lint.sh compares that longer list too,
@@ -20,8 +21,9 @@ mode=reads
 [ "${1:-}" = "--mentions" ] && mode=mentions
 
 files() {
-    printf '%s\n' awr_trend.sql awr_fleet_extract.sql server/sql/probe.sql
-    find sql -type f \( -name '*.sql' -o -name '*.plsql' \) ! -name 'finding_hints.plsql' ! -name 'js_*' ! -name 'css_*'
+    printf '%s\n' awr_trend.sql awr_explorer.sql awr_fleet_extract.sql server/sql/probe.sql
+    find sql -type f \( -name '*.sql' -o -name '*.plsql' \) ! -name 'finding_hints.plsql' ! -name 'js_*' ! -name 'css_*' \
+        ! -path 'sql/explorer/app.plsql' ! -path 'sql/explorer/tidy.plsql'
 }
 
 # One line per file set, comments cut, upper case, so that a name on the line

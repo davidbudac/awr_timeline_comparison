@@ -17,12 +17,21 @@ synthetic demo and commit it with the change (CI fails on a stale page):
 
 ```sh
 python3 demo/gen_demo_report.py           # writes docs/examples/demo_busy_db*.html
+python3 demo/gen_demo_explorer.py         # writes docs/examples/demo_busy_db_explorer.html
 python3 docs/gen_policy_doc.py            # only when sql/lib/metric_policy.plsql changed
+python3 docs/gen_site_data.py             # home page data, from the demo
+NODE_PATH=<node_modules with playwright> node docs/gen_shots.js [name ...]
+                                          # README and site screenshots, from the demo
 ```
+
+CI checks the first three. Screenshots are not checked: retake them when the
+pages look different.
 
 Every SQL change should also be run against a real Oracle 19c database
 (Diagnostic + Tuning Pack). `demo/verify_report.js` is a headless browser
-smoke test that works on any generated report (see `demo/README.md`).
+smoke test that works on any generated report but a tidy one,
+`demo/verify_explorer.js` on an explorer page with `DESIGN=classic`,
+`demo/verify_tidy.js` on one with the default look (see `demo/README.md`).
 
 ## Ground rules
 
@@ -32,7 +41,10 @@ smoke test that works on any generated report (see `demo/README.md`).
   section. Only two directories write to a database, both optional and never
   part of a report run: `side/` (AWR baselines) and `repo/` (the repository
   database, never a source).
-- **No new required grants.** A view not in the README's grant list
+- **The preflight check knows the grants.** `sql/check/main.sql` tests the
+  views that REFERENCE.md lists under "Grants"; change both together (lint
+  check 36).
+- **No new required grants.** A view not in the grant list of REFERENCE.md
   (`DBA_HIST_EVENT_HISTOGRAM`, `DBA_HIST_SQL_PLAN`, ...) is read only
   through dynamic SQL inside a handler for ORA-00942 / ORA-01031 that shows a
   "needs SELECT on" note (lint check 35).
@@ -56,7 +68,7 @@ smoke test that works on any generated report (see `demo/README.md`).
   link, is the one script a DBA runs on a source. When a
   section starts to read another `DBA_HIST_*` view, add it to
   `repo/ddl/views.conf`, run `tools/gen_repo_ddl.sh --columns <connect>` against
-  a 19c database and add the grant to `repo/source_user.sql` (lint check 36).
+  a 19c database and add the grant to `repo/source_user.sql` (lint check 39).
   Test with `repo/test/run_tests.sh` (needs a database).
 - **Portable shell.** The wrappers run on AIX / Solaris DB hosts: no
   GNU-only flags (`grep -o`, `sed -E`, `find -maxdepth`, `tar -z`,
@@ -74,7 +86,8 @@ smoke test that works on any generated report (see `demo/README.md`).
 - **Two `@file`s on one line** run only the first. Load defaults and the
   driver as two separate commands.
 - **A `;` at the end of an inline `--` comment** ends a top-level SQL
-  statement early (ORA-00936). Harmless inside PL/SQL blocks.
+  statement early (ORA-00936). Harmless inside PL/SQL blocks (lint check
+  38).
 - **Any bare `SELECT` leaks into the HTML** (the spool is on). Emit markup
   with `DBMS_OUTPUT.PUT_LINE` and pass user-visible strings (SQL text, names)
   through `DBMS_XMLGEN.CONVERT`.
@@ -112,6 +125,70 @@ smoke test that works on any generated report (see `demo/README.md`).
 `sql/lib/src/*.js` or `*.css`, then run `tools/js2plsql.sh` (lint check 24
 fails on a stale file). CSS alias tokens (`--surface`, `--line`, ...) are
 declared on `body`, not `:root`, or the dark theme never reaches them.
+
+## The packed page
+
+The file a report run writes holds the page compressed. `awr_trend.sql` includes
+`sql/lib/page_head.sql`, then everything prints as ever, but the lines collect in
+the session's memory; `sql/lib/pack_page.sql` packs them into one element and
+`AWR_Z` (`sql/lib/src/js_unpack.js`) writes the page from it, unchanged.
+`sql/lib/pack.plsql` describes the format.
+
+- A section prints with `DBMS_OUTPUT.PUT_LINE` and must not
+  `SET SERVEROUTPUT` (lint check 37).
+- `python3 tools/unpack_report.py report.html > plain.html` gives the plain page
+  back, for an editor, grep or diff.
+- `demo/awrdemo/pack.py` is the Python twin; `tools/js_explorer_tests.js` holds
+  the reader to it, value by value.
+- Comments and indentation in `src/` cost nothing in a report: the generators
+  drop them.
+
+## The explorer report
+
+`awr_explorer.sql` (`REPORT=explorer`) splits the work the other way round:
+SQL extracts, the page compares. With `DESIGN=classic` the result has to be the
+classic report, line by line, for any window: a change to a section is a change
+in both places. The default page, tidy, shows the same numbers as rows.
+
+- `sql/explorer/NN_*.sql` each print one data part: tables with one row per AWR
+  snapshot interval, no windows, no scoring, packed by column into one element.
+  `sql/lib/ix_put.plsql` describes the format and holds the snapshot list, the
+  deltas and the writer.
+- `sql/explorer/src/20_world.js` reads the tables and resolves the windows
+  (the rules of `windows_cte.sql`). `src/NN_sXX_*.js` print the HTML of
+  `sql/XX_*.sql` from it, one file per section, with the shared rules
+  (`policy_bucket()`, the finding cards, the number formats) in
+  `15_helpers.js` and `3x_*.js`. None of it touches the DOM; it runs in node.
+- `src/90_page.js` puts the page together and writes it, with the classic
+  report's own head, styles and scripts, which `awr_explorer.sql` prints after
+  `<!--ix NAME-->` lines. `src/91_compare.js` is the Compare panel, `css_ix.css`
+  its styles.
+- `python3 tools/explorer_build.py` turns `src/` into `sql/explorer/app.plsql`,
+  and refreshes `src/12_literals.js`: the fixed texts and scripts of the
+  classic sections, taken from their `.sql` files. Run it after a change to
+  either side; `tools/check.sh` fails on a stale file.
+- `node tools/js_explorer_tests.js` compares every section with its Python twin
+  (`demo/awrdemo/sections/`) for a weekly and a daily comparison, and tries odd
+  snapshot grids. `demo/verify_report.js` runs on an explorer page with
+  `DESIGN=classic` as it does on a classic report. On a database, compare a classic report and an explorer page
+  for the same window.
+- `DESIGN=tidy`, the default, is a second page on the same data: `src_tidy/` becomes
+  `sql/explorer/tidy.plsql`, printed behind `app.plsql`; its styles are
+  `sql/lib/src/css_tidy.css`; `page_tidy.sql` and `page_classic.sql` hold what
+  the driver prints around either page. `10_rows.js` takes every number,
+  score and severity from the functions of the classic sections and never
+  scores by itself, `15_trace.js` the hour-by-hour history of a row (its last
+  cell has to be the row's own figure; `verify_tidy.js` compares them),
+  `20_draw.js` holds formats and marks, `25_classic_chart.js` the classic
+  report's Activity charts (generated: `tools/explorer_build.py` cuts them out
+  of `js_timeline.js` and `js_wingrid.js`, so change them there; their colours
+  come from `js_wait_colors.plsql`, their other styles are copied from
+  `_style.sql` into `css_tidy.css`), `30_parts.js` what a
+  row opens to and the diagnosis, `35_charts.js` its charts, `40_page.js` the
+  page and its events. A new number in a section has to be reachable there
+  too: `node tools/js_explorer_tests.js` compares the rows with the classic
+  tables, `demo/verify_tidy.js` the names. Keep the page quiet: a row with a chart is
+  for what moved, the rest is a name and a value (`verify_tidy.js` checks it).
 
 ## Scoring
 

@@ -37,9 +37,9 @@
       <span>AWR Timeline Comparison</span><span class="rev">v1.6.1</span>
     </a>
     <nav class="nav" aria-label="Site">
-      <a href="index.html#s-install">Quick start</a>
-      <a href="examples/demo_busy_db.html">Demo</a>
-      <a href="index.html#docs">Docs</a>
+      <a href="start.html">First report</a>
+      <a href="examples/demo_busy_db_explorer.html">Demo</a>
+      <a href="reference.html">Reference</a>
       <a href="cheatsheet.html" aria-current="page">Cheat sheet</a>
       <a href="configurator.html">Configurator</a>
       <a href="https://github.com/davidbudac/awr_timeline_comparison">GitHub</a>
@@ -47,9 +47,9 @@
     <details class="menu">
       <summary class="iconbtn" aria-label="Menu"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14"/></svg></summary>
       <div class="sheet">
-        <a href="index.html#s-install">Quick start</a>
-        <a href="examples/demo_busy_db.html">Demo report</a>
-        <a href="index.html#docs">Docs</a>
+        <a href="start.html">First report</a>
+        <a href="examples/demo_busy_db_explorer.html">Demo</a>
+        <a href="reference.html">Reference</a>
         <a href="cheatsheet.html" aria-current="page">Cheat sheet</a>
         <a href="configurator.html">Configurator</a>
         <a href="https://github.com/davidbudac/awr_timeline_comparison">GitHub</a>
@@ -82,6 +82,7 @@
         <ol>
           <li><a href="#args">Argument order</a></li>
           <li><a href="#configurator">Configurator</a></li>
+          <li><a href="#explorer">Compare in the page</a></li>
           <li><a href="#weekly">Weekly</a></li>
           <li><a href="#daily">Daily</a></li>
           <li><a href="#hourly">Hourly</a></li>
@@ -121,7 +122,7 @@
         <tr><td class="m idx" data-l="Pos">11</td><td class="m" data-l="Name">marker_file</td><td class="m" data-l="Default"><em>(empty)</em></td><td class="n" data-l="Notes">Optional timeline-marker config; empty = none</td></tr>
         <tr><td class="m idx" data-l="Pos">12</td><td class="m" data-l="Name">profile_days</td><td class="m" data-l="Default">0</td><td class="n" data-l="Notes">Day profile: <code>N &gt; 0</code> scores each hour of the last 24 h against the same hour-of-day on the N prior days (heatmap + line + table); <code>0</code> = off</td></tr>
         <tr><td class="m idx" data-l="Pos">env</td><td class="m" data-l="Name">MARKERS</td><td class="m" data-l="Default"><em>(empty)</em></td><td class="n" data-l="Notes">File-free markers: inline <code>WHEN|LABEL</code> pairs joined by <code>;;</code> (not a positional arg)</td></tr>
-        <tr><td class="m idx" data-l="Pos">env</td><td class="m" data-l="Name">ECHARTS</td><td class="m" data-l="Default"><em>(empty)</em></td><td class="n" data-l="Notes">Where the chart library loads from: empty = CDN, an <code>http(s)</code> URL = mirror, a local path = inlined for a self-contained offline file (see <a href="#offline">Offline</a>)</td></tr>
+        <tr><td class="m idx" data-l="Pos">env</td><td class="m" data-l="Name">ECHARTS</td><td class="m" data-l="Default"><em>(empty)</em></td><td class="n" data-l="Notes">Where the chart library of the classic looks loads from (the default page needs none): empty = CDN, an <code>http(s)</code> URL = mirror, a local path = inlined for a self-contained offline file (see <a href="#offline">Offline</a>)</td></tr>
       </tbody>
     </table></div>
   <p>
@@ -132,9 +133,13 @@
     <code>weeks_back × step + win_hours</code> of <code>step_unit</code>.
   </p>
 
+  <h3 id="check">First time on this database? Check it</h3>
+<div class="lcode"><pre id="cs-check">./run_awr_trend.sh --check user/pw@svc                      <span class="c"># last full hour</span>
+./run_awr_trend.sh --check user/pw@svc '2026-04-15 06:00'   <span class="c"># a specific window end</span></pre></div>
+  <p>It tests the connection, the grants and the AWR history, then prints the command whose windows this database can fill. Read-only, a few seconds. <a href="start.html">First report</a> shows its output. With no arguments at a terminal, <code>./run_awr_trend.sh</code> opens a short menu of questions and builds the command from your answers.</p>
   <h3 id="configurator">Don't want to deal with the positional order? Use the configurator</h3>
 <div class="lcode"><pre id="cs-args-2">./run_awr_trend.sh --configure      <span class="c"># or -c / -i / --interactive</span>
-./run_awr_trend.sh                  <span class="c"># no args at a terminal → offers it too</span></pre><button class="copy" type="button" data-copy="cs-args-2"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+./run_awr_trend.sh                  <span class="c"># no args at a terminal → a short menu; choice 6 opens this</span></pre><button class="copy" type="button" data-copy="cs-args-2"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
   <p>
     The configurator is an interactive question-and-answer mode. It asks for
     each option in turn — connection, window end/width, a friendly cadence
@@ -144,7 +149,7 @@
     on bad input. When you're done it prints a summary plus two copy-paste
     artifacts: a minimal <code>./run_awr_trend.sh …</code> command (only the
     args that differ from defaults) and the equivalent pure-SQL*Plus
-    <code>DEFINE … @@awr_trend.sql</code> block for hosts without the shell
+    <code>DEFINE …</code> block for hosts without the shell
     wrapper. Then it offers <code>[r]un&nbsp;/&nbsp;re-[e]dit&nbsp;/&nbsp;[q]uit</code>:
     <em>run</em> generates the report, <em>edit</em> loops back with your
     current answers as the new defaults, <em>quit</em> just leaves the two
@@ -152,6 +157,36 @@
     <a href="configurator.html">web configurator</a> does the same in your
     browser.
   </p>
+</div>
+</section>
+
+<section class="doc" id="explorer">
+<div class="doc-head"><h2>Load it once, compare in the page</h2><p class="doc-sub">the default &mdash; weeks of AWR in one file, periods picked in the browser</p></div>
+<div class="doc-body">
+
+  <h3>The last 8 weeks, no arguments</h3>
+<div class="lcode"><pre id="cs-explorer-1">./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="cs-explorer-1"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+  <p class="aside">Opens on the current hour vs the last 4 weeks. Change the window, the cadence and the days to leave out in the page (<strong>Change</strong> in the top bar). <a href="examples/demo_busy_db_explorer.html">Try the demo</a>.</p>
+
+  <h3>Open it on a given window</h3>
+<div class="lcode"><pre id="cs-explorer-2">./run_awr_trend.sh user/pw@svc <span class="s">'2026-04-13 13:00'</span> 4 8</pre><button class="copy" type="button" data-copy="cs-explorer-2"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+  <p class="aside">Monday 09:00 to 13:00 vs the 8 Mondays before. Everything else in the loaded history is still one click away.</p>
+
+  <h3>Less history (faster, smaller file)</h3>
+<div class="lcode"><pre id="cs-explorer-3">HISTORY_DAYS=15 ./run_awr_trend.sh user/pw@svc AUTO 1 14 10 0 1 d</pre><button class="copy" type="button" data-copy="cs-explorer-3"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+
+  <h3>One fixed comparison instead</h3>
+<div class="lcode"><pre id="cs-explorer-5">REPORT=classic ./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="cs-explorer-5"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+  <p class="aside">Scored in the database, smaller file. The recipes below work for both; by default they set what the page opens on.</p>
+
+  <h3>The earlier look</h3>
+<div class="lcode"><pre id="cs-explorer-6">DESIGN=classic ./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="cs-explorer-6"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+  <p class="aside">Finding cards, a rail and three views. <code>quiet</code> and <code>dashboard</code> are two more; the numbers are the same in all of them.</p>
+
+  <h3>Straight from SQL*Plus</h3>
+<div class="lcode"><pre id="cs-explorer-4">@sql/defaults.sql
+@awr_explorer.sql</pre><button class="copy" type="button" data-copy="cs-explorer-4"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+  <p class="aside"><code>@awr_trend.sql</code> is the classic report.</p>
 </div>
 </section>
 
@@ -440,9 +475,14 @@ SQL</pre><button class="copy" type="button" data-copy="cs-nowrapper-2"><svg view
 <div class="doc-head"><h2>Self-contained / offline report</h2><p class="doc-sub">echarts &mdash; CDN, internal mirror, or one fully self-contained file</p></div>
 <div class="doc-body">
   <p>
-    The report is almost entirely self-contained already — inline CSS and JS,
+    The default page needs no network: it draws every chart itself, and <code>ECHARTS</code>
+    changes nothing in it. This section is about the classic looks
+    (<code>DESIGN=classic</code>, <code>quiet</code>, <code>dashboard</code>, and <code>REPORT=classic</code>).
+  </p>
+  <p>
+    They are almost entirely self-contained too — inline CSS and JS,
     and the Summary and Timeline views (finding cards, window bars, band glyphs,
-    micro strips, the Activity charts) are inline SVG. Its one network
+    micro strips, the Activity charts) are inline SVG. Their one network
     dependency is the Apache ECharts library that draws the larger All-sections
     charts (wait-class bars, top-SQL bump chart, per-SQL ASH cards, I/O trends). When it can't load, the
     tables still render every number and an amber “Charts hidden” banner explains
@@ -461,14 +501,14 @@ SQL</pre><button class="copy" type="button" data-copy="cs-nowrapper-2"><svg view
   <h3>Single self-contained file (wrapper does the inlining)</h3>
   <p>A pinned copy (Apache-2.0) ships in the repo at <code>vendor/echarts.min.js</code>;
   point <code>ECHARTS</code> at it, or at any other copy you keep:</p>
-<div class="lcode"><pre id="cs-offline-1">ECHARTS=vendor/echarts.min.js ./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="cs-offline-1"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+<div class="lcode"><pre id="cs-offline-1">ECHARTS=vendor/echarts.min.js REPORT=classic ./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="cs-offline-1"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
   <p>The wrapper splices the library into the finished HTML, so the one
   <code>.html</code> opens and renders every chart with no network at all
-  (it adds roughly the size of <code>echarts.min.js</code>, ~1&nbsp;MB, to the file).</p>
+  (it adds about 0.4&nbsp;MB to the file).</p>
 
   <h3>Internal mirror (no inlining; works on the pure-SQL*Plus path too)</h3>
 <div class="lcode"><pre id="cs-offline-2">ECHARTS=<span class="s">'https://artifacts.corp/echarts@5/echarts.min.js'</span> \
-    ./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="cs-offline-2"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+    REPORT=classic ./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="cs-offline-2"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
 
   <h3>Straight from SQL*Plus</h3>
   <p>The inlining step lives only in the wrapper, so a bare <code>sqlplus</code>
@@ -570,7 +610,7 @@ DEFINE echarts = <span class="s">''</span></pre><button class="copy" type="butto
     into a single worst-first ops-console page. No <code>inst_num</code> argument — a fleet pass is
     always <code>inst_num=0</code>. <code>FLEET_PROFILE_DAYS=N</code> adds the Day-profile heatmap band
     to every database's detail panel (and <code>profile_days=N</code> to its detailed report). See the
-    <a href="https://github.com/davidbudac/awr_timeline_comparison#fleet-report-many-databases">README fleet section</a> for the full reference.
+    <a href="https://github.com/davidbudac/awr_timeline_comparison/blob/main/REFERENCE.md#fleet-report-many-databases">fleet reference</a> for the full reference.
   </p>
 
   <h3>Default sweep — every DB, prior full hour vs 4 back</h3>
@@ -593,10 +633,11 @@ DEFINE echarts = <span class="s">''</span></pre><button class="copy" type="butto
 
 <footer class="site">
   <div class="wrap">
-    <span>AWR Timeline Comparison v1.6.1, fleet 0.7.0</span>
+    <span>AWR Timeline Comparison v1.6.1, fleet 0.7.0. MIT licence.</span>
     <nav aria-label="Footer">
-      <a href="index.html#s-install">Quick start</a>
-      <a href="examples/demo_busy_db.html">Demo report</a>
+      <a href="start.html">First report</a>
+      <a href="examples/demo_busy_db_explorer.html">Demo report</a>
+      <a href="reference.html">Reference</a>
       <a href="cheatsheet.html">Cheat sheet</a>
       <a href="configurator.html">Configurator</a>
       <a href="metric_policy.html">Scoring policy</a>

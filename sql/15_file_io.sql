@@ -32,7 +32,6 @@
 --
 
 SET DEFINE '~'
-SET SERVEROUTPUT ON SIZE UNLIMITED
 
 BEGIN DBMS_OUTPUT.PUT_LINE('<!-- AWR-SECTION: 15_file_io BEGIN -->'); END;
 /
@@ -473,7 +472,9 @@ BEGIN
             FROM   ft_bounds
             GROUP BY week_offset, dbid, instance_number,
                      filetype_id, filetype_name
-            HAVING COUNT(*) = 2
+            -- both bounds, not two rows: a CDB root has a row per container
+            -- for the data and temp files
+            HAVING COUNT(DISTINCT sgn) = 2
         ),
         agg AS (
             SELECT week_offset, filetype_name,

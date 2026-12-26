@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 #
-# Convenience wrapper around awr_trend.sql.
+# Convenience wrapper around awr_explorer.sql (the default: loads 8 weeks of
+# AWR, the page compares) and awr_trend.sql (REPORT=classic: one comparison,
+# scored in the database).
 #
 # Usage:
 #   ./run_awr_trend.sh <connect_string> [target_end] [win_hours] [weeks_back] \
 #                      [top_n] [inst_num] [step] [step_unit] [template] [debug] \
 #                      [marker_file] [profile_days]
+#   ./run_awr_trend.sh                    # guided start (at a terminal)
+#   ./run_awr_trend.sh --check <connect_string> [target_end]   # preflight
 #   ./run_awr_trend.sh --configure        # interactive configurator (see below)
 #   ./run_awr_trend.sh --help
 #
@@ -65,8 +69,10 @@
 #   ARCHIVE=zip ./run_awr_trend.sh user/pw@svc AUTO
 #   # Skip the SQL Monitor section (DBA_HIST_REPORTS can be slow to read):
 #   SQLMON=N ./run_awr_trend.sh user/pw@svc AUTO
-#   # Another look for the report (classic / quiet / dashboard):
+#   # Another look for the report (tidy / classic / quiet / dashboard):
 #   DESIGN=dashboard ./run_awr_trend.sh user/pw@svc AUTO
+#   # One fixed comparison, scored in the database (a smaller file):
+#   REPORT=classic ./run_awr_trend.sh user/pw@svc
 #   # Don't remember the argument order?  Let the configurator drive:
 #   ./run_awr_trend.sh --configure
 #
@@ -141,9 +147,13 @@ DEF_PROFILE_DAYS='0'
 : "${SQLMON:=}"
 
 # The report's look travels in the DESIGN environment variable (an env var
-# for the same reason).  Presentation only -- every number and section is in
-# all three:
-#   empty / classic   the classic look (default; unchanged)
+# for the same reason).  Presentation only -- every number is in all of them:
+#   tidy              one quiet page of rows: every change on one shared scale,
+#                     each row opens to its evidence.  REPORT=explorer only,
+#                     and its default; draws its own charts, so ECHARTS does
+#                     not matter
+#   classic           rail, finding cards, Summary / Timeline / All sections;
+#                     the default for REPORT=classic
 #   quiet  (or a)     same layout, neutral shadcn-like skin (zinc, Geist)
 #   dashboard (c)     that skin + a scan-first Summary: KPI cards, the
 #                     findings as an expandable table, a Ctrl+K "Jump to"
@@ -156,6 +166,23 @@ DEF_PROFILE_DAYS='0'
 # sql/lib/dbid_resolve.sql.  One DBID or a comma list pins the report, e.g.
 #   DBIDS=3730626044 ./run_awr_trend.sh user/pw@pdb
 : "${DBIDS:=}"
+
+# Which report to write travels in the REPORT environment variable:
+#   empty / explorer  awr_explorer.sql: loads HISTORY_DAYS of AWR into the
+#                     page and scores there; a Compare panel on top picks the
+#                     Current window, the cadence and the weeks or days to
+#                     leave out.  Every argument is optional and only sets what
+#                     the page opens on (default)
+#   classic           awr_trend.sql: the same report for one comparison, fixed
+#                     by the arguments and scored in the database
+# e.g.  REPORT=classic ./run_awr_trend.sh user/pw@svc
+DEF_REPORT='explorer'
+: "${REPORT:=}"
+
+# Days of AWR the explorer loads, counted back from the newest snapshot (58 =
+# 8 weeks and 2 days).  Stretched when the arguments ask for more.
+DEF_HISTORY_DAYS='58'
+: "${HISTORY_DAYS:=$DEF_HISTORY_DAYS}"
 
 # ---- optional terminal styling (degrades to plain text) --------------------
 # NB: a missing capability must never be fatal.  Some terminfo entries (notably
@@ -173,13 +200,18 @@ fi
 
 usage() {
     cat <<USAGE
-${BOLD}AWR timeline comparison${RST} — wrapper around awr_trend.sql
+${BOLD}AWR timeline comparison${RST} — wrapper around awr_trend.sql / awr_explorer.sql
 
 Usage:
   ./run_awr_trend.sh <connect> [target_end] [win_hours] [weeks_back] \\
                      [top_n] [inst_num] [step] [step_unit] [template] \\
                      [debug] [marker_file] [profile_days]
-  ./run_awr_trend.sh --configure        interactive configurator
+  ./run_awr_trend.sh                    guided start: pick a question
+  ./run_awr_trend.sh --check <connect> [target_end]
+                                        test the connection, the grants and the
+                                        AWR history, and name the comparison to
+                                        start with (SELECT only, a few seconds)
+  ./run_awr_trend.sh --configure        interactive configurator, every option
   ./run_awr_trend.sh --help             this help
 
 Positional arguments (all but <connect> are optional, left to right):
@@ -221,17 +253,29 @@ Environment variables:
                 minutes on a busy DB).  Empty/Y (default) = run it.
                 e.g. SQLMON=N
   DESIGN        the report's look (presentation only, same numbers):
-                classic (default) | quiet | dashboard.  quiet = the same
-                layout in a neutral, shadcn-like skin; dashboard = that skin
-                plus KPI cards, an expandable findings table and a Ctrl+K
-                "Jump to" palette instead of the left rail.  e.g. DESIGN=quiet
+                tidy | classic | quiet | dashboard.  tidy = one quiet page of
+                rows, every change on one shared scale, each row opens to its
+                evidence (the default; REPORT=explorer only); classic = a
+                rail, finding cards and three views (the default for
+                REPORT=classic); quiet = the classic layout in a neutral,
+                shadcn-like skin; dashboard = that skin plus KPI cards, an
+                expandable findings table and a Ctrl+K "Jump to" palette
+                instead of the left rail.  e.g. DESIGN=classic
   DBIDS         which AWR DBID(s) to read, one or a comma list.  Empty
                 (default) = chosen from the data; when two histories cover
                 the same time (a PDB with its own snapshots also sees the
                 CDB root's) one is used and a note under the verdict says so.
                 e.g. DBIDS=3730626044
+  REPORT        which report to write:
+                explorer (default)  HISTORY_DAYS of AWR go into the file: pick
+                                    the window, the comparison and the days to
+                                    leave out in the page.  The arguments only
+                                    set what it opens on.
+                classic             the same report for one comparison, fixed
+                                    by the arguments.  e.g. REPORT=classic
+  HISTORY_DAYS  explorer only: days of AWR to load               [${DEF_HISTORY_DAYS}]
 
-Tip: not sure which arguments you need?  Run  ./run_awr_trend.sh --configure
+First time on this database?  Run  ./run_awr_trend.sh --check <connect>
 USAGE
 }
 
@@ -293,13 +337,54 @@ check_oracle_env() {
 # //host/path as a URL, so only genuine local file paths get inlined.
 is_url() { local v="${1,,}"; [[ "$v" == http://* || "$v" == https://* || "$v" == //* ]]; }
 
+# pack_lib <libfile> <tmpfile> — the library as one packed element (id
+# "awr-lib"): gzip, then 9 bytes as 11 printable characters, as
+# sql/lib/pack.plsql writes the page.  AWR_Z.page() in
+# sql/lib/src/js_unpack.js opens it.  Fails, printing nothing, without gzip
+# or od.
+pack_lib() {
+    local gz="$2" n
+    command -v gzip >/dev/null 2>&1 && command -v od >/dev/null 2>&1 || return 1
+    gzip -9 < "$1" > "$gz" && [[ -s "$gz" ]] || { rm -f "$gz"; return 1; }
+    n=$(( $(wc -c < "$gz") ))
+    {
+        od -An -v -tu1 < "$gz"
+        printf '%s\n' 0 0 0 0 0 0 0 0
+    } | awk -v n="$n" '
+        BEGIN {
+            for (i = 32; i < 127; i++) if (i != 60) abc = abc sprintf("%c", i)
+            for (i = 0; i < 8836; i++) two[i] = substr(abc, int(i / 94) + 1, 1) substr(abc, i % 94 + 1, 1)
+            print "<script type=\"text/plain\" class=\"awr-z\" id=\"awr-lib\" data-n=\"" n "\">"
+        }
+        {
+            for (f = 1; f <= NF; f++) {
+                b[k++] = $f
+                if (k < 9) continue
+                k = 0
+                # 72 bits as three times 24; divided by 94 * 94 five times
+                x = (b[0] * 256 + b[1]) * 256 + b[2]
+                y = (b[3] * 256 + b[4]) * 256 + b[5]
+                z = (b[6] * 256 + b[7]) * 256 + b[8]
+                s = ""
+                for (i = 0; i < 5; i++) {
+                    q = int(x / 8836); y += (x - q * 8836) * 16777216; x = q
+                    q = int(y / 8836); z += (y - q * 8836) * 16777216; y = q
+                    q = int(z / 8836); s = two[z - q * 8836] s; z = q
+                }
+                line = line substr(abc, z + 1, 1) s
+                if (++g % 200 == 0) { print line "."; line = "" }
+            }
+        }
+        END { if (line != "") print line "."; print "</script>" }'
+    rm -f "$gz"
+}
+
 # inline_echarts <html> <libfile> — replace the single
 #   <script src="<libfile>" ...></script>
-# line that awr_trend.sql emitted with an inline  <script>...file bytes...</script>,
-# turning the report into one self-contained, offline-capable HTML file.  The
-# HTML is split at the marker line and the library is spliced between head and
-# tail; the (often 1 MB single-line) minified blob flows through `cat`, so no
-# tool ever has to parse it line-by-line.
+# line that sql/lib/page_head.sql emitted with the library itself, turning the
+# report into one self-contained, offline-capable HTML file.  The HTML is
+# split at the marker line and the packed library is spliced between head and
+# tail; without gzip its bytes go in as they are, in a plain <script>.
 inline_echarts() {
     local html="$1" lib="$2" marker lineno
     marker="src=\"$lib\""
@@ -311,9 +396,11 @@ inline_echarts() {
     fi
     {
         head -n "$((lineno - 1))" "$html"
-        printf '<script>\n'
-        cat "$lib"
-        printf '\n</script>\n'
+        pack_lib "$lib" "$html.lib" || {
+            printf '<script>\n'
+            cat "$lib"
+            printf '\n</script>\n'
+        }
         tail -n "+$((lineno + 1))" "$html"
     } > "$html.inlining" && mv "$html.inlining" "$html"
     echo "Inlined ECharts ($lib) into $(basename "$html") — report is self-contained."
@@ -356,23 +443,68 @@ norm_dbids() {
     printf '%s\n' "$v"
 }
 
-# norm_design <value> -- prints classic / quiet / dashboard for DESIGN;
-# exits 1 on anything else (the driver would abort on it too).
+# def_design <report> -- the look a report gets when DESIGN is empty (the
+# drivers resolve an empty design the same way).
+def_design() {
+    if [[ "$1" == classic ]]; then echo classic; else echo tidy; fi
+}
+
+# norm_design <value> <report> -- prints tidy / classic / quiet / dashboard for
+# DESIGN; exits 1 on anything else (the driver would abort on it too), and on
+# tidy for the classic report, which has no such page.
 norm_design() {
     case "${1,,}" in
-        ''|classic)        echo classic ;;
+        '')                def_design "$2" ;;
+        classic)           echo classic ;;
         quiet|a)           echo quiet ;;
         dashboard|dash|c)  echo dashboard ;;
-        *) echo "error: DESIGN='$1' must be classic (default), quiet or dashboard." >&2
+        tidy)
+            if [[ "$2" == classic ]]; then
+                echo "error: DESIGN=tidy is a look of the explorer report; drop REPORT=classic or pick classic, quiet or dashboard." >&2
+                return 1
+            fi
+            echo tidy ;;
+        *) echo "error: DESIGN='$1' must be tidy, classic, quiet or dashboard (empty = the report's default)." >&2
            return 1 ;;
+    esac
+}
+
+# norm_report <value> -- prints explorer / classic for REPORT; exits 1 on
+# anything else.
+norm_report() {
+    case "${1,,}" in
+        '')                echo "$DEF_REPORT" ;;
+        explorer|explore)  echo explorer ;;
+        classic|trend)     echo classic ;;
+        *) echo "error: REPORT='$1' must be explorer (default) or classic." >&2
+           return 1 ;;
+    esac
+}
+
+# norm_history_days <value> -- prints HISTORY_DAYS without leading zeros;
+# exits 1 unless it is a whole number of days from 1 to 3660.
+norm_history_days() {
+    if [[ "$1" =~ ^[0-9]{1,4}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 3660 )); then
+        echo "$(( 10#$1 ))"
+        return 0
+    fi
+    echo "error: HISTORY_DAYS='$1' must be a whole number of days from 1 to 3660." >&2
+    return 1
+}
+
+report_desc() {
+    case "$1" in
+        classic)  echo "one comparison, set by the arguments, scored in the database" ;;
+        explorer) echo "loads weeks of AWR; pick what to compare in the page" ;;
     esac
 }
 
 design_desc() {
     case "$1" in
-        classic)   echo "the classic look" ;;
-        quiet)     echo "same layout, neutral shadcn-like skin" ;;
+        classic)   echo "a rail, finding cards, Summary / Timeline / All sections" ;;
+        quiet)     echo "the classic layout in a neutral, shadcn-like skin" ;;
         dashboard) echo "KPI cards, expandable findings table, Ctrl+K palette" ;;
+        tidy)      echo "one quiet page of rows, every change on one shared scale" ;;
     esac
 }
 
@@ -454,6 +586,71 @@ archive_report() {
     return 1
 }
 
+# show_result <html> -- the report's own answer on the terminal: its verdict
+# sentence, the finding counts and how many prior windows were usable, read
+# from the finished file (h1.verdict and the awr-findings JSON block).  Prints
+# nothing it cannot find, and never fails the run.  The explorer scores in the
+# browser, so its file has neither: say what it holds instead.
+show_result() {
+    local html="$1" json verdict cards large moderate valid back
+    [[ -r "$html" ]] || return 0
+    if [[ "$REPORT" == explorer ]]; then
+        echo "${BOLD}Loaded:${RST}    up to $HISTORY_DAYS days of AWR, scored when you open the file"
+        echo "${BOLD}Compare:${RST}   'Change' at the top of the page picks any other hours or days"
+        show_file "$html"
+        return 0
+    fi
+    verdict="$(grep '<h1 class="verdict' "$html" | head -1 \
+        | sed -e 's/<[^>]*>//g' -e 's/&times;/x/g' -e 's/&ndash;/-/g' -e 's/&mdash;/-/g' \
+              -e "s/&rsquo;/'/g" -e 's/&#39;/'"'"'/g' -e 's/&quot;/"/g' -e 's/&sigma;/ sigma/g' \
+              -e 's/&nbsp;/ /g' -e 's/&gt;/>/g' -e 's/&lt;/</g' -e 's/&amp;/\&/g' || true)"
+    json="$(awk '/id="awr-findings"/ { p = 1 } p { print } p && /<\/script>/ { exit }' "$html" || true)"
+    _num() { printf '%s\n' "$json" | sed -n 's/.*"'"$1"'":\([0-9][0-9]*\).*/\1/p' | head -1; }
+    cards="$(_num cards || true)"; large="$(_num large || true)"; moderate="$(_num moderate || true)"
+    valid="$(_num valid_prior_windows || true)"; back="$(_num weeks_back || true)"
+
+    [[ -n "$verdict" ]] && echo "${BOLD}Verdict:${RST}   $verdict"
+    if [[ -n "$valid" && "$valid" -lt 3 ]]; then
+        echo "${BOLD}Findings:${RST}  not scored. $valid of $back prior windows had usable snapshots, 3 are needed."
+        echo "           Find a comparison your AWR history can carry:"
+        echo "             ./run_awr_trend.sh --check <connect>"
+    elif [[ -n "$cards" ]]; then
+        echo "${BOLD}Findings:${RST}  $cards ($large large, $moderate moderate), scored against $valid of $back prior windows"
+    fi
+    show_file "$html"
+    return 0
+}
+
+# show_file <html> -- the last lines after a run: the file to open.
+show_file() {
+    local html="$1" n
+    echo "${BOLD}Open:${RST}      $html"
+    # First report in this checkout: say where the reading guide is.
+    n="$(ls "$SCRIPT_DIR"/reports/*.html 2>/dev/null | wc -l | tr -d ' ' || true)"
+    if [[ "$n" == 1 ]]; then
+        echo "${DIM}It is one HTML file: copy it to your desktop and open it in a browser."
+        echo "How to read it: https://davidbudac.github.io/awr_timeline_comparison/start.html#read${RST}"
+    fi
+    return 0
+}
+
+# explain_failure <exit status> -- a failed run prints little: the driver runs
+# with TERMOUT OFF, and the exit status is the ORA number mod 256.  Say what
+# the common ones mean and point to --check.  The connect string is never
+# echoed (this output lands in cron logs).
+explain_failure() {
+    {
+        case "$1" in
+            1)   echo "SQL*Plus could not log in (see the ORA- line above), or stopped early." ;;
+            174) echo "The run stopped: ORA-00942, a view the report needs is not readable." ;;
+            150) echo "The run stopped: ORA-06550, a section did not compile. Nearly always a view it needs is not readable." ;;
+            7)   echo "The run stopped: ORA-01031, a privilege is missing." ;;
+            *)   echo "The run stopped with SQL*Plus exit status $1; the report is missing or incomplete." ;;
+        esac
+        echo "To see what is wrong:  ./run_awr_trend.sh --check <connect>"
+    } >&2
+}
+
 run_report() {
     local CONN="$1" TARGET_END="$2" WIN_HOURS="$3" WEEKS_BACK="$4" TOP_N="$5" \
           INST_NUM="$6" STEP="$7" STEP_UNIT="$8" TEMPLATE="$9" DEBUG="${10}" \
@@ -481,8 +678,13 @@ run_report() {
     local ARCHIVE_FMT
     ARCHIVE_FMT="$(resolve_archive_fmt "$ARCHIVE")" || return 2
     SQLMON="$(norm_sqlmon "$SQLMON")" || return 2
-    DESIGN="$(norm_design "$DESIGN")" || return 2
     DBIDS="$(norm_dbids "$DBIDS")" || return 2
+    REPORT="$(norm_report "$REPORT")" || return 2
+    DESIGN="$(norm_design "$DESIGN" "$REPORT")" || return 2
+    HISTORY_DAYS="$(norm_history_days "$HISTORY_DAYS")" || return 2
+
+    local DRIVER='awr_trend.sql'
+    [[ "$REPORT" == explorer ]] && DRIVER='awr_explorer.sql'
 
     # awr_trend.sql does not DEFINE defaults itself; we set them here and the
     # driver inherits them from this sqlplus session.  We load sql/defaults.sql
@@ -514,8 +716,9 @@ DEFINE profile_days = ${PROFILE_DAYS}
 DEFINE markers = '${MARKERS}'
 DEFINE echarts = '${ECHARTS}'
 DEFINE sqlmon = '${SQLMON:-Y}'
-DEFINE design = '${DESIGN:-classic}'
-@@awr_trend.sql
+DEFINE design = '${DESIGN}'
+DEFINE history_days = ${HISTORY_DAYS}
+@@${DRIVER}
 EXIT
 EOF
 
@@ -535,8 +738,9 @@ EOF
     # When the run succeeded and `echarts` is a LOCAL FILE path (not empty,
     # not a URL), inline its bytes into the just-generated report so the HTML
     # is fully self-contained and renders charts offline.  URLs and the
-    # empty/CDN default are left exactly as the driver emitted them.
-    if [[ "$rc" -eq 0 && -n "$ECHARTS" ]] && ! is_url "$ECHARTS"; then
+    # empty/CDN default are left exactly as the driver emitted them.  Design
+    # tidy uses no ECharts at all.
+    if [[ "$rc" -eq 0 && -n "$ECHARTS" && "$DESIGN" != tidy ]] && ! is_url "$ECHARTS"; then
         if [[ -r "$ECHARTS" ]]; then
             [[ -n "$newest" ]] && inline_echarts "$newest" "$ECHARTS"
         else
@@ -550,6 +754,12 @@ EOF
     # -- it just changes the script's exit status to 4 (documented in usage()).
     if [[ "$rc" -eq 0 && -n "$ARCHIVE_FMT" && -n "$newest" ]]; then
         archive_report "$newest" "$ARCHIVE_FMT" || rc=4
+    fi
+
+    if [[ -n "$newest" ]]; then
+        show_result "$newest"
+    elif [[ "$rc" -ne 0 && ! ( "$rc" -eq 186 && -n "$DBIDS" ) ]]; then
+        explain_failure "$rc"
     fi
 
     return "$rc"
@@ -583,7 +793,9 @@ v_posdec()    { { [[ "$1" =~ ^([0-9]+|[0-9]*\.[0-9]+|[0-9]+\.[0-9]*)$ ]] && [[ "
                   && return 0; echo "  -> enter a positive number (e.g. 1, or 0.25 for 15 min)." >&2; return 1; }
 v_step_unit() { case "$1" in h|d|w) return 0;; esac; echo "  -> enter h, d or w." >&2; return 1; }
 v_cadence()   { [[ "$1" =~ ^[1-4]$ ]] && return 0; echo "  -> enter 1, 2, 3 or 4." >&2; return 1; }
-v_design()    { case "$1" in 1|2|3|classic|quiet|dashboard) return 0;; esac; echo "  -> enter 1, 2 or 3 (or classic / quiet / dashboard)." >&2; return 1; }
+v_design()    { case "$1" in 1|2|3|classic|quiet|dashboard) return 0;; 4|tidy) [[ "$REPORT" == explorer ]] && return 0;; esac; echo "  -> enter one of the numbers above, or a name." >&2; return 1; }
+v_report()    { case "$1" in 1|2|classic|explorer) return 0;; esac; echo "  -> enter 1 or 2 (or classic / explorer)." >&2; return 1; }
+v_history_days() { norm_history_days "$1" >/dev/null; }
 v_dbids()     { norm_dbids "$1" >/dev/null; }
 v_target_end() {
     [[ "$1" =~ ^[Aa][Uu][Tt][Oo]$ ]] && return 0
@@ -665,21 +877,42 @@ choose_cadence() {
     esac
 }
 
+# Sets REPORT (and HISTORY_DAYS for the explorer) from a numbered menu.
+choose_report() {
+    local cur=1 choice was="$REPORT"
+    [[ "$REPORT" == classic ]] && cur=2
+    echo "${BOLD}-- Report --${RST}"
+    echo "  1) explorer   $(report_desc explorer)"
+    echo "  2) classic    $(report_desc classic)"
+    prompt_value choice "Choose 1-2" "$cur" v_report
+    case "$choice" in
+        1|explorer) REPORT=explorer;;
+        2|classic)  REPORT=classic;;
+    esac
+    # a look left at the default follows the report
+    [[ "$DESIGN" == "$(def_design "$was")" ]] && DESIGN="$(def_design "$REPORT")"
+    if [[ "$REPORT" == explorer ]]; then
+        prompt_value HISTORY_DAYS "Days of AWR to load (58 = 8 weeks and 2 days)" "$HISTORY_DAYS" v_history_days
+        HISTORY_DAYS="$(norm_history_days "$HISTORY_DAYS")"
+        echo "${DIM}The questions below only set what the page opens on; Enter accepts all.${RST}"
+    fi
+}
+
 # Sets DESIGN from a numbered menu (accepts a number or the name).
 choose_design() {
-    local cur=1 choice
-    case "$DESIGN" in quiet) cur=2;; dashboard) cur=3;; esac
+    # tidy is a page of the explorer report only
+    local -a looks=(classic quiet dashboard)
+    [[ "$REPORT" == explorer ]] && looks=(tidy "${looks[@]}")
+    local cur=1 i choice
     echo
-    echo "${BOLD}Design${RST} — the report's look (every number is in all three):"
-    echo "  1) classic    $(design_desc classic)"
-    echo "  2) quiet      $(design_desc quiet)"
-    echo "  3) dashboard  $(design_desc dashboard)"
-    prompt_value choice "Choose 1-3" "$cur" v_design
-    case "$choice" in
-        1|classic)   DESIGN=classic;;
-        2|quiet)     DESIGN=quiet;;
-        3|dashboard) DESIGN=dashboard;;
-    esac
+    echo "${BOLD}Design${RST} — the report's look (every number is in all of them):"
+    for i in "${!looks[@]}"; do
+        [[ "${looks[$i]}" == "$DESIGN" ]] && cur=$((i + 1))
+        printf '  %d) %-10s %s\n' "$((i + 1))" "${looks[$i]}" "$(design_desc "${looks[$i]}")"
+    done
+    prompt_value choice "Choose 1-${#looks[@]}" "$cur" v_design
+    [[ "$choice" == [1-4] ]] && choice="${looks[$((choice - 1))]}"
+    DESIGN="$choice"
 }
 
 # Sets TEMPLATE from a numbered menu (accepts a number or the name).
@@ -752,8 +985,10 @@ build_shell_cmd() {
     [[ -n "$ECHARTS" ]] && out+="ECHARTS=$(shq "$ECHARTS") "
     [[ -n "$ARCHIVE" ]] && out+="ARCHIVE=$(shq "$ARCHIVE") "
     [[ "$SQLMON" == N ]] && out+="SQLMON=N "
-    [[ -n "$DESIGN" && "$DESIGN" != classic ]] && out+="DESIGN=$DESIGN "
+    [[ "$DESIGN" != "$(def_design "$REPORT")" ]] && out+="DESIGN=$DESIGN "
     [[ -n "$DBIDS" ]] && out+="DBIDS=$DBIDS "
+    [[ "$REPORT" != "$DEF_REPORT" ]] && out+="REPORT=$REPORT "
+    [[ "$REPORT" == explorer && "$HISTORY_DAYS" != "$DEF_HISTORY_DAYS" ]] && out+="HISTORY_DAYS=$HISTORY_DAYS "
     out+='./run_awr_trend.sh'
     for (( i = 0; i <= last; i++ )); do
         out+=" $(shq "${vals[$i]}")"
@@ -763,6 +998,8 @@ build_shell_cmd() {
 
 # Print the pure-SQL*Plus equivalent (no shell wrapper).
 build_sqlplus_block() {
+    local driver='awr_trend.sql'
+    [[ "$REPORT" == explorer ]] && driver='awr_explorer.sql'
     cat <<SQLBLK
 sqlplus -S -L $(shq "$CONN") <<'EOF'
 -- Load canonical defaults FIRST so every var has a value; the DEFINEs below
@@ -784,8 +1021,9 @@ DEFINE profile_days = ${PROFILE_DAYS}
 DEFINE markers = '${MARKERS}'
 DEFINE echarts = '${ECHARTS}'
 DEFINE sqlmon = '${SQLMON:-Y}'
-DEFINE design = '${DESIGN:-classic}'
-@@awr_trend.sql
+DEFINE design = '${DESIGN}'
+DEFINE history_days = ${HISTORY_DAYS}
+@@${driver}
 EXIT
 EOF
 SQLBLK
@@ -803,6 +1041,11 @@ SQLBLK
 # Human-readable "what windows will I get" + AWR-retention nudge.
 print_span_hint() {
     local mult=168
+    if [[ "$REPORT" == explorer ]]; then
+        echo "Loads:     the last ${HISTORY_DAYS} days of AWR (what retention still holds)."
+        echo "Opens on:  current window + ${WEEKS_BACK} prior, spaced ${STEP}${STEP_UNIT} apart; change it in the page."
+        return 0
+    fi
     case "$STEP_UNIT" in h) mult=1;; d) mult=24;; w) mult=168;; esac
     echo "Windows:   current window + ${WEEKS_BACK} prior, spaced ${STEP}${STEP_UNIT} apart."
     # Bash arithmetic is integer-only: a fractional step / win_hours (0.25 =
@@ -828,6 +1071,8 @@ print_span_hint() {
 print_summary() {
     echo
     echo "${BOLD}========================  Configuration  ========================${RST}"
+    printf '  %-14s %s  %s%s%s\n' 'report' "$REPORT" "$DIM" "$(report_desc "$REPORT")" "$RST"
+    [[ "$REPORT" == explorer ]] && printf '  %-14s %s\n' 'history_days' "$HISTORY_DAYS"
     printf '  %-14s %s\n' 'connect'     "$CONN"
     printf '  %-14s %s\n' 'target_end'  "$TARGET_END"
     printf '  %-14s %s h\n' 'win_hours'   "$WIN_HOURS"
@@ -843,7 +1088,7 @@ print_summary() {
     [[ -n "$ECHARTS" ]] && printf '  %-14s %s\n' 'echarts' "$ECHARTS"
     [[ -n "$ARCHIVE" ]] && printf '  %-14s %s\n' 'archive' "$ARCHIVE"
     printf '  %-14s %s\n' 'sqlmon' "$([[ "$SQLMON" == N ]] && echo 'N  (SQL Monitor section skipped)' || echo 'Y')"
-    printf '  %-14s %s  %s%s%s\n' 'design' "${DESIGN:-classic}" "$DIM" "$(design_desc "${DESIGN:-classic}")" "$RST"
+    printf '  %-14s %s  %s%s%s\n' 'design' "$DESIGN" "$DIM" "$(design_desc "$DESIGN")" "$RST"
     [[ -n "$DBIDS" ]] && printf '  %-14s %s\n' 'dbids' "$DBIDS"
     echo "${BOLD}=================================================================${RST}"
     print_span_hint
@@ -854,26 +1099,44 @@ print_summary() {
     echo
     echo "${BOLD}B) Pure SQL*Plus${RST} — no shell wrapper (e.g. a Windows host).  Paste"
     echo "   the whole block; at a SQL> prompt run @sql/defaults.sql first, then the"
-    echo "   DEFINE lines, then @awr_trend.sql (defaults prevent silent var prompts):"
+    echo "   DEFINE lines, then the driver on the @@ line (defaults prevent silent var prompts):"
     echo
     build_sqlplus_block | sed 's/^/    /'
     echo
 }
 
-configure() {
-    # Discover templates once.
+# seed_defaults -- working values for the interactive paths from the canonical
+# defaults (CONN starts empty / is reused).
+seed_defaults() {
     IFS=' ' read -r -a TEMPLATES <<< "$(list_templates)"
-
-    # Seed working values from canonical defaults (CONN starts empty / reused).
     CONN="${CONN:-}"
     TARGET_END="$DEF_TARGET_END"; WIN_HOURS="$DEF_WIN_HOURS"; WEEKS_BACK="$DEF_WEEKS_BACK"
     TOP_N="$DEF_TOP_N"; INST_NUM="$DEF_INST_NUM"; STEP="$DEF_STEP"; STEP_UNIT="$DEF_STEP_UNIT"
     TEMPLATE="$DEF_TEMPLATE"; DEBUG="$DEF_DEBUG"; MARKER_FILE="$DEF_MARKER_FILE"
     PROFILE_DAYS="$DEF_PROFILE_DAYS"
     SQLMON="$(norm_sqlmon "$SQLMON")" || exit 2
-    DESIGN="$(norm_design "$DESIGN")" || exit 2
     DBIDS="$(norm_dbids "$DBIDS")" || exit 2
+    REPORT="$(norm_report "$REPORT")" || exit 2
+    DESIGN="$(norm_design "$DESIGN" "$REPORT")" || exit 2
+    HISTORY_DAYS="$(norm_history_days "$HISTORY_DAYS")" || exit 2
+}
 
+# run_configured -- run the report with the working values.
+run_configured() {
+    echo
+    echo "Running the report$([[ "$DEBUG" == Y ]] && echo ' (one progress line per section)')..."
+    run_report "$CONN" "$TARGET_END" "$WIN_HOURS" "$WEEKS_BACK" "$TOP_N" \
+               "$INST_NUM" "$STEP" "$STEP_UNIT" "$TEMPLATE" "$DEBUG" "$MARKER_FILE" \
+               "$PROFILE_DAYS"
+}
+
+configure() {
+    seed_defaults
+    configure_loop
+}
+
+# configure_loop -- every option, starting from the working values.
+configure_loop() {
     echo "${BOLD}AWR timeline comparison — interactive configurator${RST}"
     echo "${DIM}Press Enter to accept the [default] shown for each question.  Ctrl-C to abort.${RST}"
     echo
@@ -884,6 +1147,9 @@ configure() {
         echo "${DIM}'/ as sysdba' (quote it) for OS auth as SYSDBA.  Note: a password${RST}"
         echo "${DIM}here ends up in the printed command.${RST}"
         prompt_value CONN "Database connect string" "$CONN" v_nonempty
+
+        echo
+        choose_report
 
         echo
         echo "${BOLD}-- Comparison windows --${RST}"
@@ -925,27 +1191,8 @@ configure() {
         prompt_value action "${BOLD}Now what?${RST} [r]un it / re-[e]dit / [q]uit (keep the commands above)" "r"
         case "$action" in
             [Rr]|[Rr][Uu][Nn])
-                echo
-                echo "Running the report${DEBUG:+ }$([[ "$DEBUG" == Y ]] && echo '(progress markers below)')..."
                 local rc=0
-                if run_report "$CONN" "$TARGET_END" "$WIN_HOURS" "$WEEKS_BACK" "$TOP_N" \
-                               "$INST_NUM" "$STEP" "$STEP_UNIT" "$TEMPLATE" "$DEBUG" "$MARKER_FILE" \
-                               "$PROFILE_DAYS"; then
-                    rc=0
-                else
-                    rc=$?
-                fi
-                if [[ "$rc" -eq 0 ]]; then
-                    local newest
-                    newest="$(ls -t "$SCRIPT_DIR"/reports/*.html 2>/dev/null | head -1 || true)"
-                    if [[ -n "$newest" ]]; then
-                        echo "${BOLD}Done.${RST} Newest report: $newest"
-                    else
-                        echo "${BOLD}Done.${RST} See the reports/ directory."
-                    fi
-                else
-                    echo "sqlplus exited with status $rc — see the messages above." >&2
-                fi
+                run_configured || rc=$?
                 return "$rc"
                 ;;
             [Qq]|[Qq][Uu][Ii][Tt])
@@ -961,6 +1208,153 @@ configure() {
 }
 
 # ===========================================================================
+# Preflight and guided start
+# ===========================================================================
+
+# preflight <target_end> -- run sql/check/main.sql for $CONN and print it.
+# Sets CHECK_STATUS (ready / nohistory / blocked, empty when SQL*Plus failed)
+# and CHECK_ARGS (win_hours weeks_back top_n inst_num step step_unit of the
+# recommended comparison) from its two '#' lines.
+CHECK_STATUS=''
+CHECK_ARGS=''
+preflight() {
+    local out rc=0 line
+    CHECK_STATUS=''; CHECK_ARGS=''
+    check_oracle_env || return 2
+    DBIDS="$(norm_dbids "$DBIDS")" || return 2
+    cd "$SCRIPT_DIR"
+    out="$(sqlplus -S -L "$CONN" <<EOF
+@sql/defaults.sql
+DEFINE target_end = '$1'
+DEFINE dbids = '${DBIDS}'
+@sql/check/main.sql
+EXIT
+EOF
+)" || rc=$?
+    while IFS= read -r line; do
+        case "$line" in
+            '#status '*) CHECK_STATUS="${line#'#status '}" ;;
+            '#args '*)   CHECK_ARGS="${line#'#args '}" ;;
+            *)           printf '%s\n' "$line" ;;
+        esac
+    done <<< "$out"
+    if [[ "$rc" -ne 0 || -z "$CHECK_STATUS" ]]; then
+        echo
+        case "$out" in
+            *ORA-01017*) echo "  Wrong user or password. For OS authentication as SYSDBA, quote it: '/ as sysdba'" ;;
+            *ORA-12154*) echo "  The name after @ is not in tnsnames.ora. Try user/pw@//host:1521/service" ;;
+            *ORA-12514*) echo "  The listener does not know this service. On the database host, see: lsnrctl services" ;;
+            *ORA-12541*|*ORA-12170*|*ORA-12543*) echo "  No listener answers at that host and port." ;;
+            *ORA-12162*|*ORA-01034*) echo "  No instance: is ORACLE_SID set, and is the database open?" ;;
+            *ORA-28000*) echo "  The account is locked." ;;
+            *) echo "  The check itself stopped (SQL*Plus exit status $rc)." ;;
+        esac
+        return 1
+    fi
+    [[ "$CHECK_STATUS" == ready ]]
+}
+
+# use_check_args -- the recommended comparison into the working values.
+use_check_args() {
+    read -r WIN_HOURS WEEKS_BACK TOP_N INST_NUM STEP STEP_UNIT <<< "$CHECK_ARGS"
+}
+
+# offer_run -- print the command for the working values; at a terminal, ask
+# whether to run it.  [e] opens the full configurator on the same values.
+offer_run() {
+    local action
+    echo
+    echo "    $(build_shell_cmd)"
+    echo
+    [[ -t 0 && -t 1 ]] || return 0
+    prompt_value action "[r]un it, [e]dit every option, or [q]uit" "r"
+    case "$action" in
+        [Rr]|[Rr][Uu][Nn]|[Yy]|[Yy][Ee][Ss]) run_configured ;;
+        [Ee]|[Ee][Dd][Ii][Tt]) echo; configure_loop ;;
+        *) echo "Not run." ;;
+    esac
+}
+
+# check_command <connect> [target_end] -- ./run_awr_trend.sh --check
+check_command() {
+    seed_defaults
+    CONN="${1:-}"; TARGET_END="${2:-$DEF_TARGET_END}"
+    if [[ -z "$CONN" ]]; then
+        if [[ -t 0 && -t 1 ]]; then
+            prompt_value CONN "Database connect string (user/pw@svc, or / as sysdba)" "" v_nonempty
+        else
+            echo "usage: ./run_awr_trend.sh --check <connect> [target_end]" >&2
+            return 2
+        fi
+    fi
+    v_target_end "$TARGET_END" || return 2
+    preflight "$TARGET_END" || return 1
+    use_check_args
+    offer_run
+}
+
+# start_menu -- what you get with no arguments at a terminal: a question to
+# pick instead of twelve options.  Every choice ends in offer_run, so the
+# command it stands for is always shown before anything runs.
+start_menu() {
+    local choice when label days now then
+    seed_defaults
+    cat <<MENU
+${BOLD}AWR timeline comparison${RST}
+Compares one window of your database with the same window on earlier weeks,
+days or hours, scores what moved, and writes one HTML report. It only reads.
+The page opens on the comparison you pick here; you can change it there.
+
+${BOLD}What do you want to know?${RST}
+  1) Is the last hour normal?         checks the database first, then picks
+                                      the comparison its history can carry
+  2) Was last night's batch normal?   the same hours on the 7 days before
+  3) What did a release change?       days before and after, release marked
+  4) What just went wrong?            the last hour against the 8 before it
+  5) Which hour of the day changed?   all 24 hours against the 7 days before
+
+  6) Set every option myself
+  7) Only check the connection, grants and AWR history
+MENU
+    v_menu() { [[ "$1" =~ ^[1-7]$ ]] && return 0; echo "  -> enter a number from 1 to 7." >&2; return 1; }
+    v_when() {
+        [[ "$1" =~ ^[Aa][Uu][Tt][Oo]$ ]] && { echo "  -> a time, like 2026-04-15 09:00." >&2; return 1; }
+        v_target_end "$1"
+    }
+    v_label() { [[ -n "$1" && "$1" != *[\'\|\~\&\;\"]* ]] && return 0; echo "  -> a short label without quotes, | ; & or a tilde." >&2; return 1; }
+    prompt_value choice "Choose 1-7" "1" v_menu
+    echo
+    if [[ "$choice" == 6 ]]; then configure_loop; return; fi
+
+    echo "${DIM}user/pw@svc, /@tns_alias (wallet), or / as sysdba on the database host.${RST}"
+    prompt_value CONN "Database connect string" "$CONN" v_nonempty
+    case "$choice" in
+        1)  preflight AUTO || return 1
+            use_check_args ;;
+        2)  prompt_value TARGET_END "When did the batch end?" "$(date '+%Y-%m-%d') 06:00" v_when
+            prompt_value WIN_HOURS "How many hours did it run?" "2" v_posdec
+            WEEKS_BACK=7; STEP=1; STEP_UNIT=d ;;
+        3)  prompt_value when "When was the release? (YYYY-MM-DD HH:MM)" "$(date '+%Y-%m-%d') 00:00" v_when
+            prompt_value label "What to call it on the charts" "Release" v_label
+            MARKERS="$when|$label"
+            # At least 5 days before the release; 7 when this box's date
+            # cannot do the arithmetic (non-GNU).
+            days=2
+            if date -d "2000-01-01 00:00" >/dev/null 2>&1 && then="$(date -d "$when" '+%s')"; then
+                now="$(date '+%s')"
+                days=$(( (now - then) / 86400 + 1 ))
+                [[ "$days" -lt 0 ]] && days=0
+            fi
+            WEEKS_BACK=$(( days + 5 )); STEP=1; STEP_UNIT=d ;;
+        4)  WEEKS_BACK=8; STEP=1; STEP_UNIT=h ;;
+        5)  WEEKS_BACK=7; STEP=1; STEP_UNIT=d; PROFILE_DAYS=7 ;;
+        7)  preflight AUTO || return 1
+            use_check_args ;;
+    esac
+    offer_run
+}
+
+# ===========================================================================
 # Dispatch
 # ===========================================================================
 case "${1:-}" in
@@ -968,19 +1362,20 @@ case "${1:-}" in
         configure
         exit $?
         ;;
+    --check|check)
+        check_command "${2:-}" "${3:-}"
+        exit $?
+        ;;
     -h|--help)
         usage
         exit 0
         ;;
     '')
-        # No arguments: offer the configurator at an interactive terminal,
-        # otherwise preserve the original "print usage, exit 1" contract.
+        # No arguments: the guided start at an interactive terminal,
+        # otherwise print usage and exit 1.
         if [[ -t 0 && -t 1 ]]; then
-            printf 'No arguments given.  Launch the interactive configurator? %s[Y/n]%s: ' "$DIM" "$RST"
-            if IFS= read -r _ans && [[ ! "${_ans:-}" =~ ^[Nn] ]]; then
-                configure
-                exit $?
-            fi
+            start_menu
+            exit $?
         fi
         usage
         exit 1

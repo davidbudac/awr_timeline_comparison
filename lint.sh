@@ -25,9 +25,9 @@ finding() {                     # finding <check-name> <file:line-ish> <message>
     echo x >> "$failflag"
 }
 
-# All SQL*Plus-parsed sources (the driver + every section/lib/template file).
+# All SQL*Plus-parsed sources (the drivers + every section/lib/template file).
 sql_files() {
-    printf '%s\n' awr_trend.sql sql/defaults.sql awr_fleet_extract.sql
+    printf '%s\n' awr_trend.sql awr_explorer.sql sql/defaults.sql awr_fleet_extract.sql
     find sql -type f \( -name '*.sql' -o -name '*.plsql' \) | sort
 }
 
@@ -41,7 +41,7 @@ while IFS= read -r hit; do
     file=${hit%%:*}; rest=${hit#*:}; lineno=${rest%%:*}
     inc=$(sed -E 's/^[^:]+:[0-9]+:[[:space:]]*//' <<<"$hit")
     case "$inc" in
-        @@sql/*|@@~template_dir/*|@@~marker_include*|@@~sqlmon_include*|@@~design_head*|@@~design_tail*) : ;;
+        @@sql/*|@@~template_dir/*|@@~marker_include*|@@~sqlmon_include*|@@~design_head*|@@~design_tail*|@@~chk_next*|@@~ix_page*|@@~ix_look*|@@~page_echarts*) : ;;
         *) finding include-path "$file:$lineno" \
              "include '$inc' does not resolve from the project root; use @@sql/lib/<file> or @@~template_dir/<file> (see CONTRIBUTING.md)";;
     esac
@@ -116,13 +116,13 @@ done < <(sql_files | xargs grep -niE '(\bAS[[:space:]]+_[A-Za-z]|^[[:space:]]*CO
 while IFS= read -r hit; do
     finding literal-7-cadence "${hit%%:*}:$(cut -d: -f2 <<<"$hit")" \
         "literal 7 used as a multiplier; the cadence is ~step_hours/24 (step may be hours/days/weeks)"
-done < <(grep -nE '\*[[:space:]]*7\b|\b7[[:space:]]*\*' sql/[0-9][0-9]_*.sql sql/fleet/[0-9][0-9]_*.sql sql/lib/windows_cte.sql 2>/dev/null | grep -vE '^[^:]+:[0-9]+:[[:space:]]*--')
+done < <(grep -nE '\*[[:space:]]*7\b|\b7[[:space:]]*\*' sql/[0-9][0-9]_*.sql sql/explorer/*.sql sql/fleet/[0-9][0-9]_*.sql sql/lib/windows_cte.sql 2>/dev/null | grep -vE '^[^:]+:[0-9]+:[[:space:]]*--')
 
 # ----------------------------------------------------------------------
 # 7. Every numbered section must pin SET DEFINE '~' (they are @@-included
 #    into a session where '&' may have been restored).
 # ----------------------------------------------------------------------
-for f in sql/[0-9][0-9]_*.sql sql/fleet/[0-9][0-9]_*.sql; do
+for f in sql/[0-9][0-9]_*.sql sql/explorer/[0-9][0-9]_*.sql sql/fleet/[0-9][0-9]_*.sql; do
     grep -qE "^[[:space:]]*SET[[:space:]]+DEFINE[[:space:]]+'~'" "$f" ||
         finding missing-set-define "$f" "section does not SET DEFINE '~'"
 done
@@ -255,6 +255,7 @@ done
 #     SHARE (LOCK TABLE ... IN SHARE MODE) bit the findings record on the test DB.
 # ----------------------------------------------------------------------
 for f in $(sql_files); do
+    case "$f" in sql/explorer/app.plsql|sql/explorer/tidy.plsql) continue;; esac   # JavaScript in DBMS_OUTPUT lines
     grep -n -i -E '(^[[:space:]]+share[[:space:]]+(NUMBER|VARCHAR2|PLS_INTEGER)|[[:space:]]AS[[:space:]]+share[[:space:]]*(,|$)|\.share\)|,[[:space:]]*share[[:space:]]*(,|$))' "$f" \
       | grep -v -- '--' | while IFS= read -r line; do
         finding reserved-word "$f:${line%%:*}" "'share' is an Oracle reserved word; use 'shr' (${line#*:})"
@@ -408,7 +409,7 @@ rm -f "${TMPDIR:-/tmp}/lint_js2plsql.$$"
 #     entity (&ndash; &sigma;) in markup and a \uXXXX escape in JS.
 #     Comment lines (--) are exempt; the fleet files are out of scope.
 # ----------------------------------------------------------------------
-for f in awr_trend.sql sql/[0-9]*.sql sql/_style.sql sql/lib/*.plsql sql/lib/*.sql sql/lib/src/*.js sql/lib/src/*.css; do
+for f in awr_trend.sql awr_explorer.sql sql/[0-9]*.sql sql/explorer/*.sql sql/_style.sql sql/lib/*.plsql sql/lib/*.sql sql/lib/src/*.js sql/lib/src/*.css; do
     [ -f "$f" ] || continue
     LC_ALL=C grep -n "$(printf '[\200-\377]')" "$f" | grep -v -E '^[0-9]+:[[:space:]]*(--|//)' \
       | while IFS= read -r line; do
@@ -424,14 +425,16 @@ done
 #     the template's sysstat_load_targets.sql must read it through
 #     @@sql/lib/load_pairs_cte.sql (which routes DB time / DB CPU to
 #     DBA_HIST_SYS_TIME_MODEL), unless it reads no SYSSTAT at all (03 uses
-#     the list as names only); (b) no 'DB CPU' filter within 8 lines after
+#     the list as names only) or is the explorer's counters part, which
+#     loads both views whole; (b) no 'DB CPU' filter within 8 lines after
 #     a dba_hist_sysstat reference (the NOT IN exclusion is allowed).
 #     Fleet files are fleet-owned and out of scope.
 # ----------------------------------------------------------------------
-for f in awr_trend.sql sql/[0-9]*.sql sql/lib/*.sql sql/lib/*.plsql; do
+for f in awr_trend.sql sql/[0-9]*.sql sql/explorer/*.sql sql/lib/*.sql sql/lib/*.plsql; do
     [ -f "$f" ] || continue
     if grep -qE '^[[:space:]]*@@~template_dir/sysstat_load_targets\.sql' "$f" \
        && ! grep -qE '^[[:space:]]*@@sql/lib/load_pairs_cte\.sql' "$f" \
+       && [ "$f" != sql/explorer/10_counters.sql ] \
        && grep -v -E '^[[:space:]]*--' "$f" | grep -i -E 'dba_hist_sysstat' >/dev/null; then
         finding sysstat-db-cpu "$f" "includes sysstat_load_targets.sql without @@sql/lib/load_pairs_cte.sql -- 'DB CPU' is not a SYSSTAT row; read LOAD targets through the include"
     fi
@@ -452,7 +455,7 @@ done
 #     every event while 07's cards used the curated list, so under
 #     template=simple|dev the hero could name a card 07 never drew.
 # ----------------------------------------------------------------------
-for f in sql/[0-9]*.sql; do
+for f in sql/[0-9]*.sql sql/explorer/*.sql; do
     grep -q 'metric_policy\.plsql' "$f" || continue
     # (awk, not grep -v | grep -q: under pipefail the early-exiting grep -q
     #  SIGPIPEs the first grep and the pipeline reads as "no match")
@@ -473,7 +476,7 @@ done
 #     also pins the session (its resolving SELECT stays parallel to the
 #     fleet extract, so it is out of scope here); fleet files likewise.
 # ----------------------------------------------------------------------
-for f in sql/[0-9]*.sql sql/lib/*.plsql sql/lib/*.sql; do
+for f in sql/[0-9]*.sql sql/explorer/*.sql sql/lib/*.plsql sql/lib/*.sql; do
     [ -f "$f" ] || continue
     case "$f" in sql/lib/js_*|sql/lib/css_*) continue;; esac   # generated client JS / CSS / base64 fonts, no TO_CHAR
     grep -nE "'(FM|fm)?[^']*(Dy|DY|Day|DAY|Mon|MON|Month|MONTH)[^']*'|'~period_axis_fmt'" "$f" \
@@ -527,10 +530,13 @@ done
 #     branch.  That dead guard hid 06's plan-change badges, the prior-window
 #     rank chips of 04 / 05 / 06 / 14 / 15 and made every 14 / 15 row "new"
 #     (found on the test DB 2026-09-27).  "IS NOT NULL" is the whole test.
-#     ('''' -- an escaped quote -- is not an empty string and is skipped.)
+#     ('''' -- an escaped quote -- is not an empty string and is skipped,
+#     as is ''Name'' inside a dynamic statement and the page script of the
+#     explorer, which is JavaScript.)
 # ----------------------------------------------------------------------
 for f in $(sql_files); do
-    grep -n -E "(<>|!=)[[:space:]]*''([^']|$)" "$f" | grep -v -E '^[0-9]+:[[:space:]]*--' \
+    case "$f" in sql/explorer/app.plsql|sql/explorer/tidy.plsql) continue;; esac
+    grep -n -E "(<>|!=)[[:space:]]*''([^'A-Za-z]|$)" "$f" | grep -v -E '^[0-9]+:[[:space:]]*--' \
       | while IFS= read -r line; do
         finding empty-string "$f:${line%%:*}" "comparison with '' is never TRUE in Oracle ('' IS NULL); use IS NOT NULL"
     done
@@ -593,7 +599,7 @@ fi
 # 35. Optional grants.  DBA_HIST_EVENT_HISTOGRAM (22), DBA_HIST_SERVICE_NAME and
 #     DBA_HIST_PDB_INSTANCE (29), DBA_HIST_OSSTAT, DBA_HIST_PGASTAT,
 #     DBA_HIST_MEM_DYNAMIC_COMP, DBA_HIST_MEMORY_RESIZE_OPS and
-#     DBA_HIST_UNDOSTAT (30) are not in the README's required grant list;
+#     DBA_HIST_UNDOSTAT (30) are not in the required grant list of REFERENCE.md;
 #     nor are DBA_HIST_SQL_PLAN, DBA_OBJECTS, DBA_INDEXES,
 #     DBA_TAB_STATISTICS, DBA_TAB_STATS_HISTORY and their CDB_ twins (no
 #     section reads these today, the check stays in case one does; the
@@ -602,28 +608,97 @@ fi
 #     a static FROM would abort the whole report (WHENEVER SQLERROR EXIT)
 #     for an analyst user without the grant.  A dynamic
 #     statement sits in a string literal, so its line carries a quote.
+#     The explorer's data parts read every view through ix_cum / ix_tab
+#     (sql/lib/ix_put.plsql): dynamic, with that handler.
 # ----------------------------------------------------------------------
 while IFS= read -r line; do
     finding optional-grant-static "${line%%:*}:$(printf '%s' "$line" | cut -d: -f2)" "static read of an optional-grant view -- use dynamic SQL and catch ORA-00942 / ORA-01031"
 done < <(grep -n -i -E '(from|join)[[:space:]]+dba_hist_(event_histogram|sql_plan|service_name|pdb_instance|osstat|pgastat|mem_dynamic_comp|memory_resize_ops|undostat)\b|(from|join)[[:space:]]+(dba|cdb)_(objects|indexes|tab_statistics|tab_stats_history)\b' sql/[0-9][0-9]_*.sql sql/lib/*.sql 2>/dev/null | grep -v "'" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*--')
 
 # ----------------------------------------------------------------------
-# 36. The AWR repository (repo/) carries every AWR view the report reads:
+# 36. Grant lists.  REFERENCE.md "Grants" and sql/check/main.sql (what
+#     ./run_awr_trend.sh --check tests) must name the same views, required
+#     and optional apart: a view in one list only would make the check call a
+#     user ready who is not, or ask for a grant nobody documented.
+# ----------------------------------------------------------------------
+doc_grants() {   # doc_grants req|opt -- views of the REFERENCE.md block
+    awk -v want="$1" '
+        /^## Grants/ { g = 1; next }  /^## / { g = 0 }
+        g && /^-- Optional:/ { opt = 1 }
+        g && /^GRANT SELECT ON/ { if ((opt ? "opt" : "req") == want) print $4 }
+    ' REFERENCE.md | sort
+}
+chk_grants() {   # chk_grants req|opt -- views of the preflight list
+    awk -v want="$1" '
+        /v_req t_list/ { l = "req" }  /v_opt t_list/ { l = "opt" }
+        l == want { s = $0; while (match(s, /\047[^\047]*\047/)) {
+            v = substr(s, RSTART + 1, RLENGTH - 2); s = substr(s, RSTART + RLENGTH)
+            sub(/\|.*/, "", v); if (v ~ /^(DBA_HIST|V_\$)/) print v } }
+        /\);/ { l = "" }
+    ' sql/check/main.sql | sort
+}
+for k in req opt; do
+    d="$(doc_grants "$k")"; c="$(chk_grants "$k")"
+    [ -n "$d" ] && [ "$d" = "$c" ] || finding grant-lists "sql/check/main.sql" "the $k grant list differs from REFERENCE.md 'Grants': $(printf '%s\n%s\n' "$d" "$c" | sort | uniq -u | tr '\n' ' ')"
+done
+
+# ----------------------------------------------------------------------
+# 37. The packed page.  Between sql/lib/page_open.sql and
+#     sql/lib/pack_page.sql the output collects in the session's memory, so
+#     no file included there may SET SERVEROUTPUT: SQL*Plus would print what
+#     is there, unpacked and before its place.  Only those two set it (and
+#     the drivers, once, before the page).
+# ----------------------------------------------------------------------
+while IFS= read -r line; do
+    finding serveroutput "$(cut -d: -f1,2 <<<"$line")" "SET SERVEROUTPUT inside the packed page (see sql/lib/page_open.sql)"
+done < <(find sql -type f \( -name '*.sql' -o -name '*.plsql' \) ! -path 'sql/fleet/*' ! -path 'sql/check/*' ! -name page_open.sql ! -name pack_page.sql -print \
+    | sort | xargs grep -n -i -E '^[[:space:]]*SET[[:space:]].*SERVEROUT' /dev/null 2>/dev/null)
+for f in awr_trend.sql awr_explorer.sql; do
+    [ "$(grep -c -i -E '^[[:space:]]*SET[[:space:]]+SERVEROUT' "$f")" = 1 ] || finding serveroutput "$f" "one SET SERVEROUTPUT, before the page"
+    for inc in page_head pack_page; do
+        grep -q "^@@sql/lib/$inc.sql" "$f" || finding packed-page "$f" "does not include sql/lib/$inc.sql"
+    done
+done
+
+# ----------------------------------------------------------------------
+# 38. A comment that ends in ";" inside a top-level SQL statement.  SQL*Plus
+#     ends the statement there (it does not know comments when it looks for
+#     the ";"), and the run stops with ORA-00936 and an empty log.  Inside a
+#     PL/SQL block, which ends at "/", it is harmless.  dbid_resolve.sql is
+#     included in the middle of such a statement.
+# ----------------------------------------------------------------------
+while IFS= read -r line; do
+    finding comment-ends-statement "$line" "a comment inside a SELECT ends in ';' -- SQL*Plus would cut the statement there"
+done < <(sql_files | xargs awk '
+    FNR == 1 { plsql = 0; sql = (FILENAME ~ /dbid_resolve\.sql$/) }
+    /^(DECLARE|BEGIN)/ { plsql = 1 }
+    /^\// { plsql = 0; next }
+    plsql { next }
+    /^(SELECT|WITH)([ \t(]|$)/ { sql = 1 }
+    sql && /--.*;[ \t]*$/ { print FILENAME ":" FNR; next }
+    sql && /;[ \t]*$/ { sql = 0 }
+')
+
+# ----------------------------------------------------------------------
+# 39. The AWR repository (repo/) carries every AWR view the report reads:
 #     repo/ddl/views.conf lists them, repo/ddl/tables.sql is generated from
-#     it, and repo/source_user.sql and the README's grant list name them.  A
+#     it, and repo/source_user.sql and the grant list of REFERENCE.md name them.  A
 #     section that starts to read another DBA_HIST_* view would otherwise
 #     fail, or show a "needs SELECT on" note, only when it runs against a
 #     repository.  To add one: views.conf, then
 #     tools/gen_repo_ddl.sh --columns <connect to a 19c database>.
+#     DBA_HIST_SQL_PLAN is named but not read: the preflight check tests its
+#     grant, for a query the reader of a report copies and runs.  A FROM or
+#     JOIN on it is still found.
 # ----------------------------------------------------------------------
 if [ -f repo/ddl/views.conf ]; then
-    views=$(tools/list_awr_views.sh && tools/list_awr_views.sh --mentions) || finding repo-view "tools/list_awr_views.sh" "failed"
+    views=$(tools/list_awr_views.sh && tools/list_awr_views.sh --mentions | grep -v '^DBA_HIST_SQL_PLAN$') || finding repo-view "tools/list_awr_views.sh" "failed"
     for v in $(printf '%s\n' "$views" | sort -u); do
         grep -q "^$v " repo/ddl/views.conf || finding repo-view "repo/ddl/views.conf" "the report reads $v, the repository does not carry it"
     done
     for v in $(grep -v '^ *#' repo/ddl/views.conf | cut -d'|' -f1); do
         grep -q "'$v'" repo/source_user.sql || finding repo-grant "repo/source_user.sql" "no grant on $v, which the repository pulls"
-        grep -q "^GRANT SELECT ON $v " README.md || finding repo-grant "README.md" "$v is not in the grant list"
+        grep -q "^GRANT SELECT ON $v " REFERENCE.md || finding repo-grant "REFERENCE.md" "$v is not in the grant list"
     done
     if ! msg=$(tools/gen_repo_ddl.sh --check 2>&1); then
         finding generated-repo-ddl "tools/gen_repo_ddl.sh" "$msg"

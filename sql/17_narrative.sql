@@ -75,7 +75,6 @@
 --
 
 SET DEFINE '~'
-SET SERVEROUTPUT ON SIZE UNLIMITED
 
 BEGIN DBMS_OUTPUT.PUT_LINE('<!-- AWR-SECTION: 17_narrative BEGIN -->'); END;
 /
@@ -153,8 +152,8 @@ DECLARE
         IF p IS NULL THEN RETURN '&mdash;'; END IF;
         IF p = 0     THEN RETURN '0';       END IF;
         v := ROUND(p, 2 - FLOOR(LOG(10, ABS(p))));
-        RETURN TO_CHAR(v, 'FM999G999G999G990D999999',
-                       'NLS_NUMERIC_CHARACTERS=''.,''');
+        RETURN RTRIM(TO_CHAR(v, 'FM999G999G999G990D999999',
+                             'NLS_NUMERIC_CHARACTERS=''.,'''), '.');
     END fmt3;
 
     -- Direction glyph only; no color class (severity color stays on badges).

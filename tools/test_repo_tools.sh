@@ -11,7 +11,7 @@ ok()  { echo "ok    $1"; }
 bad() { echo "FAIL  $1"; fail=1; }
 
 mkdir -p "$tmp/server" "$tmp/repo" "$tmp/bin"
-cp -r awr_trend.sql awr_fleet_extract.sql sql tools "$tmp/"
+cp -r awr_trend.sql awr_explorer.sql awr_fleet_extract.sql sql tools "$tmp/"
 cp -r server/sql "$tmp/server/"
 cp -r repo/ddl "$tmp/repo/"
 

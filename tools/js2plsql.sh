@@ -26,7 +26,9 @@
 #     CSS that includes the general-sibling combinator)
 #   - no source line of 2300 characters or more (SQL*Plus rejects input
 #     lines past 2499 characters, and the PUT_LINE wrapper adds ~30)
-#   - blank lines are dropped; single quotes are doubled
+#   - blank lines, leading blanks and comments that start a line are dropped
+#     (the report is smaller, the readable source keeps them); single quotes
+#     are doubled
 #
 set -u
 cd "$(dirname "$0")/.." || exit 2
@@ -67,10 +69,17 @@ gen() {  # $1 = name; writes the generated .plsql to stdout
     awk '/^BEGIN$/ {exit} {print}' "$dst"
     printf '%s\n' 'BEGIN' "    DBMS_OUTPUT.PUT_LINE('<$tag>');"
     awk -v src="$src" '
-        /^[ \t]*$/ { next }
+        { sub(/^[ \t]+/, "") }
+        rem { i = index($0, "*/"); if (!i) next; $0 = substr($0, i + 2); rem = 0; sub(/^[ \t]+/, "") }
+        { while (substr($0, 1, 2) == "/*") {
+              i = index(substr($0, 3), "*/")
+              if (!i) { rem = 1; next }
+              $0 = substr($0, i + 4); sub(/^[ \t]+/, "")
+          } }
+        /^$/ || /^\/\// { next }
         length($0) >= 2300 { printf "js2plsql: %s:%d is %d chars (limit 2299)\n", src, NR, length($0) > "/dev/stderr"; bad = 1; next }
         { s = $0; gsub(/\047/, "\047\047", s); printf "    DBMS_OUTPUT.PUT_LINE(\047%s\047);\n", s }
-        END { if (bad) exit 2 }
+        END { if (rem) { printf "js2plsql: %s: a comment is not closed\n", src > "/dev/stderr"; bad = 1 } if (bad) exit 2 }
     ' "$src" || return 2
     printf '%s\n' "    DBMS_OUTPUT.PUT_LINE('</$tag>');" 'END;' '/'
 }

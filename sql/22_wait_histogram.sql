@@ -13,7 +13,7 @@
 -- one snapshot never yields a negative delta: GREATEST(0, ...)), summed
 -- across instances, valid windows only.
 --
--- THE VIEW IS NOT IN THE README GRANT LIST, so it is read through dynamic
+-- THE VIEW IS NOT IN THE REQUIRED GRANT LIST, so it is read through dynamic
 -- SQL with binds inside a block that catches ORA-00942 / ORA-01031 and
 -- renders a "needs SELECT on" note; a missing grant never aborts the
 -- report.  The windows (windows_cte) and the event list (section 04's
@@ -42,7 +42,6 @@
 --
 
 SET DEFINE '~'
-SET SERVEROUTPUT ON SIZE UNLIMITED
 
 BEGIN DBMS_OUTPUT.PUT_LINE('<!-- AWR-SECTION: 22_wait_histogram BEGIN -->'); END;
 /

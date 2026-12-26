@@ -29,7 +29,6 @@
 --
 
 SET DEFINE '~'
-SET SERVEROUTPUT ON SIZE UNLIMITED
 
 BEGIN DBMS_OUTPUT.PUT_LINE('<!-- AWR-SECTION: 11_top_sql_ash_breakdown BEGIN -->'); END;
 /
@@ -120,7 +119,9 @@ BEGIN
     INTO   v_range_start, v_range_end
     FROM   dual;
 
-    v_total_hours   := GREATEST((v_range_end - v_range_start) * 24, 1);
+    -- rounded: a third of a day times 24 is not quite 8, and CEIL below would
+    -- add an empty bucket
+    v_total_hours   := GREATEST(ROUND((v_range_end - v_range_start) * 24, 6), 1);
     -- CEIL, not ROUND: FLOOR-based bucket assignment drops a sub-half-bucket
     -- tail under ROUND; CEIL keeps the final partial bucket.  Integer cadences
     -- give ROUND=CEIL, so aligned runs stay byte-identical (F4).  Mirrors 09.

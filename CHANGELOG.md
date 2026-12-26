@@ -10,11 +10,68 @@ entry here. Dates are release dates.
 Changes on `main` since 1.6.1 (the footer still says v1.6.1 until the next
 release bumps `awr_version`).
 
+- **A first run that works.** `./run_awr_trend.sh --check user/pw@svc` tests the
+  connection, the grants and the AWR history in a few seconds and prints the
+  comparison this database can fill (a stock 19c keeps 8 days of AWR, so the
+  weekly default had nothing to compare). It only reads. `./run_awr_trend.sh`
+  with no arguments at a terminal now opens a menu of questions ("Is the last
+  hour normal?", "What did the release change?") and builds the command; every
+  setting is still behind `--configure`. After a run the wrapper names the file
+  to open (with `REPORT=classic` also the verdict and the number of findings),
+  and a failed run says what to do about a refused login, a missing grant or a
+  PL/SQL error. Without
+  a terminal nothing changed: no arguments still prints the usage and exits 1.
+  The check also runs from SQL\*Plus alone (`sql/check/main.sql`).
+- **README and site rewritten** around what the report answers. The home page
+  lets you pick any hour of the demo database and see how it is scored, plays
+  one release hour by hour, walks one incident through the report as you
+  scroll, lets you drag the numbers to see what counts as a finding, and
+  re-sorts a sample fleet by the hour you pick. "First report"
+  (`docs/start.html`) replays the check and tours the result. Without
+  JavaScript the pages show screenshots and tables instead. The
+  reference material moved from the README to `REFERENCE.md`; entries below
+  that name a README section mean that file.
+- **Explorer report, now what `./run_awr_trend.sh <connect>` writes** (driver
+  `awr_explorer.sql`): the same report, with the comparison picked in the page.
+  It loads the last 58 days of AWR (`HISTORY_DAYS`) into the HTML file; a
+  Compare panel at the top offers presets (current hour vs the last 4 or 8
+  weeks, entire day vs the last 8 weeks, and more), any other window and
+  cadence, and days, weeks, weekdays or single windows to leave out of the
+  baseline. Every section is recomputed in the browser, without the database.
+  `REPORT=classic` writes the report of one fixed comparison as before; use it
+  when a script reads the findings from the HTML. `@awr_trend.sql` in SQL\*Plus
+  is unchanged. New DEFINEs `history_days`, `explorer_sql`.
+- **The report has a new look, `DESIGN=tidy`, and opens in it by default.** One
+  quiet page of rows instead of cards and sections. What moved gets a row with
+  its value before, its value now and its change on one scale that all rows
+  share; what did not move is only a name and a value. A row opens to its
+  evidence: every window, its last 7 days hour by hour, the statements and
+  segments behind it. On top stand one sentence with the answer and the classic
+  report's Activity charts, with before against now by wait class beside them in
+  place of the legend. A Timeline view has
+  one column per window. It loads nothing from the network, and an address can
+  open one row (`report.html#s-<sql_id>`). The numbers, scoring and findings are
+  the same. `DESIGN=classic` brings the earlier look back; `quiet` and
+  `dashboard` are unchanged. `REPORT=classic` and `@awr_trend.sql` keep the
+  classic look. In SQL\*Plus, `design` in `sql/defaults.sql` is now empty, which
+  means the report's own look.
+- **Smaller files.** A classic report is a fifth of its former size (4.4 MB to
+  0.8 MB on the test database), an explorer report less than half (14.3 MB to
+  6.1 MB), an inlined ECharts 0.4 MB instead of 1 MB. The same page with the same
+  data: the file holds it compressed and the browser opens it, so a classic
+  report now needs JavaScript and a browser from 2023 or newer too. The
+  machine-readable result stays readable in the classic file;
+  `tools/unpack_report.py` prints the plain page of any report.
+- **Fixed in the report:** File I/O by file type left out "Data File" and
+  "Temp File" in a CDB root. The day profile never marked an hour with only
+  moderate changes. Some round values printed a stray dot ("52. MB",
+  "3,180. /s"). The Activity and per-SQL ASH charts ended on an empty bucket
+  for some cadences. A full stop was missing in the "Windows" note.
 - **AWR repository, first version** (`repo/`, optional). One 19c database keeps
   the AWR history of several databases, copied over links; the unchanged report
   runs against a reader account per source. Install, add and remove a source,
   a restartable pull, `status` and `verify`. New: `tools/list_awr_views.sh`, `tools/gen_repo_ddl.sh`, lint
-  check 36 (the repository carries every view the report reads). A pull stops
+  check 39 (the repository carries every view the report reads). A pull stops
   when the source purges a snapshot of the batch it is reading, and says when
   the source purged snapshots before they were pulled. One pull per source at
   a time, and `drop_source` is refused while one runs. `source_user.sql` must

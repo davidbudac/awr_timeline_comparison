@@ -15,7 +15,7 @@ set -uo pipefail
 if [[ -n "${FAKE_ARGS_OUT:-}" ]]; then
     {
         for a in "$@"; do printf 'arg=%s\n' "$a"; done
-        for v in MARKERS ECHARTS SQLMON DESIGN DBIDS ARCHIVE; do printf '%s=%s\n' "$v" "${!v-<unset>}"; done
+        for v in MARKERS ECHARTS SQLMON DESIGN DBIDS ARCHIVE REPORT HISTORY_DAYS; do printf '%s=%s\n' "$v" "${!v-<unset>}"; done
     } > "$FAKE_ARGS_OUT"
 fi
 [[ -n "${FAKE_SLEEP:-}" ]] && sleep "$FAKE_SLEEP"

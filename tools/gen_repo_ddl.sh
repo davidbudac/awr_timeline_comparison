@@ -13,7 +13,7 @@
 #                                              from repo/ddl/columns_19c.txt
 #
 # <connect> is what sqlplus takes, e.g.  / as sysdba  or  user@service .  The
-# account needs SELECT on the views of the README's grant list.  Only the
+# account needs SELECT on the views of the grant list in REFERENCE.md.  Only the
 # dictionary is read (ALL_TAB_COLUMNS), no AWR.
 set -euo pipefail
 export LC_ALL=C
