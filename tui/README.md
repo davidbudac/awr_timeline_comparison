@@ -4,14 +4,52 @@
 follows their logs and helps you get the finished files. One bash script: no
 Python, no web server, nothing to install.
 
+## Quickstart
+
+**1. Set up once**, on the database host:
+
 ```bash
 cd /path/to/awr_timeline_comparison
-. oraenv                     # sqlplus must be on PATH
-tui/awr_tui.sh               # or: tui/awr_tui.sh -f other_fleet.conf
+bash --version                        # 4.3 or newer; on AIX from the AIX Toolbox
+cp fleet.conf.example fleet.conf      # skip this if you have one
+chmod 600 fleet.conf
+vi fleet.conf                         # one line per database: alias|connect
 ```
 
-Needs bash 4.3 or newer (`run_awr_fleet.sh` needs it, too) and a `fleet.conf`,
-see `fleet.conf.example`. On AIX, bash comes from the AIX Toolbox.
+A line is `prod1|/@prod1_svc` with a wallet or `prod1|user/pw@prod1_svc` without.
+With `|detail` at its end, a fleet run always makes the detailed report, too.
+
+**2. Start:**
+
+```bash
+. oraenv                              # sqlplus must be on PATH
+tui/awr_tui.sh                        # another list: -f other_fleet.conf
+```
+
+**3. Run something**, on screen 1 (Databases):
+
+| I want | Keys |
+|---|---|
+| A report on one database | select it, `Enter`, then `r` |
+| The fleet report, all databases | `f`, then `r` |
+| The same with detailed reports | `d`, then `r` |
+| Only some of the databases | mark them with `Space`, then `f` or `d` |
+
+The form opens with the defaults: change what you need, or nothing.
+
+**4. Watch it.** The log opens by itself. You can quit or lose the ssh session, the
+run goes on: start the program again and press `2`.
+
+**5. Get the report.** `Enter` in the log of a finished run, or `3` and `Enter` on a
+report. Paste the line it shows in a terminal **on your own computer**.
+
+| Problem | What to do |
+|---|---|
+| "sqlplus is not on PATH" | Quit, run `. oraenv`, start again |
+| A run failed | `2`, select it, `Enter`: the reason is in the top line and the log |
+| Wrong host in the `scp` line | `cp tui/tui.conf.example tui/tui.conf`, set `scp_host` |
+| The line was not copied | Select it with the mouse |
+| The weekly comparison finds too little | AWR keeps 8 days by default: take the preset "Last hour vs the 24 hours before" |
 
 ## Screens
 
