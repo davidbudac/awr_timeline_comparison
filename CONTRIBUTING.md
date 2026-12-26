@@ -161,11 +161,18 @@ in both places. The default page, tidy, shows the same numbers as rows.
   `sql/lib/src/css_tidy.css`; `page_tidy.sql` and `page_classic.sql` hold what
   the driver prints around either page. `10_rows.js` takes every number,
   score and severity from the functions of the classic sections and never
-  scores by itself, `20_draw.js` holds formats and marks, `30_parts.js` what a
+  scores by itself, `15_trace.js` the hour-by-hour history of a row (its last
+  cell has to be the row's own figure; `verify_tidy.js` compares them),
+  `20_draw.js` holds formats and marks, `25_classic_chart.js` the classic
+  report's Activity charts (generated: `tools/explorer_build.py` cuts them out
+  of `js_timeline.js` and `js_wingrid.js`, so change them there; their colours
+  come from `js_wait_colors.plsql`, their other styles are copied from
+  `_style.sql` into `css_tidy.css`), `30_parts.js` what a
   row opens to and the diagnosis, `35_charts.js` its charts, `40_page.js` the
   page and its events. A new number in a section has to be reachable there
   too: `node tools/js_explorer_tests.js` compares the rows with the classic
-  tables, `demo/verify_tidy.js` the names.
+  tables, `demo/verify_tidy.js` the names. Keep the page quiet: a row with a chart is
+  for what moved, the rest is a name and a value (`verify_tidy.js` checks it).
 
 ## Scoring
 

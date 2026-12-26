@@ -123,21 +123,26 @@ const TIDY_PARTS = (function () {
     if (r.bg) s += ' ' + (r.bg === 'background only' ? 'The' : 'Most of the') + ' time is spent by background processes, so it adds ' + (r.bg === 'background only' ? 'nothing' : 'little') + ' to DB time.';
     return s;
   }
+  /* what it did hour by hour up to the end of this window */
+  const history = (r, l) => D.has_trace(r) ? '<div class="trc">' + (l ? '<p class="axt">' + l + '</p>' : '') + D.trace_head(600) + D.trace(r, 60, 600) + '</div>' : '';
   function detail_in(w, r) {
     const n = w.weeks_back, cols = [{ l: r.unit ? r.unit[0].toUpperCase() + r.unit.slice(1) : 'Value', v: r.v }];
     if (r.waits) { cols.push({ l: 'Waits', v: r.waits }); if (r.unit !== 'ms') cols.push({ l: 'ms per wait', v: r.v.map((x, i) => x != null && r.waits[i] ? x * w.windows[n - i].dur_sec * 1000 / r.waits[i] : null) }); }
     if (r.peak && r.peak.some((x) => x != null)) cols.push({ l: 'Highest minute', v: r.peak });
     const awr = r.dom === 'X' ? r.tip : r.full && r.full !== r.label ? '<code>' + esc(r.full) + '</code>' : r.name !== r.label && !/^Wait class/.test(r.name) ? 'In AWR: <code>' + esc(r.name) + '</code>' : '';
-    return para(why(w, r) + (awr ? ' ' + awr + (/[.>]$/.test(awr) ? '' : '.') : '')) + (n > 9 ? '<div data-draw="line" data-r="' + esc(r.key) + '" style="min-height:64px"></div>' : '') + windows_table(w, cols, true)
+    return para(why(w, r) + (r.n > 1 && r.mu != null ? ' Normal range ' + D.range(r) + '.' : '') + (awr ? ' ' + awr + (/[.>]$/.test(awr) ? '' : '.') : '')) + history(r) + (n > 9 ? '<div data-draw="line" data-r="' + esc(r.key) + '" style="min-height:64px"></div>' : '') + windows_table(w, cols, true)
       + (n > 9 ? para('Mean of the windows before ' + num(r.mu) + ', standard deviation ' + num(r.sd) + ', from ' + r.n + ' windows.', 'dim') : '');
   }
+  /* a segment or a file: its reads and its writes */
+  const io_detail = (w, r) => '<div class="open">' + (why(w, r) === why(w, r.wr) ? para('<b>Reads and writes.</b> ' + why(w, r)) : para('<b>Reads.</b> ' + why(w, r)) + para('<b>Writes.</b> ' + why(w, r.wr))) + (r.full && r.full !== r.label ? para('<code>' + esc(r.full) + '</code>', 'dim') : '') + '<div class="trcs">' + history(r, 'Reads') + history(r.wr, 'Writes') + '</div>' + windows_table(w, [{ l: 'Reads, ' + r.unit, v: r.v }, { l: 'Writes, ' + r.wr.unit, v: r.wr.v }], true) + '</div>';
   const detail = (w, r) => '<div class="open">' + detail_in(w, r) + '</div>';
 
   /* ---- a statement ---- */
   const PART = [[2, 'CPU', 'CPU'], [3, 'I/O wait', 'User I/O'], [4, 'Concurrency wait', 'Concurrency'], [5, 'Application wait', 'Application'], [6, 'Cluster wait', 'Cluster'], [7, 'Other', 'Other']];
   /* the rows of a statement: what it cost in total and per run */
   function sql_rows(w, id) {
-    const a = R.agg(w), info = w.sql_info(id), one = (key, label, unit, fn, plain) => R.row(Object.assign({ key: 'S|' + id + '|' + key, dom: 'SQL', name: id, label, unit }, plain ? {} : { score: (c, mu, sd, n) => ['SQL', id, null, c, mu, sd, n] }),
+    const tr = { run: (t, i) => t.ela[i] / 1e3, ex: (t, i) => t.execs[i] * 3600, cpu: (t, i) => t.cpu[i] / 1e3, gets: (t, i) => t.gets[i], reads: (t, i) => t.reads[i], rows: (t, i) => t.rows[i] };
+    const a = R.agg(w), info = w.sql_info(id), one = (key, label, unit, fn, plain) => R.row(Object.assign({ key: 'S|' + id + '|' + key, dom: 'SQL', name: id, label, unit, tr: { tab: 'sql', g: (g) => g[0] === id, f: tr[key], d: key === 'ex' ? null : (t, i) => t.execs[i] } }, plain ? {} : { score: (c, mu, sd, n) => ['SQL', id, null, c, mu, sd, n] }),
       w.windows.map((x, k) => { const s = x.valid && a.get(k) && a.get(k).get(id); return s ? fn(s, x) : null; }));
     const per = (f) => (s) => s.execs > 0 ? f(s) / s.execs : null;
     const rows = [one('run', 'Elapsed per run', 'ms', per((s) => s.ela / 1e3)), one('ex', 'Executions', 'per hour', (s, x) => x.dur_sec > 0 ? s.execs * 3600 / x.dur_sec : null, true), one('cpu', 'CPU per run', 'ms', per((s) => s.cpu / 1e3)),
@@ -227,11 +232,20 @@ const TIDY_PARTS = (function () {
     return out;
   }
 
+  /* ---- an answer in a few words; the whole of it is in the opened part ---- */
+  const aside = (t) => t.replace(/\s*\((no odd one out|\+\d+ more|\d+ changed only in volume)\)/g, '');
+  const first_part = (t) => aside(t.split(/;\s/)[0]);
+  /* what is as it should be is left out */
+  const host_brief = (t) => t.split(/;\s/).filter((x, i) => !i || !/^(no |buffer cache [\d.]+ \w+$|peak temp )/.test(x.trim())).join(', ');
+  function who_brief(t) {
+    const x = /; (\w+) (.+?) \+[\d.]+(?:<\/b>)? \((?:<b>)?(\d+)%/.exec(t);
+    return x ? x[3] + '% of the rise is ' + x[1] + ' ' + x[2] : first_part(t);
+  }
   /* ---- diagnosis: one question a row ---- */
   const seg = (name, val, opts, cap) => '<span class="seg" role="group" aria-label="' + esc(cap || name) + '">' + opts.map(([v, l]) => '<button type="button" data-set="' + name + '" data-v="' + esc(v) + '" aria-pressed="' + (String(v) === String(val)) + '">' + esc(l) + '</button>').join('') + '</span>';
   const LR = ['User calls', 'Executions', 'Logical reads'];
   const ASK = [
-    { id: 'load-response', m: 's20_load_response', t: 'Load vs response time', body(w, S) {
+    { id: 'load-response', m: 's20_load_response', t: 'Load vs response time', news: /slower|faster/, thumb: (w) => payload(w, 's20_load_response', 'loadresp') ? '<div data-draw="scatter" data-mini="1" style="min-height:170px"></div>' : '', body(w, S) {
       const d = payload(w, this.m, 'loadresp'), e = doc(w, this.m), t = [...e.querySelectorAll('#load-response table')];
       if (!d) return notes(w, this.m);
       const p = S.lr == null ? d.def : S.lr, q = d.p[p];
@@ -239,7 +253,7 @@ const TIDY_PARTS = (function () {
         + t.map((x, i) => '<div class="gap">' + titled(i ? 'Every measure, each window' : 'User calls and response, each window', table(w, x)) + '</div>').join('');
     } },
     { id: 'release-delta', m: 's28_release_delta', t: 'Before and after a release', answer: release_answer, body: release },
-    { id: 'who', m: 's29_who', t: 'Who added the load', body(w, S, tr, head) {
+    { id: 'who', m: 's29_who', t: 'Who added the load', news: 1, brief: who_brief, thumb: who_thumb, body(w, S, tr, head) {
       const e = doc(w, this.m), rd = e.querySelector('.who-rd'), dims = [...e.querySelectorAll('.who-dim')];
       if (!dims.length) return notes(w, this.m);
       const rise = Math.max(0.01, ...[...e.querySelectorAll('.who-tot')].map((x) => +x.dataset.rise));
@@ -248,32 +262,32 @@ const TIDY_PARTS = (function () {
         return head(esc(h), 'Active sessions added') + (all ? rows : few).map((r) => { r.add = (r.c || 0) - (r.mu || 0); return tr(r, { rise, ink: 1 }); }).join('') + (rest ? '<button type="button" class="more" data-fold="who' + esc(h) + '" data-key="m-who' + esc(h) + '">' + (all ? 'Hide' : 'Show') + ' the other ' + rest + '</button>' : '<div class="air"></div>');
       }).join('') + '</div>';
     } },
-    { id: 'day-profile', m: 's16_day_profile', t: 'Hour by hour, last 24 hours', off: (w) => !(w.profile_days > 0), body(w) {
+    { id: 'day-profile', m: 's16_day_profile', t: 'Hour by hour, last 24 hours', news: /day-wide/, off: (w) => !(w.profile_days > 0), thumb: (w) => payload(w, 's16_day_profile', 'dayProfile') ? '<div data-draw="day" data-mini="1"></div>' : '', body(w) {
       const d = payload(w, this.m, 'dayProfile'), e = doc(w, this.m), t = [...e.querySelectorAll('table')];
       return (d ? '<p class="axt">Each hour against the same hour of the ' + d.ndays + ' days before, change in percent; a number marks an hour that moved</p><div data-draw="day"></div>' : notes(w, this.m)) + t.map((x, i) => '<div class="gap">' + titled(t.length > 1 && !i ? 'Shifts that last all day' : 'Every hour', table(w, x)) + '</div>').join('');
     } },
-    { id: 'onset', m: 's25_onset', t: 'Trend breaks', body(w) {
+    { id: 'onset', m: 's25_onset', t: 'Trend breaks', news: 1, brief: first_part, thumb(w) { const d = payload(w, this.m, 'onset'), m = d && d.m[d.lead || 0]; return m ? '<p class="axt">' + esc(m.u) + '</p><div data-draw="trend" data-mini="1" data-i="' + (d.lead || 0) + '" style="min-height:150px"></div>' : ''; }, body(w) {
       const d = payload(w, this.m, 'onset'), e = doc(w, this.m), rd = e.querySelector('.onset-rd'), t = e.querySelector('table.onset-tbl');
       return (rd ? para(soften(w, rd.innerHTML.replace(/^<b>Reads as:<\/b>\s*/, ''))) : '') + (d ? '<div class="two eq">' + d.m.map((m, i) => '<div><h3>' + esc(m.n) + ' <small>' + esc(m.u) + (m.on ? ', ' + (m.on[2] > 0 ? 'above' : 'below') + ' its normal since ' + ddm(on_at(d, m.on[0])) + ' ' + hm(on_at(d, m.on[0])) : '') + '</small></h3><div data-draw="trend" data-i="' + i + '" style="min-height:120px"></div></div>').join('') + '</div>' : notes(w, this.m)) + (t ? '<div class="gap">' + titled('Every break found', table(w, t)) + '</div>' : '');
     } },
-    { id: 'host-memory', m: 's30_host_memory', t: 'Host and memory', body(w, S, tr, head) {
+    { id: 'host-memory', m: 's30_host_memory', t: 'Host and memory', news: 1, brief: host_brief, thumb: host_thumb, body(w, S, tr, head) {
       const e = doc(w, this.m), rd = e.querySelector('.hm-rd'), all = S.fold.has('host');
       let more = 0;
       const h = [...e.querySelectorAll('table.hm-tbl:not(.hm-sq)')].map((t) => {
         const rows = spark_rows(t, 'H|'), first = all ? rows : rows.filter((r, i) => i < 3 || (r.z != null && Math.abs(r.z) > 2 && r.mu && Math.abs(r.c / r.mu - 1) > 0.05));
         more += rows.length - first.length;
-        return head(esc(before(t, 'H3') || ''), '') + first.map((r) => tr(r, { sub: r.unit })).join('') + '<div class="air"></div>';
+        return head(esc(before(t, 'H3') || '')) + first.map((r) => tr(r, { sub: r.unit })).join('') + '<div class="air"></div>';
       }).join('');
       return (rd ? para(soften(w, rd.innerHTML.replace(/^<b>Reads as:<\/b>\s*/, ''))) : '') + '<div class="scope">' + h + '</div>' + (more || all ? '<button type="button" class="more" data-fold="host" data-key="m-host">' + (all ? 'Show the first ones only' : 'Show the other ' + more) + '</button>' : '')
         + notes(w, this.m) + [...e.querySelectorAll('table.hm-sq,table#hm-rs')].map((t) => '<div class="gap">' + titled(esc(t.id === 'hm-sq-t' ? 'Statements by temp' : t.id === 'hm-sq-p' ? 'Statements by PGA' : 'Resize operations in this window'), table(w, t)) + '</div>').join('');
     } },
-    { id: 'wait-hist', m: 's22_wait_histogram', t: 'Wait latency', body(w, S) {
+    { id: 'wait-hist', m: 's22_wait_histogram', t: 'Wait latency', news: 1, brief: first_part, thumb: hist_thumb, body(w, S) {
       const d = payload(w, this.m, 'waithist'), e = doc(w, this.m), t = e.querySelector('table'), by = S.wh || 'c';
       if (!d) return notes(w, this.m);
       return '<div class="ctl">' + seg('wh', by, [['c', 'Share of the waits'], ['t', 'Share of the time']], 'Bars show') + '<div class="key">' + D.swatch('var(--bar)', 'Mean of the windows before') + D.swatch('var(--ink)', 'Now') + '</div></div><div class="two eq">'
         + d.ev.map((v, i) => { const a = e.querySelector('article[data-i="' + i + '"]'), s = a && a.querySelector('.whs'), k = a && a.querySelector('.whw'); return '<div><h3>' + esc(v.n) + ' <small>' + esc(v.cl) + '</small></h3>' + (s ? para(soften(w, s.innerHTML).replace(/\s*(\u00b7|&middot;)\s*/g, ', ').replace(/&rarr;|\u2192/g, 'to'), 'dim') : '') + '<div data-draw="hist" data-i="' + i + '" style="min-height:130px"></div>' + (k ? para(soften(w, k.innerHTML.replace(/<i>.*?<\/i>/g, '').replace(/<\/span>/, ':</span>')).replace(/\s*(\u00b7|&middot;)\s*/g, ', '), 'dim') : '') + '</div>'; }).join('') + '</div>' + (t ? '<details class="det gap"><summary>The counts behind the bars</summary>' + titled('Waits per duration', table(w, t)) + '</details>' : '');
     } },
-    { id: 'win-sim', m: 's26_window_similarity', t: 'Is the baseline sound', body(w) {
+    { id: 'win-sim', m: 's26_window_similarity', t: 'Is the baseline sound', news: /^(?!.*alike)/, thumb: (w) => payload(w, 's26_window_similarity', 'winsim') ? '<div data-draw="matrix" data-mini="1"></div>' : '', body(w) {
       const d = payload(w, this.m, 'winsim'), e = doc(w, this.m), rd = e.querySelector('.winsim-rd'), t = [...e.querySelectorAll('table')], cap = [...e.querySelectorAll('.winsim-cap')].find((x) => /^\s*Threshold/.test(x.textContent));
       const sug = d && d.sug ? d.sug.map((s) => { const ks = s.drop || [s.k]; return '<div class="ans def"><span>Without ' + ks.map((k) => lab(w, k)).join(', ') + '</span><span>' + (s.chg ? num(s.chg) + (s.chg === 1 ? ' metric is' : ' metrics are') + ' judged differently' : 'Nothing is judged differently') + ', ' + (s.ca === d.cb ? 'still ' : '') + s.ca + (s.ca === 1 ? ' finding' : ' findings') + (s.ca === d.cb ? '' : ' instead of ' + d.cb) + '. <button type="button" class="lk" data-leave="' + ks.join(',') + '">Leave it out</button></span></div>'; }).join('') : '';
       return (rd ? para(soften(w, rd.innerHTML.replace(/^<b>Reads as:<\/b>\s*/, ''))) : '') + (sug ? '<h3 class="gap">What if a window is left out</h3>' + sug : '') + (d ? '<h3 class="gap">How far apart the windows are</h3><div data-draw="matrix"></div>' : notes(w, this.m)) + (t[0] ? '<div class="gap">' + titled('Each window', table(w, t[0])) + (cap ? para(soften(w, cap.innerHTML), 'dim') : '') + '</div>' : '');
@@ -294,6 +308,36 @@ const TIDY_PARTS = (function () {
   const notes = (w, m) => [...doc(w, m).querySelectorAll('section p.note:not([class*="nojs"])')].map((x) => para(soften(w, x.innerHTML), 'dim')).join('') || '';
   const on_at = (d, i) => R.t_of(d.t1) - (d.nb - i) * d.bm * 60;
 
+  /* does the classic section open by itself: it does when it has something to say */
+  const opens = (w, a) => new RegExp('<section[^>]*id="' + a.id + '"[^>]*\\blopen\\b').test(html(w, a.m));
+  const has_news = (w, a, t) => a.news === 1 ? opens(w, a) : a.news ? a.news.test(t.replace(/<[^>]*>/g, '')) : false;
+
+  /* ---- what an answer shows before it is opened: its main numbers ---- */
+  const short = (l, v, c, x) => '<div class="ml"><span title="' + esc(l) + '">' + esc(l) + '</span>' + (x || '') + '<span class="n now">' + v + '</span><span class="n chg' + c + '</span></div>';
+  /* the value of every dimension that added most, with its share of the rise */
+  function who_thumb(w) {
+    const out = [...doc(w, 's29_who').querySelectorAll('.who-dim')].map((d) => {
+      const t = [...d.querySelectorAll('tbody tr[data-rise]')].filter((x) => x.dataset.ph !== 'O').sort((a, b) => b.dataset.rise - a.dataset.rise)[0];
+      if (!t || !(+t.dataset.rise > 0)) return '';
+      const q = Math.min(100, +t.dataset.shr || 0), n = t.children[0].textContent.trim();
+      return '<div class="ml sh"><span class="dim">' + esc(d.querySelector('h3').firstChild.textContent.trim()) + '</span><span title="' + esc(n) + '">' + esc(n) + '</span><span class="n">' + D.plus(+t.dataset.rise) + '</span><span class="shb" title="' + Math.round(q) + '% of the rise"><i style="width:' + q.toFixed(1) + '%"></i></span></div>';
+    }).join('');
+    return out ? '<div class="mls">' + out + '</div>' : '';
+  }
+  const HOST = ['hm-busy', 'hm-iowait', 'hm-load', 'hm-freemem', 'hm-bc', 'hm-pgaalloc', 'hm-tmppk'];
+  function host_thumb(w) {
+    const rows = new Map([...doc(w, 's30_host_memory').querySelectorAll('table.hm-tbl:not(.hm-sq)')].flatMap((t) => spark_rows(t, 'H|')).map((r) => [r.key.slice(2), r]));
+    const out = HOST.map((k) => rows.get(k)).filter((r) => r && r.c != null).map((r) => short(r.label.replace(/ \((end of window|ASH)\)/, ''), num(r.c) + ' <small>' + esc(r.unit === 'processes' ? '' : r.unit) + '</small>', '">' + chg(r.c, r.mu), D.trace(r, 22, 84))).join('');
+    return out ? '<div class="mls hst">' + out + '</div>' : notes(w, 's30_host_memory');
+  }
+  /* the event the answer names, else the one whose waits moved most between the durations */
+  function hist_thumb(w) {
+    const d = payload(w, 's22_wait_histogram', 'waithist');
+    if (!d || !d.ev.length) return notes(w, 's22_wait_histogram');
+    const off = (e) => { const s = sum(e.cc); return s && sum(e.mc) > 0 ? sum(e.cc.map((x, i) => Math.abs(x / s - e.mc[i]))) : 0; }, t = answer(w, 's22_wait_histogram', 'wait-hist').replace(/<[^>]*>/g, ''), named = d.ev.findIndex((e) => t.startsWith(esc(e.n) + ':')), i = named >= 0 ? named : max_by(range(d.ev.length), (k) => off(d.ev[k]));
+    return '<p class="axt">' + (named >= 0 ? 'Share' : esc(d.ev[i].n) + ', share') + ' of its waits</p><div data-draw="hist" data-mini="1" data-i="' + i + '" style="min-height:150px"></div><div class="key">' + D.swatch('var(--bar)', 'Before') + D.swatch('var(--ink)', 'Now') + '</div>';
+  }
+
   /* 28: the windows before an instant against those after it */
   function splits(w) {
     const W = R.windows(w).filter((x) => x.ok), cut = (t) => ({ b: W.filter((x) => x.t1 <= t), a: W.filter((x) => x.t0 >= t) }), ok = (s) => s.b.length >= 2 && s.a.length >= 1;
@@ -308,7 +352,7 @@ const TIDY_PARTS = (function () {
       const b = pick(r, kb), c = after.get(r.key);
       if (b.length < 2 || c == null) return null;
       /* the rule of the findings with the after mean in place of now; 2 windows are enough here */
-      const o = R.row({ key: 'R|' + r.key, dom: r.dom, name: r.name, label: r.label, unit: r.unit, cls: r.cls, src: r.src }, [c].concat(b)), k = HL.metric_scale(r.dom, r.name);
+      const o = R.row({ key: 'R|' + r.key, dom: r.dom, name: r.name, label: r.label, unit: r.unit, cls: r.cls, src: r.src, tr: r.tr }, [c].concat(b)), k = HL.metric_scale(r.dom, r.name);
       o.bucket = HL.policy_bucket(r.dom, r.name, null, c / k, o.mu / k, o.sd / k, Math.max(3, o.n), r.dom === 'WAIT' ? (waits > 0 ? c / waits : 0) : null);
       o.f = R.MOVED.includes(o.bucket); o.good = o.bucket === 'improved';
       if (r.dom === 'WAIT') { const v = R.foreground(w, r.cls).reverse(), g = (set) => D.mean(v.filter((x, i) => set.has(W[i].k) && x != null)); o.add = g(ka) - g(kb); o.bg = R.background(Object.assign({ c }, o)); } else if (o.unit === 'active sessions') o.add = c - o.mu;
@@ -327,9 +371,9 @@ const TIDY_PARTS = (function () {
     if (!q) return para('A split needs at least two complete windows before it and one after it.');
     const { all, s, list } = q, mv = list.filter((r) => r.f || r.good), op = S.fold.has('rel'), show = (r) => tr(r, { sub: r.unit === 'active sessions' ? '' : r.unit, flat: 1 });
     return '<div class="ctl"><label>Split at <select data-pick="rel" data-key="p-rel">' + all.map((x) => '<option value="' + x.v + '"' + (x === s ? ' selected' : '') + '>' + esc(x.l) + '</option>').join('') + '</select></label><span class="dim">' + s.b.length + ' windows before, ' + s.a.length + ' after' + '</span></div>'
-      + '<div class="scope">' + head('Metric', 'Active sessions added', 'Range before', 'Mean after') + (mv.map(show).join('') || para('Nothing moved.')) + (op ? list.filter((r) => !mv.includes(r)).map(show).join('') : '') + '</div>'
+      + '<div class="scope">' + head('Metric', 'Active sessions added', 'Before', 'After') + (mv.map(show).join('') || para('Nothing moved.')) + (op ? list.filter((r) => !mv.includes(r)).map(show).join('') : '') + '</div>'
       + (list.length > mv.length ? '<button type="button" class="more" data-fold="rel" data-key="m-rel">' + (op ? 'Hide' : 'Show') + ' the other ' + (list.length - mv.length) + '</button>' : '');
   }
 
-  return { html, doc, payload, lab, marks, mark_at, link, soft, soften, table, titled, code_block, para, spark_rows, answer, windows_table, why, detail, detail_in, sql_rows, stmt, monitored, statements, evidence, capacity, seg, ASK, notes, on_at, LR };
+  return { html, doc, payload, lab, marks, mark_at, link, soft, soften, table, titled, has_news, aside, code_block, para, spark_rows, answer, windows_table, why, detail, detail_in, io_detail, sql_rows, stmt, monitored, statements, evidence, capacity, seg, ASK, notes, on_at, LR };
 })();

@@ -42,9 +42,13 @@ release bumps `awr_version`).
   when a script reads the findings from the HTML. `@awr_trend.sql` in SQL\*Plus
   is unchanged. New DEFINEs `history_days`, `explorer_sql`.
 - **The report has a new look, `DESIGN=tidy`, and opens in it by default.** One
-  quiet page of rows instead of cards and sections: every wait, statement,
-  segment and metric shows its normal range, its value now and its change on
-  one scale that all rows share, and opens to its evidence. A Timeline view has
+  quiet page of rows instead of cards and sections. What moved gets a row with
+  its value before, its value now and its change on one scale that all rows
+  share; what did not move is only a name and a value. A row opens to its
+  evidence: every window, its last 7 days hour by hour, the statements and
+  segments behind it. On top stand one sentence with the answer and the classic
+  report's Activity charts, with before against now by wait class beside them in
+  place of the legend. A Timeline view has
   one column per window. It loads nothing from the network, and an address can
   open one row (`report.html#s-<sql_id>`). The numbers, scoring and findings are
   the same. `DESIGN=classic` brings the earlier look back; `quiet` and

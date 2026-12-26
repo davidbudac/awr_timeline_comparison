@@ -5,7 +5,8 @@
    A row: v = one value per window, oldest first, null = unknown (skipped, or
    not captured there); c = now, mu / sd / n over the windows before, bucket =
    the scoring rule's word, f = moved (large or moderate), add = the active
-   sessions it added (time measures only). */
+   sessions it added (time measures only), tr = where its trace comes from
+   (15_trace.js). */
 const TIDY_ROWS = (function () {
   const MOVED = ['large', 'moderate'], bare = (s) => s.startsWith('Wait class: ') ? s.slice(12) : s;
   const UNIT = { '/s': 'per second', 'B/s': 'bytes per second', AAS: 'active sessions', 'ms/call': 'ms per call', sessions: '' };
@@ -28,13 +29,22 @@ const TIDY_ROWS = (function () {
   /* "x / second" of a counter: the change over the window's real length */
   const rate = (w, fn) => series(w, (m) => { const x = fn(m); return x == null || !(m.dur_sec > 0) ? null : x / m.dur_sec; });
 
+  /* ---- where the traces of the rows come from ---- */
+  const of_class = (cls) => ({ tab: 'ev', g: (g) => g[1] === cls, f: (t, i) => t.us[i] / 1e6 });
+  const of_stat = (name, k) => name === 'DB time' || name === 'DB CPU' ? { tab: 'tm', g: (g) => g[0] === name, f: (t, i) => t.us[i] / 1e4 * k } : { tab: 'stat', g: (g) => g[0] === name, f: (t, i) => t.d[i] * k };
+  /* a statement, or those of one schema, module or action (n = 0, 1, 2) */
+  function of_sql(w, d, id, n, name) {
+    const env = n == null ? null : w.envs(), a = (t, i) => ({ ela: t.ela[i], cpu: t.cpu[i], gets: t.gets[i], reads: t.reads[i], execs: t.execs[i] }), mine = env ? (t, i) => env.get(t.env[i])[n] === name : () => true;
+    return { tab: 'sql', g: (g) => n == null ? g[0] === id : true, f: (t, i) => mine(t, i) ? (d.p || d.f)(a(t, i)) : 0, d: d.p ? (t, i) => mine(t, i) ? t.execs[i] : 0 : null };
+  }
+
   /* ---- load statistics, system metrics and wait classes: 07's scored rows ---- */
   function scored(w) {
     const peaks = w.windows.map((x) => x.valid ? w.metrics()[x.week_offset] : null);
     return mods.s07_summary.compute_findings(w).map((f) => {
       const s = HL.metric_scale(f.domain, f.name), wait = f.domain === 'WAIT', cls = wait ? bare(f.name) : f.name === 'DB CPU' ? 'CPU' : null;
       const r = row({ key: f.domain + '|' + f.name, dom: f.domain, name: f.name, label: wait ? cls : HL.metric_label(f.domain, f.name), unit: UNIT[HL.metric_unit(f.domain, f.name)] ?? HL.metric_unit(f.domain, f.name),
-        bucket: f.bucket, twin: f.canonical !== 'Y', grp: f.grp, cls, src: f }, scale(range(w.weeks_back + 1).map((k) => f.vals.get(k) ?? null), s));
+        bucket: f.bucket, twin: f.canonical !== 'Y', grp: f.grp, cls, src: f, tr: wait ? of_class(cls) : f.domain === 'METRIC' ? { m: f.name, k: s } : of_stat(f.name, s) }, scale(range(w.weeks_back + 1).map((k) => f.vals.get(k) ?? null), s));
       if (wait) { r.add = f.fg_d; r.bg = background(r); }
       else if (r.unit === 'active sessions' && r.c != null && r.mu != null) r.add = r.c - r.mu;
       if (f.domain === 'METRIC') r.peak = peaks.map((m) => m && m.has(f.name) && m.get(f.name).peak != null ? m.get(f.name).peak * s : null).reverse();
@@ -47,12 +57,12 @@ const TIDY_ROWS = (function () {
   function usage(w) {
     return mods.s03_sysmetric.usage(w).map((n) => {
       const f = w.windows.map((x) => x.valid ? w.metrics()[x.week_offset].get(n) : null);
-      return row({ key: 'U|' + n, dom: 'USAGE', name: n, label: n.replace(/ Per Sec$/, ''), unit: / Per Sec$/.test(n) ? 'per second' : '', peak: f.map((x) => x ? x.peak : null).reverse() }, f.map((x) => x ? x.avg : null));
+      return row({ key: 'U|' + n, dom: 'USAGE', name: n, label: n.replace(/ Per Sec$/, ''), unit: / Per Sec$/.test(n) ? 'per second' : '', peak: f.map((x) => x ? x.peak : null).reverse(), tr: { m: n, k: 1 } }, f.map((x) => x ? x.avg : null));
     }).filter((r) => r.v.some((x) => x != null));
   }
   function time_model(w) {
     return mods.s02_load_profile.tm_rows(w).filter((t) => t.found && t.amax > 0)
-      .map((t) => row({ key: 'T|' + t.nm, dom: 'TIME', name: t.nm, label: t.nm, lvl: t.lvl, unit: 'active sessions', sub: t.fg === 'F' ? '' : 'background' }, t.vals));
+      .map((t) => row({ key: 'T|' + t.nm, dom: 'TIME', name: t.nm, label: t.nm, lvl: t.lvl, unit: 'active sessions', sub: t.fg === 'F' ? '' : 'background', tr: { tab: 'tm', g: (g) => g[0].toLowerCase() === t.nm.toLowerCase(), f: (T, i) => T.us[i] / 1e6 } }, t.vals));
   }
 
   /* ---- waits: 04's and 05's events, by time and by average wait ---- */
@@ -60,7 +70,7 @@ const TIDY_ROWS = (function () {
     const W = mods._waits, get = (m) => bg ? m.bg_waits : m.sys_waits, d = W.window_deltas(w, get, bg), rows = W.event_rows(w, d), tot = W.current_total_us(d), [shift] = W.shift_pass(rows, tot);
     const val = (k, ev) => d[k] && d[k].has(ev) ? d[k].get(ev) : null;
     return rows.map((e) => {
-      const ev = e.event_name, cls = e.wait_class, at_ = range(w.weeks_back + 1).map((k) => val(k, ev)), o = { key: (bg ? 'B|' : 'E|') + ev, dom: 'EVENT', name: ev, label: ev, sub: cls, cls, unit: ms ? 'ms' : 'active sessions' };
+      const ev = e.event_name, cls = e.wait_class, at_ = range(w.weeks_back + 1).map((k) => val(k, ev)), o = { key: (bg ? 'B|' : 'E|') + ev, dom: 'EVENT', name: ev, label: ev, sub: cls, cls, unit: ms ? 'ms' : 'active sessions', tr: { tab: bg ? 'bg' : 'ev', g: (g) => g[0] === ev, f: (t, i) => t.us[i] / (ms ? 1e3 : 1e6), d: ms ? (t, i) => t.n[i] : null } };
       if (ms) return row(Object.assign(o, { key: o.key + '|ms', score: (c, mu, sd, n) => ['WAIT', ev, cls, c, mu, sd, n, null] }), at_.map((x) => x && x[1] ? x[2] / x[1] / 1000 : null));
       const r = row(o, at_.map((x, k) => x && w.windows[k].dur_sec > 0 ? x[2] / 1e6 / w.windows[k].dur_sec : null));
       /* scored on the seconds, as section 04 does */
@@ -97,9 +107,16 @@ const TIDY_ROWS = (function () {
   const value = (w, d, get) => w.windows.map((x, k) => { const a = x.valid ? get(k) : null; return !a ? null : d.p ? per_run(d, a) : x.dur_sec > 0 ? d.f(a) / x.dur_sec : null; });
   function sql_row(w, id, by) {
     const d = RANK[by], a = agg(w), info = w.sql_info(id), who = [info.schema, info.module].filter(Boolean).join(', ');
-    const r = row({ key: 'S|' + id, dom: 'SQL', name: id, label: id, sub: who, unit: d.u, id, score: (c, mu, sd, n) => ['SQL', id, null, c, mu, sd, n] }, value(w, d, (k) => (a.get(k) || new Map()).get(id)));
+    const r = row({ key: 'S|' + id, dom: 'SQL', name: id, label: id, sub: who, unit: d.u, id, tr: of_sql(w, d, id), score: (c, mu, sd, n) => ['SQL', id, null, c, mu, sd, n] }, value(w, d, (k) => (a.get(k) || new Map()).get(id)));
     if (d.add && r.c != null) r.add = r.c - (r.mu || 0);
     return r;
+  }
+  /* the elapsed time a statement added, split into CPU and its waits, biggest first */
+  const SPLIT = [['cpu_us', 'CPU'], ['iowait_us', 'User I/O'], ['ccwait_us', 'Concurrency'], ['apwait_us', 'Application'], ['clwait_us', 'Cluster']];
+  function sql_added(w, id) {
+    const s = w.sql_windows(), at_ = (f) => w.windows.map((x) => { const a = x.valid && x.dur_sec > 0 && s[x.week_offset].get(id); return a ? f(a) / 1e6 / x.dur_sec : null; }), rise = (f) => { const v = at_(f), [mu] = HL.mean_sd(v.slice(1)); return (v[0] || 0) - (mu || 0); };
+    const p = SPLIT.map(([k, c]) => ({ c, v: rise((a) => a[k]) })), rest = rise((a) => a.elapsed_us) - sum(p.map((x) => x.v));
+    return sorted(p.concat([{ c: 'Other', v: rest }]).filter((x) => x.v > 0.002), (x) => [-x.v, x.c]);
   }
   const by_c = (d) => d.by ? (r) => [r.c == null ? 1 : 0, -d.by(r), r.label] : (r) => [r.c == null ? 1 : 0, -(r.c || 0), r.label];
   /* more: every ranked statement, whatever the ranking, and these ids */
@@ -115,7 +132,7 @@ const TIDY_ROWS = (function () {
       for (const [name] of sorted(v, ([name, x]) => [-x, name || '']).slice(0, n)) names.set(name, k);
     }
     return sorted([...names.keys()].map((name) => {
-      const r = row({ key: 'G|' + of + '|' + name, dom: 'SQL', name: name || '(none)', label: name || '(none)', unit: d.u, score: (c, mu, sd, m) => ['SQL', name, null, c, mu, sd, m] }, value(w, d, (k) => g.has(k) ? g.get(k).get(of).get(name) : null));
+      const r = row({ key: 'G|' + of + '|' + name, dom: 'SQL', name: name || '(none)', label: name || '(none)', unit: d.u, tr: of_sql(w, d, null, ['schema', 'module', 'action'].indexOf(of), name), score: (c, mu, sd, m) => ['SQL', name, null, c, mu, sd, m] }, value(w, d, (k) => g.has(k) ? g.get(k).get(of).get(name) : null));
       if (d.add && r.c != null) r.add = r.c - (r.mu || 0);
       return r;
     }), by_c(d));
@@ -123,17 +140,26 @@ const TIDY_ROWS = (function () {
 
   /* ---- segments and files: 14's and 15's rankings ---- */
   const IO = { rd: ['PREADS', 'READMB', 'reads'], wr: ['PWRITES', 'WRITEMB', 'writes'], rq: ['RREQ', 'RREQ', 'read requests'], wq: ['WREQ', 'WREQ', 'write requests'] };
-  function io(w, by, of) {
+  /* where a segment's or file's trace comes from; ty = by type */
+  const IOC = { SEG: { PREADS: 'pr', PWRITES: 'pw', RREQ: 'rr', WREQ: 'wr' }, FILE: { READMB: 'brd', WRITEMB: 'bwr', RREQ: 'rd', WREQ: 'wr' }, FT: { READMB: 'rmb', WRITEMB: 'wmb', RREQ: 'rr', WREQ: 'wr' } };
+  function of_io(dom, key, name, ty) {
+    if (dom === 'SEG') { const c = IOC.SEG[key]; return { tab: 'seg', g: (g) => g[ty ? 1 : 0] === name, f: (t, i) => t[c][i] }; }
+    if (ty) { const c = IOC.FT[key]; return { tab: 'ftype', g: (g) => g[0] === name, f: (t, i) => t[c][i] }; }
+    const c = IOC.FILE[key], size = new Map(), mb = /MB$/.test(key);
+    return { tab: 'file', g: (g) => { if (g[3] !== name) return false; size.set(name, +g[5]); return true; }, f: (t, i) => t[c][i] * (mb ? size.get(name) / 1048576 : 1) };
+  }
+  /* pair: list what ranks by reads or by writes, whichever of the two is asked for */
+  function io(w, by, of, pair) {
     const S = w.once('tidy seg', () => mods.s14_segment_io._segment_values(w)), F = w.once('tidy file', () => mods.s15_file_io._values(w)), rq = by === 'rq' || by === 'wq';
     const part = (maps, key, dom, unit, pre) => {
       const names = new Set();
-      for (const m of maps.values()) for (const [name] of sorted([...m].filter(([, a]) => a[key] > 0), ([name, a]) => [-a[key], name]).slice(0, w.top_n)) names.add(name);
+      for (const k of pair ? { PREADS: ['PREADS', 'PWRITES'], PWRITES: ['PREADS', 'PWRITES'], READMB: ['READMB', 'WRITEMB'], WRITEMB: ['READMB', 'WRITEMB'] }[key] || ['RREQ', 'WREQ'] : [key]) for (const m of maps.values()) for (const [name] of sorted([...m].filter(([, a]) => a[k] > 0), ([name, a]) => [-a[k], name]).slice(0, w.top_n)) names.add(name);
       const base = (p) => String(p).replace(/^.*[\/\\]/, ''), cnt = new Map();
       for (const n of names) cnt.set(base(n), (cnt.get(base(n)) || 0) + 1);
       return [...names].map((name) => {
         const a = [...maps.values()].map((m) => m.get(name)).find(Boolean), file = dom === 'FILE' && a.ts !== undefined, /* two files of one name, as in two PDBs: the folder tells them apart */
           short = file ? (cnt.get(base(name)) > 1 ? String(name).replace(/^.*[\/\\]([^\/\\]+[\/\\][^\/\\]+)$/, '$1') : base(name)).replace(/(\.\d{3})\.\d{8,}$/, '$1') : String(name || '').replace(/^.*\*\* MISSING: (\d+)\/.*$/, 'object $1, no name in AWR');
-        return row({ key: pre + name, dom, name, label: short || '(none)', full: !file && a.ts ? name + ', tablespace ' + a.ts : name, sub: [a.type || (file ? a.ts : ''), unit].filter(Boolean).join(', '), unit, score: (c, mu, sd, n) => [dom, name, null, c, mu, sd, n] },
+        return row({ key: pre + name, dom, name, label: short || '(none)', full: !file && a.ts ? name + ', tablespace ' + a.ts : name, sub: [a.type || (file ? a.ts : ''), unit].filter(Boolean).join(', '), kind: a.type || (file ? a.ts : ''), unit, tr: of_io(dom, key, name, pre === 'ST|' || pre === 'FT|'), score: (c, mu, sd, n) => [dom, name, null, c, mu, sd, n] },
           w.windows.map((x, k) => x.valid && x.dur_sec > 0 && maps.get(k) && maps.get(k).get(name) ? maps.get(k).get(name)[key] / x.dur_sec : null));
       });
     };
@@ -190,5 +216,5 @@ const TIDY_ROWS = (function () {
       .map((m) => Object.assign(m, { k: W.findIndex((x) => x.t1 > m.t) })).filter((m) => m.k >= 0);
   }
 
-  return { MOVED, RANK, OF, IO, row, series, rate, foreground, scored, usage, time_model, waits, sql, sql_row, agg, io, io_all, background, cards, plans_of, new_plan, changes, windows, marks, t_of };
+  return { MOVED, RANK, OF, IO, row, series, rate, foreground, scored, usage, time_model, waits, sql, sql_row, sql_added, agg, io, io_all, background, cards, plans_of, new_plan, changes, windows, marks, t_of };
 })();
