@@ -26,7 +26,12 @@ With `|detail` at its end, a fleet run always makes the detailed report, too.
 tui/awr_tui.sh                        # another list: -f other_fleet.conf
 ```
 
-**3. Run something**, on screen 1 (Databases):
+**3. Check a database** the first time: select it, press `c`. It tests the
+connection, the grants and the AWR history (`run_awr_trend.sh --check`) and says
+which comparison to start with. `Enter` opens the report form with it filled in,
+`r` runs it.
+
+**4. Run something**, on screen 1 (Databases):
 
 | I want | Keys |
 |---|---|
@@ -38,10 +43,10 @@ tui/awr_tui.sh                        # another list: -f other_fleet.conf
 The form opens with the defaults: change what you need, or nothing. The green
 sentence at its top says what will be compared. `?` explains the keys of any screen.
 
-**4. Watch it.** The log opens by itself. You can quit or lose the ssh session, the
+**5. Watch it.** The log opens by itself. You can quit or lose the ssh session, the
 run goes on: start the program again and press `2`.
 
-**5. Get the report.** `Enter` in the log of a finished run, or `3` and `Enter` on a
+**6. Get the report.** `Enter` in the log of a finished run, or `3` and `Enter` on a
 report. Paste the line it shows in a terminal **on your own computer**.
 
 | Problem | What to do |
@@ -57,7 +62,7 @@ report. Paste the line it shows in a terminal **on your own computer**.
 
 | Screen | Content | Keys |
 |---|---|---|
-| 1 Databases | `fleet.conf`: what the last fleet check found in each, its newest report, what runs for it now | `Enter` report, `f` fleet check, `d` fleet check with detailed reports, `Space` mark, `o` its reports, `R` read `fleet.conf` and `reports/` again |
+| 1 Databases | `fleet.conf`: what the last fleet check found in each, its newest report, what runs for it now | `Enter` report, `c` check, `f` fleet check, `d` fleet check with detailed reports, `Space` mark, `o` its reports, `R` read `fleet.conf` and `reports/` again |
 | 2 Runs | What was started here, and how far it is | `Enter` log, `g` get the report, `x` stop |
 | 3 Reports | Every report in `reports/`, whoever made it | `Enter` get it, `/` find, `a` all |
 

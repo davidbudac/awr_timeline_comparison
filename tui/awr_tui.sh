@@ -706,6 +706,69 @@ worker() {
 }
 
 # ===========================================================================
+# Check: run_awr_trend.sh --check for one database, on a screen of its own
+# ===========================================================================
+
+CHK_DB='' CHK_PID='' CHK_FILE='' CHK_STATUS='' CHK_ARGS='' CHK_TOP=0 CHK_COUNT=0 CHK_H=0
+declare -a CHK_OUT=()
+
+# check_start <database> -- in the background: a database that does not answer
+# must not hold the screen.  Its own process group, so Esc ends sqlplus, too.
+check_start() {
+    local CONN='' WANT="$1"
+    check_stop
+    CHK_DB="$1"; CHK_OUT=(); CHK_STATUS=''; CHK_ARGS=''; CHK_TOP=0
+    if ! conf_each "${CFG[fleet_conf]}" _find_conn; then CHK_OUT=("$CONF_ERR"); return; fi
+    [[ -n "$CONN" ]] || { CHK_OUT=("$CHK_DB is no longer in fleet.conf"); return; }
+    CHK_FILE="$DATA/check.$$"
+    set -m
+    ( cd "$ROOT" || exit 1
+      MARKERS='' ECHARTS='' SQLMON='' DESIGN='' DBIDS='' ARCHIVE='' REPORT='' HISTORY_DAYS='' CHECK_LINES=1 \
+          exec "$BASH" ./run_awr_trend.sh --check "$CONN" ) < /dev/null > "$CHK_FILE" 2>&1 &
+    CHK_PID=$!
+    set +m
+}
+
+# check_poll -- once it has ended: its output into CHK_OUT.
+check_poll() {
+    local line CONN='' WANT="$CHK_DB"
+    [[ -n "$CHK_PID" ]] || return 0
+    kill -0 "$CHK_PID" 2>/dev/null && return 0
+    wait "$CHK_PID" 2>/dev/null
+    CHK_PID=''
+    conf_each "${CFG[fleet_conf]}" _find_conn
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        # The connect string holds a password.
+        [[ -z "$CONN" ]] || line="${line//"$CONN"/<connect>}"
+        case "$line" in
+            '#status '*) CHK_STATUS="${line#'#status '}" ;;
+            '#args '*)   CHK_ARGS="${line#'#args '}" ;;
+            '') ((${#CHK_OUT[@]})) && CHK_OUT+=('') ;;
+            *) CHK_OUT+=("${line//$'\t'/ }") ;;
+        esac
+    done < "$CHK_FILE"
+    rm -f "$CHK_FILE"
+}
+
+check_stop() {
+    [[ -n "$CHK_PID" ]] || return 0
+    kill -TERM -- "-$CHK_PID" 2>/dev/null
+    CHK_PID=''
+    rm -f "$CHK_FILE"
+}
+
+# check_use -- the form of the database with the suggested comparison.
+check_use() {
+    local win weeks top inst step unit
+    go_back
+    form_open single "$CHK_DB"
+    [[ "$CHK_STATUS" == ready && -n "$CHK_ARGS" ]] || return 0
+    read -r win weeks top inst step unit <<< "$CHK_ARGS"
+    F_VAL[win_hours]="$win"; F_VAL[weeks_back]="$weeks"; F_VAL[step]="$step"; F_VAL[step_unit]="$unit"
+    preset_name
+}
+
+# ===========================================================================
 # Reports: everything in reports/, whoever made it
 # ===========================================================================
 
@@ -1153,11 +1216,11 @@ draw_dbs() {
     n=${#list[@]}
     if   [[ "${SCORE[$db]:-}" == ERROR* ]]; then line "  $db: ${SCORE[$db]#*|}" "$RED"
     elif ((n)); then line "  Marked: ${s//,/, }.  f and d run for these only."
-    elif ((${#RUN[@]} == 0)); then line '  Start here: Enter makes a report of one database, f checks all of them.' "$DIM"
+    elif ((${#RUN[@]} == 0)); then line '  Start here: c tests a database and says what to compare. Enter makes its report.' "$DIM"
     else line ''
     fi
     if ((n)); then s="$n marked"; else s="all ${#DB[@]}"; fi
-    frame_end Enter Report f "Fleet, $s" d '+ details' Space Mark o 'Its reports' q Quit
+    frame_end Enter Report f "Fleet, $s" d '+ details' Space Mark c Check o 'Its reports' q Quit
 }
 
 marked() {  # marked <var> -- the marked databases in the order of fleet.conf
@@ -1174,6 +1237,7 @@ key_dbs() {
     local db="${DB[DB_SEL]}"
     case "$KEY" in
         enter) form_open single "$db" ;;
+        c) go check; check_start "$db" ;;
         space)
             if [[ -n "${MARK[$db]:-}" ]]; then unset "MARK[$db]"; else MARK[$db]=1; fi
             ((DB_SEL < ${#DB[@]} - 1)) && DB_SEL=$((DB_SEL + 1)) ;;
@@ -1472,6 +1536,62 @@ key_reports() {
     esac
 }
 
+# ---- the check of one database ---------------------------------------------
+
+draw_check() {
+    local s st h i
+    local -a text=() keys=()
+    check_poll
+    draw_head
+    line "Check of $CHK_DB" "$BOLD"
+    if [[ -n "$CHK_PID" ]]; then
+        line 'Checking the connection, the grants and the AWR history ...' "$YELLOW"
+        frame_end Esc 'Give up'
+        return
+    fi
+    case "$CHK_STATUS" in
+        ready) line 'Ready. Press Enter: the report form opens with the suggested comparison.' "$GREEN" ;;
+        nohistory) line 'Not enough AWR history for a comparison yet.' "$YELLOW" ;;
+        blocked) line 'Something is missing: see the red lines.' "$RED" ;;
+        *) line 'The check did not finish.' "$RED" ;;
+    esac
+    rule
+    for s in "${CHK_OUT[@]}"; do
+        if ((${#s} < COLS_N)); then text+=("$s"); else fold_text text "$s" '         '; fi
+    done
+    h=$((LINES_N - ROW - 2))
+    CHK_COUNT=${#text[@]} CHK_H=$h
+    ((CHK_TOP > CHK_COUNT - h)) && CHK_TOP=$((CHK_COUNT - h))
+    ((CHK_TOP < 0)) && CHK_TOP=0
+    for ((i = CHK_TOP; i < CHK_COUNT && i < CHK_TOP + h; i++)); do
+        s="${text[i]}"; st=''
+        case "$s" in
+            '  ok '*) st="$GREEN" ;;
+            '  STOP '*|'  MISSING '*|*ORA-[0-9]*|error:*) st="$RED" ;;
+            '  note '*) st="$YELLOW" ;;
+        esac
+        line "$s" "$st"
+    done
+    [[ "$CHK_STATUS" == ready ]] && keys+=(Enter 'Report form')
+    ((CHK_COUNT > h)) && keys+=(Up/Down Scroll)
+    frame_end "${keys[@]}" c 'Check again' Esc Back
+}
+
+key_check() {
+    case "$KEY" in
+        esc|q|left) check_stop; go_back ;;
+        c) check_start "$CHK_DB" ;;
+        enter) [[ -z "$CHK_PID" && "$CHK_STATUS" == ready ]] && check_use ;;
+        up|k) CHK_TOP=$((CHK_TOP - 1)) ;;
+        down|j) CHK_TOP=$((CHK_TOP + 1)) ;;
+        pgup) CHK_TOP=$((CHK_TOP - CHK_H)) ;;
+        pgdn) CHK_TOP=$((CHK_TOP + CHK_H)) ;;
+        home) CHK_TOP=0 ;;
+        end) CHK_TOP=$CHK_COUNT ;;
+    esac
+    return 0
+}
+
 # ---- one report: how to get it ---------------------------------------------
 
 file_open() {  # file_open <path below the project>
@@ -1731,6 +1851,7 @@ draw_help() {
         dbs)
             line 'Databases: the start of everything' "$BOLD"
             _h Enter 'A report of the selected database: opens its form, r runs it'
+            _h c 'Check it first: connection, grants, AWR history, what to compare'
             _h f 'Fleet check: one page that ranks the databases, worst first'
             _h d 'The same, plus a detailed report of each database'
             _h Space 'Mark a database. f and d then run for the marked ones only'
@@ -1739,6 +1860,13 @@ draw_help() {
             line ''
             line 'Score: 10 per critical and 3 per warning finding, plus points for new top SQL.'
             line 'Critical and warning: how unusual the hour is against the earlier windows.' ;;
+        check)
+            line 'Check of one database' "$BOLD"
+            _h Enter 'The report form, with the suggested comparison filled in'
+            _h c 'Check again'
+            _h Esc 'Back; a check that still runs is ended'
+            line ''
+            line 'The same as run_awr_trend.sh --check. SELECT only.' ;;
         runs)
             line 'Runs: what was started here' "$BOLD"
             _h Enter 'The log, live'
@@ -1833,7 +1961,7 @@ main() {
     NO_SQLPLUS=''; command -v sqlplus > /dev/null 2>&1 || NO_SQLPLUS=1
     load_dbs; load_runs; load_reports; load_scores
 
-    trap term_end EXIT
+    trap 'check_stop; term_end' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM HUP
     trap 'RESIZED=1' WINCH
@@ -1841,7 +1969,7 @@ main() {
     while :; do
         if load_runs; then load_reports; load_scores; fi
         draw
-        read_key 2 || continue
+        read_key "${CHK_PID:+0.5}" || continue
         case "$SCREEN" in
             dbs|runs|reports)
                 case "$KEY$SCREEN" in

@@ -41,6 +41,17 @@ RECORDER = """#!/usr/bin/env bash
 [ "$(basename "$0")" = run_awr_fleet.sh ] && cp "$1" "%(out)s.conf"
 # The fake cannot take these empty on bash 4.3 (an empty array under set -u).
 export FAKE_FORCE_ERROR_ALIASES="${FAKE_FORCE_ERROR_ALIASES:--}" FAKE_DETAIL_FAIL_ALIASES="${FAKE_DETAIL_FAIL_ALIASES:--}"
+if [ "${1:-}" = --check ]; then
+    printf 'Connecting as %%s\\n\\n' "$2"
+    case "${FAKE_CHECK:-ready}" in
+        ready) printf 'AWR history\\n  ok     768 snapshots over 8 days\\n\\nStart with the daily comparison.\\n#args 1 7 10 0 1 d\\n#status ready\\n'; exit 0 ;;
+        nohistory) printf 'AWR history\\n  note   2 snapshots\\n#status nohistory\\n' ;;
+        blocked) printf 'Grants\\n  MISSING DBA_HIST_SNAPSHOT\\n#status blocked\\n' ;;
+        dead) printf 'ERROR:\\nORA-12541: TNS:no listener\\n\\n  No listener answers at that host and port.\\n' ;;
+        hang) echo $$ > "%(out)s.pid"; sleep 300 & echo $! >> "%(out)s.pid"; wait ;;
+    esac
+    exit 1
+fi
 exec "$BASH" "%(fake)s" "$@"
 """
 
@@ -366,6 +377,28 @@ class FunctionTests(Base):
                           ("ORA-1 [x]", "ORA-1 [x]")):
             self.assertEqual(self.sh('tidy_line v "$1"; echo "$v"', raw).rstrip("\n"), want)
 
+    def test_check_lines_of_the_wrapper_hold_no_connect_string(self):
+        home = Path(self.tmp) / "home"
+        (home / "bin").mkdir(parents=True)
+        fake = home / "bin" / "sqlplus"
+        env = dict(os.environ, ORACLE_HOME=str(home), CHECK_LINES="1")
+        env["PATH"] = "%s:%s" % (home / "bin", env["PATH"])
+        for out, rc, want in (
+            ("  ok     fine\\n#args 1 7 10 0 1 d\\n#status ready", 0, ["#args 1 7 10 0 1 d", "#status ready"]),
+            ("  MISSING x\\n#status blocked", 1, ["#status blocked"]),
+            ("ORA-12541: TNS:no listener", 1, []),
+        ):
+            fake.write_text("#!/bin/sh\ncat > /dev/null\nprintf '%s\\n'\n" % out)
+            fake.chmod(0o755)
+            p = subprocess.run(
+                [BASH, str(REPO / "run_awr_trend.sh"), "--check", "scott/%s@x" % SECRET],
+                env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            )
+            text = p.stdout.decode()
+            self.assertEqual(p.returncode, rc, text)
+            self.assertEqual([l for l in text.splitlines() if l.startswith("#")], want)
+            self.assertNotIn(SECRET, text)
+
 
 class ScreenTests(Base):
     def test_help_and_every_screen_on_80_columns(self):
@@ -421,6 +454,77 @@ class ScreenTests(Base):
         self.assertIn("Running: fleet check, all", t.screen.text())
         t.send("q")
         t.wait("1 run still going in the background")
+
+    def test_check(self):
+        t = self.tui()
+        t.wait("Databases")
+        t.send("c")
+        screen = t.wait("Ready. Press Enter")
+        self.assertIn("768 snapshots", screen)
+        self.assertIn("Connecting as <connect>", screen)
+        self.assertNotIn(SECRET, screen)
+        t.send(ENTER)
+        screen = t.wait("New report of prod1")
+        self.assertIn("Same hour, 7 prior days", screen)
+        self.assertEqual(list((self.root / "tui" / "data").glob("check.*")), [])
+
+    def test_check_that_fails_says_why_and_offers_no_form(self):
+        for fake, verdict, detail in (
+            ("nohistory", "Not enough AWR history", "2 snapshots"),
+            ("blocked", "Something is missing", "MISSING DBA_HIST_SNAPSHOT"),
+            ("dead", "The check did not finish", "No listener answers"),
+        ):
+            with self.subTest(fake):
+                t = self.tui(env={"FAKE_CHECK": fake})
+                t.send("c")
+                screen = t.wait(verdict)
+                self.assertIn(detail, screen)
+                self.assertNotIn("Report form", screen)
+                self.assertNotIn(SECRET, screen)
+                t.send(ENTER)
+                self.assertIn("Check of prod1", t.screen.text())
+                t.send(ESC)
+                t.wait("Last fleet check")
+                t.close()
+
+    def test_a_hanging_check_ends_with_esc_and_with_the_program(self):
+        pids = self.root / "run_awr_trend.sh.seen.pid"
+
+        def alive(pid):
+            try:
+                os.kill(pid, 0)
+                return True
+            except ProcessLookupError:
+                return False
+
+        def started():
+            end = time.time() + 20
+            while time.time() < end:
+                if pids.exists() and len(pids.read_text().split()) == 2:
+                    return [int(p) for p in pids.read_text().split()]
+                t.pump(0.05)
+            raise AssertionError("the check did not start")
+
+        def all_gone(procs):
+            end = time.time() + 10
+            while time.time() < end and any(alive(p) for p in procs):
+                time.sleep(0.05)
+            self.assertEqual([p for p in procs if alive(p)], [])
+            self.assertEqual(list((self.root / "tui" / "data").glob("check.*")), [])
+
+        t = self.tui(env={"FAKE_CHECK": "hang"})
+        t.send("c")
+        t.wait("Checking the connection")
+        procs = started()
+        t.send(ESC)
+        t.wait("Last fleet check")
+        all_gone(procs)
+
+        pids.unlink()
+        t.send("c")
+        procs = started()
+        t.close()
+        all_gone(procs)
 
     def test_single_run(self):
         t = self.tui()

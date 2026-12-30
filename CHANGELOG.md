@@ -10,6 +10,8 @@ entry here. Dates are release dates.
 Changes on `main` since 1.6.1 (the footer still says v1.6.1 until the next
 release bumps `awr_version`).
 
+- **Check in the terminal UI.** `c` on a database runs `--check` for it and
+  `Enter` opens the report form with the suggested comparison.
 - **Terminal UI.** `tui/awr_tui.sh` starts fleet, detailed and single-database
   reports over ssh, with every parameter of both wrappers and the four presets of
   the web server. Runs queue up and go on when the session drops; logs are live;

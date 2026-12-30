@@ -1288,7 +1288,16 @@ check_command() {
         fi
     fi
     v_target_end "$TARGET_END" || return 2
-    preflight "$TARGET_END" || return 1
+    local rc=0
+    preflight "$TARGET_END" || rc=1
+    # For tui/awr_tui.sh: the two machine-readable lines instead of the
+    # command, which holds the connect string.
+    if [[ "${CHECK_LINES:-}" == 1 ]]; then
+        [[ -z "$CHECK_ARGS" ]] || echo "#args $CHECK_ARGS"
+        [[ -z "$CHECK_STATUS" ]] || echo "#status $CHECK_STATUS"
+        return "$rc"
+    fi
+    [[ "$rc" -eq 0 ]] || return 1
     use_check_args
     offer_run
 }
