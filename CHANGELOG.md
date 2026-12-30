@@ -10,6 +10,8 @@ entry here. Dates are release dates.
 Changes on `main` since 1.6.1 (the footer still says v1.6.1 until the next
 release bumps `awr_version`).
 
+- **AIX.** A run in the terminal UI is no longer taken for dead when `ps` cuts
+  its command line. The fleet log shows the archive size without `du -h`.
 - **Check in the terminal UI.** `c` on a database runs `--check` for it and
   `Enter` opens the report form with the suggested comparison.
 - **Terminal UI.** `tui/awr_tui.sh` starts fleet, detailed and single-database

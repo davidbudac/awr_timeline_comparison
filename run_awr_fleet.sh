@@ -555,7 +555,7 @@ resolve_fleet_archive_fmt() {
 # run_awr_trend.sh's archive_report.  Any pre-existing archive of the same
 # name is removed first (so zip doesn't "update" into a stale one).  Prints
 # "Archive: <path>" plus a `say` narration line with the archive's size on
-# success (du -h, not stat -- flags differ across OSes).  Never fatal: warns
+# success (wc -c: AIX du has no -h, and stat differs across OSes).  Never fatal: warns
 # on stderr and returns 1 on failure, for the caller to turn into exit 4.
 # The fleet_work_<id>/ extract workdir is a different directory and is
 # never included.
@@ -579,8 +579,9 @@ archive_fleet_run() {
     esac
     if [[ "$ok" -eq 1 && -s "$parent/$name.$ext" ]]; then
         echo "Archive: $parent/$name.$ext"
-        sz="$(du -h "$parent/$name.$ext" 2>/dev/null | awk '{print $1}')"
-        say "Archive written: $parent/$name.$ext (${sz:-unknown size})"
+        sz=$(( ($(wc -c < "$parent/$name.$ext") + 1023) / 1024 ))
+        if ((sz < 1024)); then sz="$sz KB"; else sz="$((sz / 1024)).$((sz % 1024 * 10 / 1024)) MB"; fi
+        say "Archive written: $parent/$name.$ext ($sz)"
         return 0
     fi
     echo "warning: could not create archive $parent/$name.$ext" >&2

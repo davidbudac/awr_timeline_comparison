@@ -548,12 +548,16 @@ run_start() {
         printf 'state=queued\nqueued=%s\n' "$now" > "$RUNS/.$id/state" && : > "$RUNS/.$id/log" &&
         mv "$RUNS/.$id" "$dir" || { ERR="cannot write to $RUNS"; return 1; }
     # Its own process group (set -m) and no SIGHUP: neither Ctrl-C here nor a
-    # lost ssh session reaches it.  The short relative path keeps the id within
-    # the width ps prints.
+    # lost ssh session reaches it.  AIX ps may cut the command line, and
+    # worker_alive looks for the id in it: hence the relative path, and "bash"
+    # as the name in place of its full path, which the worker gets in
+    # AWR_TUI_BASH.
     (
         cd "$ROOT" || exit 1
         set -m
-        nohup "$BASH" "${TUI_DIR##*/}/awr_tui.sh" --worker "$id" < /dev/null > "$dir/worker.log" 2>&1 &
+        ( trap '' HUP
+          AWR_TUI_BASH="$BASH" exec -a bash "$BASH" "${TUI_DIR##*/}/awr_tui.sh" --worker "$id" ) \
+            < /dev/null > "$dir/worker.log" 2>&1 &
         printf '%s\n' "$!" > "$dir/pid"
     )
     NEW_RUN="$id"
@@ -617,6 +621,8 @@ worker() {
     local why_re='(ORA-|SP2-|TNS-|PLS-)[0-9]+|^error:|command not found'
     [[ -r "$dir/req" ]] || exit 2
     cd "$ROOT" || exit 2
+    # Started under the name "bash", BASH is the first one on PATH: maybe not ours.
+    BASH="${AWR_TUI_BASH:-$BASH}"
     trap worker_stop TERM INT
     trap '' HUP
     p() { printf '%s' "${R[$ID.p.$1]}"; }

@@ -164,12 +164,12 @@ done < <(sql_files | xargs grep -n -A4 'LISTAGG *(' /dev/null 2>/dev/null \
 #     allowed), and tar -z/-j/-J (AIX 7.2 tar has no compression flag at
 #     all -- use tar piped through gzip instead, see the ARCHIVE/
 #     FLEET_ARCHIVE archive_report / archive_fleet_run helpers for the
-#     pattern).  Comment lines are skipped.
+#     pattern), and du -h (AIX has -k / -m / -g).  Comment lines are skipped.
 # ----------------------------------------------------------------------
 while IFS= read -r hit; do
     finding gnu-only-flag "${hit%%:*}:$(cut -d: -f2 <<<"$hit")" \
         "GNU-only flag or unsupported tar compression flag in a bash wrapper (breaks on AIX/Solaris find/grep/sed/date, or AIX tar, which has no -z/-j/-J at all; use POSIX flags, bash =~, a plain glob, or tar piped through gzip)"
-done < <(grep -nE 'grep +(-[A-Za-z]+ +)*-[A-Za-z]*o|sed +(-[a-z]+ +)*-[Er]\b|find +[^|;]*-(maxdepth|mindepth|print0)|date +-d\b|\btar\b[[:space:]]+-?[A-Za-z]*[zjJ][A-Za-z]*\b' \
+done < <(grep -nE 'grep +(-[A-Za-z]+ +)*-[A-Za-z]*o|sed +(-[a-z]+ +)*-[Er]\b|find +[^|;]*-(maxdepth|mindepth|print0)|date +-d\b|\btar\b[[:space:]]+-?[A-Za-z]*[zjJ][A-Za-z]*\b|\bdu +(-[a-z]+ +)*-[a-z]*h' \
              run_awr_fleet.sh run_awr_trend.sh fleet_status.sh tui/awr_tui.sh 2>/dev/null \
          | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' \
          | grep -vF '2000-01-01')
