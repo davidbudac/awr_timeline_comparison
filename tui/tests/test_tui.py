@@ -22,6 +22,7 @@ import termios
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
 FAKES = REPO / "server" / "tests" / "fake_bin"
@@ -716,6 +717,30 @@ class ScreenTests(Base):
         t.wait(r"waiting +- +prod1")
         t.pump(2.5)
         self.assertRegex(t.screen.text(), r"waiting +- +prod1")
+
+    def test_a_worker_is_found_when_ps_cuts_its_command_line(self):
+        """AIX ps may do so; here at 80 characters, with bash at a long path."""
+        tools = Path(self.tmp) / "tools"
+        long_dir = Path(self.tmp) / ("long" * 25)
+        tools.mkdir()
+        long_dir.mkdir()
+        (tools / "ps").write_text('#!/bin/sh\n%s "$@" | cut -c1-80\n' % shutil.which("ps"))
+        (tools / "ps").chmod(0o755)
+        bash = long_dir / "bash"
+        bash.symlink_to(BASH)
+        (self.root / "run_awr_trend.sh").write_text('echo "with $BASH" > used_bash; sleep 20\n')
+        with mock.patch(__name__ + ".BASH", str(bash)):
+            t = self.tui(env={"PATH": "%s:%s" % (tools, os.environ["PATH"])})
+        t.send(ENTER)
+        t.wait("New report of prod1")
+        t.send("r")
+        t.wait(r"Running for \d+s")
+        # Past the 15 s in which a missing process counts as "being started".
+        state = next(self.root.glob("tui/data/runs/*/state"))
+        state.write_text(re.sub(r"queued=\d+", "queued=1", state.read_text()))
+        t.pump(5)
+        self.assertRegex(t.screen.text(), r"Running for \d+s")
+        self.assertEqual((self.root / "used_bash").read_text(), "with %s\n" % bash)
 
     def test_small_and_changing_terminal(self):
         t = self.tui(rows=24, cols=80)
