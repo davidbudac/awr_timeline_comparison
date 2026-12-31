@@ -101,8 +101,36 @@
       </div>
       <div class="lcode iv-c"><pre id="hc"><span class="p">$ </span><span class="iv-cmd"></span></pre><button class="copy" type="button" data-copy="hc"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
       <figcaption>Drag along the curve to check any hour. <span class="iv-cnt"></span> Twelve weeks of average active sessions from the demo database (generated data), scored like DB time in the report. The report does this for 50 metrics and every wait event at once, and ranks the SQL behind them.</figcaption>
-      <noscript><p>The interactive chart needs JavaScript. <a href="examples/demo_busy_db.html">The demo report</a> shows the same data.</p></noscript>
+      <noscript><p>The interactive chart needs JavaScript. <a href="#looks">Pictures of the report</a> are below.</p></noscript>
     </figure>
+  </div>
+</section>
+
+<section class="band alt" id="looks" aria-labelledby="lk-h">
+  <span id="looks-classic"></span>
+  <div class="wrap">
+    <div class="sec-head"><h2 id="lk-h">One report, two looks</h2>
+    <p>Tidy is what you get by default: one page of rows, every change on one scale. Classic has a rail, finding cards and three views. Same run, same findings, same numbers.</p></div>
+    <div class="looks" id="looks-x">
+      <div class="lk-v">
+        <figure data-look="tidy">
+          <a class="screen" href="examples/demo_busy_db_explorer.html"><img class="on-light" src="assets/shot_page.jpg" width="2040" height="1290" alt="The top of the default page: DB time is up 56%, and all of the rise is wait; beside it the plan and the parameter that changed; eight weeks of active sessions by wait class with a mark under every hour that is not normal; the five compared windows; and each wait class before and now." loading="lazy"><img class="on-dark" src="assets/shot_page_dark.jpg" width="2040" height="1290" alt="The top of the default page: DB time is up 56%, and all of the rise is wait; beside it the plan and the parameter that changed; eight weeks of active sessions by wait class with a mark under every hour that is not normal; the five compared windows; and each wait class before and now." loading="lazy"></a>
+          <div class="lk-t">
+            <figcaption><h3>Tidy, the default</h3><p class="lk-s">One sentence names the biggest change and its likely source. Below it is the whole history as one curve: drag along it to check any other hour, or play the release.</p></figcaption>
+            <div><div class="lcode"><pre id="lk1"><span class="p">$ </span>./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="lk1"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+            <a class="btn" href="examples/demo_busy_db_explorer.html">Open the demo in this look</a></div>
+          </div>
+        </figure>
+        <figure data-look="classic">
+          <a class="screen" href="examples/demo_busy_db_explorer_classic.html"><img class="on-light" src="assets/shot_classic_page.jpg" width="2040" height="1290" alt="The top of the classic look: read I/O requests 4.5 times normal, most of it on ORDERS_APP.ORDER_LINES, DB time up 56.1%, all wait; a bar that splits the extra DB time by wait class; counts of findings and changes; the activity chart; and a rail with every section on the left." loading="lazy"><img class="on-dark" src="assets/shot_classic_page_dark.jpg" width="2040" height="1290" alt="The top of the classic look: read I/O requests 4.5 times normal, most of it on ORDERS_APP.ORDER_LINES, DB time up 56.1%, all wait; a bar that splits the extra DB time by wait class; counts of findings and changes; the activity chart; and a rail with every section on the left." loading="lazy"></a>
+          <div class="lk-t">
+            <figcaption><h3>Classic</h3><p class="lk-s">A headline with the biggest changes, and a bar that splits the extra DB time by wait class. The rail on the left leads to every section.</p></figcaption>
+            <div><div class="lcode"><pre id="lk2"><span class="p">$ </span>DESIGN=classic ./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="lk2"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+            <a class="btn" href="examples/demo_busy_db_explorer_classic.html">Open the demo in this look</a></div>
+          </div>
+        </figure>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -112,28 +140,26 @@
     <p>The demo database got slower two days after a release. This is what its report found, in the order you would read it.</p></div>
     <div class="tale" id="tale"><ol class="story">
       <li>
-        <div class="st-t"><h3>The verdict says what happened</h3><p>Physical reads are 5.4 times normal, most of them on one table. DB time is up 79.7%. The bar splits the 9 extra active sessions: 70% went to user I/O, 15% to CPU, 10% to the network.</p><a href="examples/demo_busy_db.html#verdict">See the verdict</a></div>
-        <a class="screen" href="examples/demo_busy_db.html#verdict"><img class="on-light" src="assets/shot_verdict.jpg" width="1674" height="622" alt="Verdict: physical reads 5.4 times normal, most of it on ORDERS_APP.ORDER_LINES; DB time up 79.7%, mostly wait. A bar splits the extra DB time by wait class." loading="lazy"><img class="on-dark" src="assets/shot_verdict_dark.jpg" width="1674" height="622" alt="Verdict: physical reads 5.4 times normal, most of it on ORDERS_APP.ORDER_LINES; DB time up 79.7%, mostly wait. A bar splits the extra DB time by wait class." loading="lazy"></a>
+        <div class="st-t"><h3>One sentence says what happened</h3><p>DB time is up 56%, and all of the rise is wait: of 7.3 extra active sessions, 6 went to user I/O. The next line names the likely source, a statement that ran with a new plan after Release 4.2.</p><a href="examples/demo_busy_db_explorer.html">See the answer</a></div>
+        <a class="screen" href="examples/demo_busy_db_explorer.html"><img class="on-light" src="assets/shot_answer.jpg" width="2016" height="984" alt="The one-sentence answer, the likely source, what changed, and eight weeks of active sessions by wait class with the five compared windows pulled out of the curve." loading="lazy"><img class="on-dark" src="assets/shot_answer_dark.jpg" width="2016" height="984" alt="The one-sentence answer, the likely source, what changed, and eight weeks of active sessions by wait class with the five compared windows pulled out of the curve." loading="lazy"></a>
       </li>
       <li>
-        <div class="st-t"><h3>Each problem gets one card</h3><p>Twelve weeks of the same hour, then the evidence: the table, the file, the statement and the wait events that moved with it. The card also says what the pattern usually means and carries a read-only query for the next step.</p><a href="examples/demo_busy_db.html#f-io">See the card</a></div>
-        <a class="screen" href="examples/demo_busy_db.html#f-io"><img class="on-light" src="assets/shot_io.jpg" width="1590" height="862" alt="Finding card for physical reads: 22.24 k per second against a normal range of 3,003 to 5,284, with the segment, file, SQL and two wait events behind it." loading="lazy"><img class="on-dark" src="assets/shot_io_dark.jpg" width="1590" height="862" alt="Finding card for physical reads: 22.24 k per second against a normal range of 3,003 to 5,284, with the segment, file, SQL and two wait events behind it." loading="lazy"></a>
+        <div class="st-t"><h3>Each problem is one row that opens</h3><p>Physical I/O runs at 4.5 times the usual. Open the row and the evidence is there: the statement, the table, the file and the wait events that moved with it. It also says what the pattern usually means and carries a read-only query for the next step.</p><a href="examples/demo_busy_db_explorer.html#f-IO">See the row</a></div>
+        <a class="screen" href="examples/demo_busy_db_explorer.html#f-IO"><img class="on-light" src="assets/shot_finding.jpg" width="2040" height="1290" alt="The row Physical I/O, opened: read I/O requests at 4.5 times the usual, with the statement, segment, file, wait events and metrics behind it." loading="lazy"><img class="on-dark" src="assets/shot_finding_dark.jpg" width="2040" height="1290" alt="The row Physical I/O, opened: read I/O requests at 4.5 times the usual, with the statement, segment, file, wait events and metrics behind it." loading="lazy"></a>
       </li>
       <li>
-        <div class="st-t"><h3>What changed around it is on the same page</h3><p>The statement behind those reads switched plans after Release 4.2. It returns the same number of rows and needs 700 buffer gets per run where it used to need 38.</p><a href="examples/demo_busy_db.html#f-plan-7k2m9dx4qp1zb">See the plan change</a></div>
-        <a class="screen" href="examples/demo_busy_db.html#f-plan-7k2m9dx4qp1zb"><img class="on-light" src="assets/shot_plan.jpg" width="1590" height="675" alt="Plan change card: statement 7k2m9dx4qp1zb has a new plan after Release 4.2; elapsed time 7 h 45 m against a normal 1 h 36 m to 2 h 6 m." loading="lazy"><img class="on-dark" src="assets/shot_plan_dark.jpg" width="1590" height="675" alt="Plan change card: statement 7k2m9dx4qp1zb has a new plan after Release 4.2; elapsed time 7 h 45 m against a normal 1 h 36 m to 2 h 6 m." loading="lazy"></a>
+        <div class="st-t"><h3>What changed is on the same page</h3><p>The statement behind those reads switched plans after Release 4.2. It returns the same number of rows and needs 700 buffer gets per run where it used to need 38.</p><a href="examples/demo_busy_db_explorer.html#c-7k2m9dx4qp1zb">See the plan change</a></div>
+        <a class="screen" href="examples/demo_busy_db_explorer.html#c-7k2m9dx4qp1zb"><img class="on-light" src="assets/shot_changed.jpg" width="1998" height="1083" alt="Statement 7k2m9dx4qp1zb opened, marked new plan: time, buffer gets and reads per run before and after Release 4.2." loading="lazy"><img class="on-dark" src="assets/shot_changed_dark.jpg" width="1998" height="1083" alt="Statement 7k2m9dx4qp1zb opened, marked new plan: time, buffer gets and reads per run before and after Release 4.2." loading="lazy"></a>
       </li>
       <li>
-        <div class="st-t"><h3>It names who added the load</h3><p>One application module accounts for 73% of the rise in foreground activity. The same card shows that CPU is not the problem: 8.6 of 16 CPUs in use, close to normal.</p><a href="examples/demo_busy_db.html#f-dbtime">See the DB time card</a></div>
-        <a class="screen" href="examples/demo_busy_db.html#f-dbtime"><img class="on-light" src="assets/shot_dbtime.jpg" width="1590" height="1001" alt="DB time card: 20.35 average active sessions against a normal 8.378 to 14.27, one stacked bar per week, with rows for CPU, wait ratio, response time, the module OrderService, the busiest minute and CPU capacity." loading="lazy"><img class="on-dark" src="assets/shot_dbtime_dark.jpg" width="1590" height="1001" alt="DB time card: 20.35 average active sessions against a normal 8.378 to 14.27, one stacked bar per week, with rows for CPU, wait ratio, response time, the module OrderService, the busiest minute and CPU capacity." loading="lazy"></a>
+        <div class="st-t"><h3>It names who added the load</h3><p>One application module accounts for 84% of the rise in foreground activity. CPU is not the problem: 54% of 16 CPUs in use, close to the usual 53%.</p><a href="examples/demo_busy_db_explorer.html#d-who">See who added it</a></div>
+        <a class="screen" href="examples/demo_busy_db_explorer.html#d-who"><img class="on-light" src="assets/shot_who.jpg" width="1956" height="1140" alt="Diagnosis: 87% of the rise is service ORDERS_SVC, then the largest module, machine, program and user, each with the active sessions it added." loading="lazy"><img class="on-dark" src="assets/shot_who_dark.jpg" width="1956" height="1140" alt="Diagnosis: 87% of the rise is service ORDERS_SVC, then the largest module, machine, program and user, each with the active sessions it added." loading="lazy"></a>
       </li>
       <li>
-        <div class="st-t"><h3>Then compare every window side by side</h3><p>The Timeline puts load, waits, segments, SQL and parameters in one grid, a column per week. Click a date to compare against that week instead of the average.</p><a href="examples/demo_busy_db.html#view=timeline">See the Timeline</a></div>
-        <a class="screen" href="examples/demo_busy_db.html#view=timeline"><img class="on-light" src="assets/shot_timeline.jpg" width="1590" height="960" alt="Timeline view: thirteen weekly windows as columns with release flags on the ruler, and rows for active sessions by wait class, DB time, CPU, wait ratio and reads." loading="lazy"><img class="on-dark" src="assets/shot_timeline_dark.jpg" width="1590" height="960" alt="Timeline view: thirteen weekly windows as columns with release flags on the ruler, and rows for active sessions by wait class, DB time, CPU, wait ratio and reads." loading="lazy"></a>
+        <div class="st-t"><h3>Then compare every window side by side</h3><p>Timeline shows the same rows with one column per week: load, waits, statements, segments and parameters. In the report, click a window to compare every row against that week instead of the average.</p><a href="examples/demo_busy_db_explorer.html#view=timeline">See the Timeline</a></div>
+        <a class="screen" href="examples/demo_busy_db_explorer.html#view=timeline"><img class="on-light" src="assets/shot_windows.jpg" width="2040" height="1290" alt="Timeline view: five weekly windows as columns, active sessions by wait class on top, then plan and parameter changes, then load and metrics." loading="lazy"><img class="on-dark" src="assets/shot_windows_dark.jpg" width="2040" height="1290" alt="Timeline view: five weekly windows as columns, active sessions by wait class on top, then plan and parameter changes, then load and metrics." loading="lazy"></a>
       </li>
     </ol></div>
-    <figure class="whole"><a class="screen" href="examples/demo_busy_db_explorer.html"><img class="on-light" src="assets/shot_page.jpg" width="2040" height="1290" alt="The top of the default page: DB time is up 56%, and all of the rise is wait; beside it the plan and the parameter that changed; eight weeks of active sessions by wait class with a mark under every hour that is not normal; the five compared windows; and each wait class before and now." loading="lazy"><img class="on-dark" src="assets/shot_page_dark.jpg" width="2040" height="1290" alt="The top of the default page: DB time is up 56%, and all of the rise is wait; beside it the plan and the parameter that changed; eight weeks of active sessions by wait class with a mark under every hour that is not normal; the five compared windows; and each wait class before and now." loading="lazy"></a>
-    <figcaption>The page you get, here with the same hour against the last 4 weeks. Drag along the curve to check any other hour, or play the release. All of it is in one HTML file. Click to open the demo report.</figcaption></figure>
   </div>
 </section>
 
@@ -250,6 +276,7 @@
 <script src="assets/site.js"></script>
 <script src="assets/hero-data.js"></script>
 <script src="assets/hero.js"></script>
+<script src="assets/looks.js"></script>
 <script src="assets/story-data.js"></script>
 <script src="assets/story.js"></script>
 <script src="assets/lab.js"></script>

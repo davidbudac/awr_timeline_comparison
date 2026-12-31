@@ -19,7 +19,8 @@ the database and nothing is written to it.
 </picture>
 </a>
 
-[Open the demo report](https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db_explorer.html)
+[Open the demo report](https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db_explorer.html), or
+the same run in the [classic look](https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db_explorer_classic.html)
 (generated data, every feature on), or visit the
 [project site](https://davidbudac.github.io/awr_timeline_comparison/), where you
 can pick any hour of the demo database and see why the same-hour comparison
@@ -192,7 +193,7 @@ REPORT=classic ./run_awr_trend.sh user/pw@svc
 # Zip the page for the ticket
 ARCHIVE=zip ./run_awr_trend.sh user/pw@svc
 
-# The earlier look: finding cards, a rail and three views
+# The classic look: finding cards, a rail and three views
 DESIGN=classic ./run_awr_trend.sh user/pw@svc
 ```
 

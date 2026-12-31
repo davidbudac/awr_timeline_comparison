@@ -116,7 +116,7 @@
                 <h3>Scoring</h3>
                 <p>Counters are differenced per window and divided by its length. The current value is compared with the mean and standard deviation of the valid prior windows: z = (current &minus; mean) &divide; sd.</p>
                 <h3>Views</h3>
-                <p><b>Report</b> answers first: what changed most and its likely source, then every finding as a row that opens to its evidence, what changed around it, the full lists, and a set of diagnostic questions. <b>Timeline</b> shows the same rows with one column per window. <code>DESIGN=classic</code>, <code>quiet</code> and <code>dashboard</code> show the same numbers as cards and sections.</p>
+                <p><b>Report</b> answers first: what changed most and its likely source, then every finding as a row that opens to its evidence, what changed around it, the full lists, and a set of diagnostic questions. <b>Timeline</b> shows the same rows with one column per window. <code>DESIGN=classic</code>, <code>quiet</code> and <code>dashboard</code> show the same numbers as cards and sections. <a href="index.html#looks">See the default and the classic look</a></p>
                 <h3>Charts</h3>
                 <p>Each chart is drawn from the same data as its table, so the plotted numbers are the printed numbers. Every row shows its usual value with the normal range (mean &plusmn; 2&sigma;), its value now, and the change on one scale that all rows share, each doubling the same distance. The method notes close the report.</p>
               </div>
@@ -266,7 +266,12 @@ reporting | reporting_ro/@RPT</pre><button class="copy" type="button" data-copy=
                 <span>A busy database, eight weeks in one file. The latest release changed an execution plan: reads &times;4.5, User I/O &times;3.7. Pick any other comparison in the page.</span>
                 <em>demo_busy_db_explorer.html</em>
               </a>
-              <a class="ex" href="examples/demo_busy_db.html"><b>Demo, classic report</b><span>Twelve weeks, scored in the database: <code>REPORT=classic</code></span><em>demo_busy_db.html</em></a>
+              <a class="ex feat" href="examples/demo_busy_db_explorer_classic.html">
+                <b>Demo in the classic look</b>
+                <span>The same run with <code>DESIGN=classic</code>: a rail, finding cards, and Summary, Timeline and All sections. Other comparisons work here too.</span>
+                <em>demo_busy_db_explorer_classic.html</em>
+              </a>
+              <a class="ex" href="examples/demo_busy_db.html"><b>Demo, one fixed comparison</b><span>Twelve weeks, scored in the database: <code>REPORT=classic</code></span><em>demo_busy_db.html</em></a>
               <a class="ex" href="examples/demo_busy_db_quiet.html"><b>Demo, quiet design</b><span>The classic layout, neutral skin: <code>DESIGN=quiet</code></span><em>demo_busy_db_quiet.html</em></a>
               <a class="ex" href="examples/demo_busy_db_dashboard.html"><b>Demo, dashboard design</b><span>KPI cards, findings table, Ctrl+K: <code>DESIGN=dashboard</code></span><em>demo_busy_db_dashboard.html</em></a>
               <a class="ex" href="examples/hourly_comprehensive.html"><b>Lab database</b><span>Default template, hourly cadence.</span><em>hourly_comprehensive.html</em></a>

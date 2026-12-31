@@ -123,7 +123,7 @@ header.top .wrap{display:flex;align-items:center;gap:24px;height:var(--top-h)}
 .btn.primary:hover{background:var(--btn-hover);border-color:var(--btn-hover);color:#fff}
 
 /* ---------- home: hero ---------- */
-.hero{padding:52px 0 0}
+.hero{padding:52px 0 60px}
 .hero .lead{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:24px 64px;align-items:end;margin-bottom:20px}
 .assurances{font-size:14px;font-weight:600;margin-block-end:24px}
 .assurances span{color:var(--fg-2);font-weight:400;display:block}
@@ -219,7 +219,6 @@ h1{font-size:40px;line-height:1.12;letter-spacing:-.022em;font-weight:600;text-w
 
 /* ---------- bands (home) ---------- */
 .band{padding:76px 0}
-.hero + .band{padding-top:84px}
 .band.alt{background:var(--bg-sub);border-block:1px solid var(--rule)}
 .sec-head{margin-bottom:32px;max-width:46em}
 .band h2{font-size:32px;line-height:1.15;letter-spacing:-.025em;text-wrap:balance}
@@ -261,7 +260,7 @@ a.screen:hover{border-color:var(--accent)}
 .stage .hits rect:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .stage .cols rect,.stage .k{transition:fill .45s}
 .stage .cols rect{fill:var(--bar)}
-.s0 .cols .c1,.s0 .k1{fill:#4A90D9} .s0 .cols .c2,.s0 .k2{fill:#3FB344} .s0 .cols .c3,.s0 .k3{fill:#967259} .s0 .cols .c4,.s0 .k4{fill:#E89B40} .s0 .cols .c5{fill:var(--faint)}
+.s0 .cols .c1,.s0 .k1{fill:#4A90D9} .s0 .cols .c2,.s0 .k2{fill:#967259} .s0 .cols .c3,.s0 .k3{fill:var(--faint)}
 .s0 .k0{fill:var(--bar)}
 .s1 .k1,.s1 .k2{fill:var(--rule-strong)}
 .s1 .cols .cur,.s1 .k0,.s4 .cols .cur{fill:var(--crit)}
@@ -277,7 +276,21 @@ a.screen:hover{border-color:var(--accent)}
 .stage .gd.flip{animation:flip .3s}
 @keyframes flip{from{opacity:0;transform:translateY(5px)}}
 .stage .plan text{text-anchor:middle;font-size:13px}
-.whole{margin-top:72px}
+
+/* the two looks (looks.js): one stage, the other look is wiped over the picture */
+.looks .iv-bar{padding-bottom:16px}
+.looks .lk-l button{font-size:16px;padding:12px 22px}
+.lk-v{position:relative;display:grid;gap:48px;grid-template-columns:minmax(0,1fr)}
+.lk-v .screen{box-shadow:var(--shadow-lg)}
+.lk-v .screen img{width:100%}
+.lk-t{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:12px 56px;align-items:start;margin-top:22px}
+.lk-t figcaption{margin:0;font-size:16px;color:var(--fg-2)}
+.lk-t h3{font-size:20px;margin-bottom:6px}
+.lk-t .lcode{margin-top:2px} .lk-t .btn{margin-top:12px}
+.looks.live figure{grid-area:1/1;visibility:hidden}
+.looks.live figure.on{visibility:visible;z-index:1}
+.looks.live figure.was .screen{visibility:visible}
+.lk-e{position:absolute;z-index:2;top:0;width:3px;margin-left:-1.5px;background:var(--accent);opacity:0;pointer-events:none}
 
 /* the scoring lab (lab.js) */
 .lab{--g:var(--ok);margin-bottom:48px}
@@ -486,7 +499,7 @@ footer.site a:hover{color:var(--accent)}
 @media (max-width:900px){
   .nav{display:none}
   .menu{display:block}
-  .two,.two-w,.three,.story li,.hero .lead,.glyph,.lb-m{grid-template-columns:minmax(0,1fr)}
+  .two,.two-w,.three,.story li,.hero .lead,.glyph,.lb-m,.lk-t{grid-template-columns:minmax(0,1fr)}
   .hero .lead{align-items:start}
   .story{gap:44px}
   .band{padding:56px 0}
@@ -499,7 +512,7 @@ footer.site a:hover{color:var(--accent)}
   header.top .wrap{gap:10px}
   .brand{font-size:14.5px}
   .rev{display:none}
-  .hero{padding:30px 0 0}
+  .hero{padding:30px 0 44px}
   h1{font-size:30px}
   .page-head{padding:30px 0 26px}
   .page-head h1{font-size:28px}
