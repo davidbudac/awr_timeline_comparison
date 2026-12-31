@@ -535,7 +535,7 @@
             <option value="quiet">Quiet: the classic layout in a neutral, shadcn-like skin</option>
             <option value="dashboard">Dashboard: KPI cards, an expandable findings table, Ctrl+K "Jump to"</option>
           </select>
-          <div class="help" id="design_help">Presentation only: every number is in all of them, and the Oracle wait-class / wait-event colours never change.</div>
+          <div class="help"><span id="design_help">Presentation only: every number is in all of them, and the Oracle wait-class / wait-event colours never change.</span> <a id="design_see" href="index.html#looks">See it</a></div>
         </div>
 
         <div class="field" data-k="echarts" id="f_echarts" style="margin-block-start:16px">
@@ -648,7 +648,7 @@
         <div class="out-foot">
           Output: <code>reports/awr_trend_&lt;db_name&gt;_&lt;dbid&gt;_&lt;YYYYMMDDHH24MI&gt;_run&lt;id&gt;.html</code>, one
           self-contained file. New here? See <a href="start.html">your first report</a> or the
-          <a href="cheatsheet.html">cheat sheet</a>; the <a href="examples/demo_busy_db.html">demo report</a> shows
+          <a href="cheatsheet.html">cheat sheet</a>; the <a href="examples/demo_busy_db_explorer.html">demo report</a> shows
           what a run produces.
         </div>
       </div>
@@ -708,10 +708,10 @@ const ARG_ORDER = ['target_end','win_hours','weeks_back','top_n','inst_num',
 const SQL_DEFINES = ARG_ORDER.concat(['markers','echarts','sqlmon','design','dbids','history_days']);
 const STRING_DEFINES = new Set(['target_end','step_unit','template','debug','marker_file','markers','echarts','sqlmon','design','dbids']);
 const DESIGNS = {
-  classic:{help:'The left rail, the finding cards and the Summary / Timeline / All sections views. The only layout of the classic report.'},
-  quiet:{help:'The classic layout and views in a neutral skin: zinc greys, the Geist typeface (embedded, about 70 KB), one border weight, release flags without boxes, the verdict counts as one line, severity as a dot. Wait-class / wait-event colours unchanged.'},
-  dashboard:{help:'The quiet skin plus a scan-first Summary: KPI cards under the verdict, the Activity charts one at a time (or both), every moved metric as a row you open in place, What changed around it beside the table. No left rail: Ctrl+K opens a Jump to palette. Timeline and All sections are unchanged.'},
-  tidy:{help:'A page of its own, for the explorer report only: a one-sentence answer, the whole history as one curve you drag along to check another hour, then every wait, statement, segment and metric as one kind of row (usual, now, change, all on one shared scale). A row opens to its evidence; a Timeline view shows every window as a column. Light and dark, no ECharts.'}
+  classic:{see:'index.html#looks-classic', help:'The left rail, the finding cards and the Summary / Timeline / All sections views. The only layout of the classic report.'},
+  quiet:{see:'examples/demo_busy_db_quiet.html', help:'The classic layout and views in a neutral skin: zinc greys, the Geist typeface (embedded, about 70 KB), one border weight, release flags without boxes, the verdict counts as one line, severity as a dot. Wait-class / wait-event colours unchanged.'},
+  dashboard:{see:'examples/demo_busy_db_dashboard.html', help:'The quiet skin plus a scan-first Summary: KPI cards under the verdict, the Activity charts one at a time (or both), every moved metric as a row you open in place, What changed around it beside the table. No left rail: Ctrl+K opens a Jump to palette. Timeline and All sections are unchanged.'},
+  tidy:{see:'index.html#looks', help:'A page of its own, for the explorer report only: a one-sentence answer, the whole history as one curve you drag along to check another hour, then every wait, statement, segment and metric as one kind of row (usual, now, change, all on one shared scale). A row opens to its evidence; a Timeline view shows every window as a column. Light and dark, no ECharts.'}
 };
 const REPORTS = {
   classic:'The same report for one comparison: the windows on this page, scored in the database. A smaller file; another comparison is another run.',
@@ -1366,6 +1366,7 @@ function render(){
   const pd = num(cfg.profile_days);
   $('report_help').textContent = REPORTS[cfg.report];
   $('design_help').textContent = (DESIGNS[cfg.design]||DESIGNS.classic).help+' Presentation only: every number is in all of them.'+(cfg.report==='classic' ? ' Tidy needs the explorer report.' : '');
+  $('design_see').href = (DESIGNS[cfg.design]||DESIGNS.classic).see;
   $('pd_help').innerHTML = (pd===0) ? 'Off: no Day profile section.' : (pd>0 && Number.isInteger(pd)) ? 'On: <b>24 hours &times; '+(pd+1)+' days</b> heatmap, each hour scored against '+pd+' prior day'+(pd===1?'':'s')+(pd<3?' (too few for z-scores)':'')+'.' : '';
   // target_end echo
   const end = cfg.resolvedEnd;

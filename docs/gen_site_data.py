@@ -3,12 +3,14 @@
 
 docs/assets/hero-data.js   hourly activity: pick an hour, compare it with the
                            same hour on earlier weeks (hero.js)
-docs/assets/story-data.js  the thirteen compared windows of the demo report:
-                           DB time and where it went, reads, the statement's
+docs/assets/story-data.js  the five windows the default demo report compares
+                           (this hour and the same hour 4 weeks before): DB
+                           time and where it went, reads, the statement's
                            plan, modules, Timeline rows (story.js)
 
-Every number is read from the demo report itself, so the site and the report
-can never disagree:
+Every number is read from the classic demo report, which prints the same
+windows of the same database in its markup (the default one computes them in
+the browser), so the site and the reports can never disagree:
 
     python3 docs/gen_site_data.py          # after regenerating the demo
     python3 docs/gen_site_data.py --check  # exit 1 if a file is stale
@@ -24,11 +26,15 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEMO = os.path.join(HERE, "examples", "demo_busy_db.html")
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "demo"))
-from awrdemo import pack  # noqa: E402
+from awrdemo import helpers, pack  # noqa: E402
 SQL_ID = "7k2m9dx4qp1zb"          # the demo's statement with the new plan
-ROWS = [                          # Timeline rows shown in the last step
-    "l-db-time", "l-db-cpu", "w-wait-class-user-i-o", "w-wait-class-network",
-    "l-session-logical-reads", "l-physical-reads", "l-redo-size", "l-parse-count-hard",
+PRIOR = 4                         # the default comparison: 4 weeks before
+ROWS = [                          # Timeline rows shown in the last step, and their policy names
+    ("l-db-time", "LOAD", "DB time"), ("l-db-cpu", "LOAD", "DB CPU"),
+    ("w-wait-class-user-i-o", "WAIT", "Wait class: User I/O"), ("w-wait-class-network", "WAIT", "Wait class: Network"),
+    ("l-session-logical-reads", "LOAD", "session logical reads"),
+    ("m-physical-read-total-io-requests-per-sec", "METRIC", "Physical Read Total IO Requests Per Sec"),
+    ("l-redo-size", "LOAD", "redo size"), ("l-parse-count-hard", "LOAD", "parse count (hard)"),
 ]
 
 
@@ -66,47 +72,55 @@ def attr(tag, name):
 
 
 def nums(csv):
-    return [sig(x) for x in csv.split(",")]
+    return [float(x) for x in csv.split(",")][-PRIOR - 1:]
 
 
 def story(src):
     win = json.loads(one(r"window\.AWR_WIN *= *(\{.*?\]\})", src, "AWR_WIN").group(1))
-    out = {"w": [{"d": w["d"], "s": w["s"]} for w in win["w"]], "marks": markers(src)}
-    n = len(out["w"])
+    win = win["w"][-PRIOR - 1:]
+    out = {"w": [{"d": w["d"], "s": w["s"]} for w in win],
+           "marks": [m for m in markers(src) if m[0] > win[0]["s"]]}
+    n = len(win)
 
-    rows = []
-    for name in ROWS:
-        tag = one(r'<div [^>]*id="tl-fr-%s"[^>]*>' % re.escape(name), src, "the row " + name).group(0)
-        rows.append({"n": attr(tag, "data-name"), "u": attr(tag, "data-unit"), "g": attr(tag, "data-sev"),
-                     "mu": sig(attr(tag, "data-mu")), "sd": sig(attr(tag, "data-sd")),
-                     "v": nums(attr(tag, "data-v"))})
+    def row(name):
+        return one(r'<div [^>]*id="tl-fr-%s"[^>]*>' % re.escape(name), src, "the row " + name).group(0)
+
+    rows, rise = [], {}
+    for name, domain, policy in ROWS:
+        tag = row(name)
+        v = nums(attr(tag, "data-v"))
+        mu, sd, cnt = helpers.mean_sd(v[:-1])
+        rise[name] = v[-1] - mu
+        rows.append({"n": attr(tag, "data-name"), "u": attr(tag, "data-unit"),
+                     "g": helpers.policy_bucket(domain, policy, None, v[-1], mu, sd, cnt),
+                     "mu": sig(mu), "sd": sig(sd), "v": [sig(x) for x in v]})
     out["rows"] = rows
 
-    # step 2's evidence: what moved with the reads, Current over the earlier mean
+    # step 2's evidence: what moved with the reads, now over the earlier mean
     out["ev"] = []
     for label, rid in (("Table", "tl-sg-orders-app-order-lines"), ("Wait", "tl-we-db-file-scattered-read")):
         tag = one(r'<div [^>]*id="%s"[^>]*>' % rid, src, "the row " + rid).group(0)
-        ratio = float(attr(tag, "data-v").split(",")[-1]) / float(attr(tag, "data-mu"))
-        out["ev"].append([label, attr(tag, "data-name").split(".")[-1], sig(ratio, 3)])
+        v = nums(attr(tag, "data-v"))
+        out["ev"].append([label, attr(tag, "data-name").split(".")[-1], sig(v[-1] * PRIOR / sum(v[:-1]), 3)])
 
-    bar = one(r'<div class="att-bar".*?</div>', src, "the DB time breakdown").group(0)
-    out["parts"] = [[html.unescape(c), sig(v)] for c, v in
-                    re.findall(r'data-wc="([^"]+)" style="flex-grow:([\d.]+)"', bar)]
+    # where the extra DB time went: the two wait classes that moved, the rest together
+    out["parts"] = [["User I/O", sig(rise["w-wait-class-user-i-o"], 4)], ["Network", sig(rise["w-wait-class-network"], 4)]]
+    out["parts"].append(["Everything else", sig(rise["l-db-time"] - sum(p[1] for p in out["parts"]), 3)])
 
     # the statement: per run and window, and the plan of each window
-    row = one(r'<tr[^>]*id="sq-gets-%s".*?</tr>' % SQL_ID, src, "the statement's row").group(0)
-    per = dict(re.findall(r'data-w="(\d+)".*?data-pe="([^"]*)"', row, re.S))
-    out["gets"] = [sig(per[str(w["o"])].replace(",", "")) for w in win["w"]]
+    tr = one(r'<tr[^>]*id="sq-gets-%s".*?</tr>' % SQL_ID, src, "the statement's row").group(0)
+    per = dict(re.findall(r'data-w="(\d+)".*?data-pe="([^"]*)"', tr, re.S))
+    out["gets"] = [sig(per[str(w["o"])].replace(",", "")) for w in win]
     tab = one(r'id="win-%s".*?</table>' % SQL_ID, src, "the window table").group(0)
-    plans = re.findall(r"\b(\d{9,10})\b", re.sub(r"<[^>]+>", " ", tab))[:n]
-    out["plan"] = plans[::-1]                     # the table lists Current first
+    plans = re.findall(r"\b(\d{9,10})\b", re.sub(r"<[^>]+>", " ", tab))[:n]    # the table lists the newest first
+    out["plan"] = plans[::-1]
     out["sql"] = SQL_ID
 
     # foreground activity by module: the two largest rises, the rest together
     mods = []
     for m in re.finditer(r'<tr[^>]*id="who-mod-[^"]+".*?</tr>', src, re.S):
         name = re.sub(r"<[^>]+>", "", one(r"<td[^>]*>(.*?)</td>", m.group(0), "a module name").group(1)).strip()
-        mods.append((html.unescape(name), [float(x) for x in attr(m.group(0), "data-spark").split(",")]))
+        mods.append((html.unescape(name), nums(attr(m.group(0), "data-spark"))))
     mods.sort(key=lambda r: sum(r[1][:-1]) / (n - 1) - r[1][-1])
     rest = [sum(col) for col in zip(*(v for _, v in mods[2:]))]
     out["mods"] = [[k, [sig(x) for x in v]] for k, v in mods[:2]] + [["Other modules", [sig(x) for x in rest]]]
@@ -114,7 +128,7 @@ def story(src):
     if any(len(x) != n for x in [r["v"] for r in rows] + [out["gets"], out["plan"]] + [m[1] for m in out["mods"]]):
         raise SystemExit("a series does not have one value per window")
     return ("/* GENERATED by docs/gen_site_data.py from docs/examples/demo_busy_db.html:\n"
-            "   the report's compared windows, oldest first, the last one is Current. */\n"
+            "   the windows the default report compares, oldest first, the last one is now. */\n"
             "window.STORY=%s;\n" % json.dumps(out, separators=(",", ":")))
 
 

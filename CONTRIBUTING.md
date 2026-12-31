@@ -18,6 +18,7 @@ synthetic demo and commit it with the change (CI fails on a stale page):
 ```sh
 python3 demo/gen_demo_report.py           # writes docs/examples/demo_busy_db*.html
 python3 demo/gen_demo_explorer.py         # writes docs/examples/demo_busy_db_explorer.html
+                                          # and demo_busy_db_explorer_classic.html
 python3 docs/gen_policy_doc.py            # only when sql/lib/metric_policy.plsql changed
 python3 docs/gen_site_data.py             # home page data, from the demo
 NODE_PATH=<node_modules with playwright> node docs/gen_shots.js [name ...]

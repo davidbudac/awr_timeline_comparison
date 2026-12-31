@@ -800,7 +800,7 @@ wait-event colours never change.
 
 Live examples:
 [tidy](https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db_explorer.html),
-[classic](https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db.html),
+[classic](https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db_explorer_classic.html),
 [quiet](https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db_quiet.html),
 [dashboard](https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db_dashboard.html).
 

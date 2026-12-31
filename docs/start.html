@@ -167,7 +167,7 @@ AWR history
           <div class="lcode term"><pre><b>Loaded:</b>    up to 58 days of AWR, scored when you open the file
 <b>Compare:</b>   'Change' at the top of the page picks any other hours or days
 <b>Open:</b>      /home/oracle/awr_timeline_comparison/reports/awr_explorer_ORCLPRD_&hellip;.html</pre></div>
-          <p>Copy the file to your desktop and open it in a browser. It needs a browser from 2023 or newer with JavaScript on. With <code>REPORT=classic</code> the database does the scoring for one fixed comparison, and the verdict also appears on the terminal. That file has the <a href="examples/demo_busy_db.html">classic look</a>; <code>DESIGN=classic</code> gives it to the default report.</p>
+          <p>Copy the file to your desktop and open it in a browser. It needs a browser from 2023 or newer with JavaScript on. With <code>REPORT=classic</code> the database does the scoring for one fixed comparison, and the verdict also appears on the terminal. That file has the <a href="#classic">classic look</a>.</p>
         </div>
       </section>
       <section class="doc" id="read">
@@ -196,6 +196,11 @@ AWR history
             </svg>
             <div><p>Every row has it. &times;1 is the usual value, the block is where the earlier windows were, the dot is the current window. Each doubling is the same distance, on every row. Drag the dot.</p><p class="gs"></p></div>
           </div>
+          <h3 id="classic">Prefer the classic look?</h3>
+          <p>Same run, same findings, same numbers, with a rail on the left, a card per finding and three views: Summary, Timeline and All sections. Put <code>DESIGN=classic</code> in front of the command.</p>
+          <div class="lcode"><pre id="s4"><span class="p">$ </span>DESIGN=classic ./run_awr_trend.sh user/pw@svc</pre><button class="copy" type="button" data-copy="s4"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg><span class="lbl">Copy</span></button></div>
+          <figure><a class="screen" href="examples/demo_busy_db_explorer_classic.html"><img class="on-light" src="assets/shot_classic_page.jpg" width="2040" height="1290" alt="The top of the classic look: read I/O requests 4.5 times normal, most of it on ORDERS_APP.ORDER_LINES, DB time up 56.1%, all wait; a bar that splits the extra DB time by wait class; counts of findings and changes; the activity chart; and a rail with every section on the left." loading="lazy"><img class="on-dark" src="assets/shot_classic_page_dark.jpg" width="2040" height="1290" alt="The top of the classic look: read I/O requests 4.5 times normal, most of it on ORDERS_APP.ORDER_LINES, DB time up 56.1%, all wait; a bar that splits the extra DB time by wait class; counts of findings and changes; the activity chart; and a rail with every section on the left." loading="lazy"></a>
+          <figcaption>The demo report in the classic look. <a href="index.html#looks">Compare it with the default</a></figcaption></figure>
         </div>
       </section>
       <section class="doc" id="ask">

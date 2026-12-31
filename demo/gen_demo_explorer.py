@@ -8,10 +8,11 @@ includes (awrdemo/shell.py), so it cannot drift from the real report; the data
 parts come from awrdemo/parts.py.  The page holds the last 58 days of the demo
 database and opens on the defaults, like REPORT=explorer without arguments.
 
-    python3 demo/gen_demo_explorer.py              # -> docs/examples/demo_busy_db_explorer.html
-    python3 demo/gen_demo_explorer.py --design=classic out.html   # or quiet, dashboard
+    python3 demo/gen_demo_explorer.py              # -> docs/examples/demo_busy_db_explorer.html (tidy)
+                                                   #    and demo_busy_db_explorer_classic.html
+    python3 demo/gen_demo_explorer.py --design=classic out.html   # one page; or tidy, quiet, dashboard
     python3 demo/gen_demo_explorer.py --design=classic --cdn out.html   # link ECharts instead of inlining it
-    python3 demo/gen_demo_explorer.py --check      # write nothing, exit 1 if the page is stale
+    python3 demo/gen_demo_explorer.py --check      # write nothing, exit 1 if a page is stale
     python3 demo/gen_demo_explorer.py --fixture=weekly DIR
                                                    # for tools/js_explorer_tests.js: the data
                                                    # parts packed and as text, and the sections
@@ -33,7 +34,10 @@ sys.path.insert(0, HERE)
 import gen_demo_report as classic               # noqa: E402
 from awrdemo import chrome, model, pack, parts, shell  # noqa: E402
 
-OUT = os.path.join(chrome.ROOT, "docs", "examples", "demo_busy_db_explorer.html")
+EXAMPLES = os.path.join(chrome.ROOT, "docs", "examples")
+# the committed pages: the default look, and the classic one of the same run
+PAGES = {"tidy": os.path.join(EXAMPLES, "demo_busy_db_explorer.html"),
+         "classic": os.path.join(EXAMPLES, "demo_busy_db_explorer_classic.html")}
 HISTORY_DAYS = 58       # sql/defaults.sql: 8 weeks and 2 days
 
 # the comparisons of the fixture: name -> (step in hours, prior windows, days the
@@ -57,14 +61,16 @@ def each(fn, names) -> dict:
         return dict(zip(names, ex.map(fn, names)))
 
 
-def render(design: str = "tidy", cdn: bool = False) -> str:
+def render(designs, cdn: bool = False):
+    """(design, page) for each design; the data parts are the same in all of them"""
     w = model.world()
     # REPORT=explorer ./run_awr_trend.sh <connect>, no other argument
     p = parts.Parts(w, HISTORY_DAYS * 24, opens={"n": 4, "plain": 1})
     got = each(p.element, ["00_meta", *parts.FILE])
-    html = shell.render(got.__getitem__, w.run_id, w.awr_version, design, "" if cdn else w.echarts, markers(w))
-    # design tidy draws every chart itself and links no ECharts
-    return html if cdn or design == "tidy" else classic.inline_echarts(html, w.echarts)
+    for design in designs:
+        html = shell.render(got.__getitem__, w.run_id, w.awr_version, design, "" if cdn else w.echarts, markers(w))
+        # design tidy draws every chart itself and links no ECharts
+        yield design, html if cdn or design == "tidy" else classic.inline_echarts(html, w.echarts)
 
 
 def fixture(name: str, out: str) -> None:
@@ -89,24 +95,33 @@ def main(argv) -> int:
     if "--fixture" in flags:
         fixture(flags["--fixture"], args[0])
         return 0
-    path = args[0] if args else OUT
-    html = render(flags.get("--design") or "tidy", "--cdn" in flags)
-    if "--check" in flags:
-        try:
-            with open(path, encoding="utf-8") as fh:
-                current = pack.unpack(fh.read())
-        except OSError:
-            current = None
-        if current != pack.unpack(html):
-            print(f"STALE: {path} is not what the generator produces now. "
-                  "Run: python3 demo/gen_demo_explorer.py  and commit the result.")
-            return 1
-        print(f"up to date: {path}")
-        return 0
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(html)
-    print(f"wrote {path} ({len(html.encode('utf-8')) / 1024:.0f} KB)")
-    return 0
+    pages = PAGES
+    if args or "--design" in flags:
+        design = flags.get("--design") or "tidy"
+        if not args and design not in PAGES:
+            print(f"--design={design} has no committed page: name a file to write.", file=sys.stderr)
+            return 2
+        pages = {design: args[0] if args else PAGES[design]}
+    stale = 0
+    for design, html in render(pages, "--cdn" in flags):
+        path = pages[design]
+        if "--check" in flags:
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    current = pack.unpack(fh.read())
+            except OSError:
+                current = None
+            if current != pack.unpack(html):
+                print(f"STALE: {path} is not what the generator produces now. "
+                      "Run: python3 demo/gen_demo_explorer.py  and commit the result.")
+                stale = 1
+            else:
+                print(f"up to date: {path}")
+            continue
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(html)
+        print(f"wrote {path} ({len(html.encode('utf-8')) / 1024:.0f} KB)")
+    return stale
 
 
 if __name__ == "__main__":

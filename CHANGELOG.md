@@ -21,6 +21,10 @@ release bumps `awr_version`).
   classic Activity charts, every number and every knob are still there, and
   *reduce motion* is respected. `DESIGN=classic`, `quiet` and `dashboard` are
   unchanged.
+- **Website.** The home page shows the demo report in the default and in the
+  classic look, on the same hour, with a switch. The walk-through now follows the
+  default report. New demo page: `docs/examples/demo_busy_db_explorer_classic.html`
+  (`DESIGN=classic`).
 - **Fixed:** the Compare panel of the default look drew its chart in grey
   instead of the wait-class colours.
 - **AIX.** A run in the terminal UI is no longer taken for dead when `ps` cuts
