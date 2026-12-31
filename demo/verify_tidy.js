@@ -23,8 +23,14 @@
  *   - whatever the lists name is found by the search;
  *   - search, the chart's tooltip, zoom and legend, the copy buttons, Copy
  *     summary and the theme button do what they say;
- *   - a changed comparison keeps the view, the theme, the open rows and the
- *     open panel; Leave it out, a reload and a copied address work;
+ *   - a changed comparison stays on the same page and keeps the view, the
+ *     theme, the open rows and the open panel; Leave it out, a reload and a
+ *     copied address work;
+ *   - the curve: its marks are the report's own judgement of DB time, for many
+ *     windows and cadences; drag, slider, keys, jumps, cadences, play, a
+ *     compared window and one left out all move the page, which holds no more
+ *     than before afterwards; the row under the pointer is on the stage;
+ *   - it opens in the Timeline, with 150 windows, and without ASH samples;
  *   - an address that names a row (page.html#d-who) opens it.
  */
 'use strict';
@@ -136,7 +142,7 @@ const classic_names = () => {
     page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text().slice(0, 400)); });
     page.on('request', (r) => { if (/^https?:/.test(r.url())) errors.push('request to ' + r.url()); });
     const fail = (m) => { fails.push(name + ': ' + m); console.log('  FAIL ' + name + ': ' + m); };
-    const ready = () => page.waitForFunction(() => document.querySelector('main .r') && document.getElementById('ix-toggle') && document.getElementById('ix-toggle').textContent !== 'Computing' && !document.body.dataset.old);
+    const ready = () => page.waitForFunction(() => document.querySelector('main .r') && document.getElementById('ix-toggle') && !document.body.classList.contains('ix-busy') && !document.body.classList.contains('dragging'));
     const check = async (what) => {
       const s = await page.evaluate(look);
       if (s.twice.length) fail(what + ': ids used twice ' + s.twice.slice(0, 5).join(' '));
@@ -150,8 +156,13 @@ const classic_names = () => {
       for (const e of errors.splice(0)) fail(what + ': ' + e);
       return s;
     };
-    /* a new comparison: wait until the page is there again */
-    const change = async (what, act) => { await page.evaluate(() => { document.body.dataset.old = '1'; }); await act(); await ready(); await page.waitForTimeout(80); return check(what); };
+    /* a new comparison, on the same page */
+    const change = async (what, act) => {
+      await page.evaluate(() => { document.body.dataset.old = '1'; });
+      await act(); await ready(); await page.waitForTimeout(30);
+      if (!(await page.evaluate(() => document.body.dataset.old))) fail(what + ': the page was written again');
+      return check(what);
+    };
     await page.goto(URL_ + q, { waitUntil: 'load' });
     await page.waitForSelector('#ix-toggle');
     await ready();
@@ -166,6 +177,15 @@ const classic_names = () => {
     for (const m of g.out) fail('at a glance: ' + m);
     if (width === 1440) console.log(g.n + ' traces of ' + g.F + ' cells end on their figure');
     if (s.dark !== (colorScheme === 'dark')) fail('the theme does not follow the system');
+    /* the header: nothing on top of its neighbour, down to a small laptop */
+    if (width === 1920) for (const W of [1280, 1366, 1440, 1920]) {
+      await page.setViewportSize({ width: W, height: 1000 });
+      await page.evaluate(() => scrollTo(0, 1400));
+      await page.waitForTimeout(350);
+      const over = await page.evaluate(() => { const o = [...document.querySelectorAll('header > div > *')].filter((e) => getComputedStyle(e).visibility !== 'hidden').map((e) => [e.id || e.className, e.getBoundingClientRect()]).filter((x) => x[1].width), q = document.querySelector('.when > span'); return o.slice(1).flatMap((x, i) => x[1].left < o[i][1].right ? [o[i][0] + ' and ' + x[0]] : []).concat(q.scrollWidth > q.clientWidth ? ['the sentence is cut'] : []); });
+      if (over.length) fail('header at ' + W + ' px: ' + over.join(', '));
+    }
+    await page.evaluate(() => scrollTo(0, 0));
     if (await page.evaluate(open_all) < 0) fail('some rows stay closed');
     const a = await check('report, all open');
     if (shots) await page.screenshot({ path: path.join(shots, 'report_' + width + '_' + colorScheme + '.png'), fullPage: true });
@@ -185,17 +205,23 @@ const classic_names = () => {
     const unfold = async (root) => { for (const id of await page.$$eval(root + ' [data-fold]', (b) => b.filter((x) => /^Show/.test(x.textContent)).map((x) => x.dataset.fold))) await page.click('main [data-fold="' + id + '"]'); };
     await unfold('main');
     await add();
+    /* one of a few is a button, one of many a list */
+    const values = (k) => page.$$eval('[data-pick="' + k + '"] option, [data-pk="' + k + '"]', (o) => o.map((x) => x.value || x.dataset.v));
+    const pick = async (k, v) => { const b = page.locator('[data-pk="' + k + '"][data-v="' + v + '"]'); if (await b.count()) await b.click(); else await page.selectOption('[data-pick="' + k + '"]', v); };
+    const picked = (k) => page.$eval('[data-pick="' + k + '"], [data-pk="' + k + '"][aria-pressed="true"]', (e) => e.value || e.dataset.v);
     /* the Report lists segments beside files, the Timeline one after the other */
     for (const k of ['wait', 'sg', 'su', 'ld', 'of', 'by', 'io', 'iob']) {
       await page.click('[data-view="' + (/^io/.test(k) ? 'timeline' : 'report') + '"]');
-      for (const v of await page.$$eval('[data-pick="' + k + '"] option', (o) => o.map((x) => x.value))) {
-        await page.selectOption('[data-pick="' + k + '"]', v);
-        if (await page.$eval('[data-pick="' + k + '"]', (e) => e.value) !== v) fail(k + ' does not stay on ' + v);
-        await unfold('main section:has([data-pick="' + k + '"])');
+      const vs = await values(k);
+      if (vs.length < 2) fail(k + ' offers ' + vs.length + ' choices');
+      for (const v of vs) {
+        await pick(k, v);
+        if (await picked(k) !== v) fail(k + ' does not stay on ' + v);
+        await unfold('main section:has([data-pick="' + k + '"], [data-pk="' + k + '"])');
         await check(k + ' = ' + v);
         await add();
       }
-      await page.selectOption('[data-pick="' + k + '"]', { index: 0 });
+      await pick(k, vs[0]);
     }
     await page.click('[data-view="report"]');
     if (await page.evaluate(open_all) < 0) fail('some rows stay closed');
@@ -261,7 +287,8 @@ const classic_names = () => {
     const drag = async (a, z) => { await page.mouse.move(...await at(a, 0.6)); await page.mouse.down(); await page.mouse.move(...await at(z, 0.6), { steps: 4 }); await page.mouse.up(); };
     /* bars and names, as the reader sees them */
     const bars = () => page.$eval('#ax-cls .axb', (e) => [...e.querySelectorAll('svg text')].map((x) => x.textContent).join('|') + ' ' + [...e.querySelectorAll('svg rect')].map((r) => r.getAttribute('height')).join());
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.evaluate(() => document.getElementById('ash').scrollIntoView());
+    await page.evaluate(() => window.scrollBy(0, -140));
     await away();
     const wide = await draw(), mean = await bars();
     for (const x of [0.55, 0.56]) {
@@ -413,6 +440,165 @@ const classic_names = () => {
     await ctx.close();
   };
 
+  /* ---- the curve on top and the stage ---- */
+  /* the marks under the curve against the report, for many windows */
+  /* global SCOPE */
+  const agree = () => {
+    const C = window.IX.COMPARE, { T0, T1 } = C.hist, base = C.state.sel, out = [], ends = [], close = (a, b) => (a == null && b == null) || Math.abs((a || 0) - (b || 0)) < 1e-6 * Math.max(1, Math.abs(b || 0));
+    let n = 0, judged = 0;
+    for (let e = base.end; e > T0; e -= 3600 * Math.max(5, Math.round((T1 - T0) / 3600 / 24))) ends.push(e);
+    for (const [win, step, k] of [[base.win, base.step, base.n], [1, 168, 4], [1, 24, 7], [1, 1, 8], [24, 24, 6], [4, 24, 5]]) for (const end of ends) {
+      const s = Object.assign({}, base, { win, step, n: k, end, xw: [], xd: [], dow: [] }), r = TIDY_ROWS.scored(C.world(s)).find((x) => x.dom === 'LOAD' && x.name === 'DB time'), m = SCOPE.score(end, s);
+      n++;
+      if (!/n\/a|insufficient/.test(m.g)) judged++;
+      if (!(r ? close(m.c, r.c) && close(m.mu, r.mu) && close(m.sd, r.sd) && m.n === r.n && m.g === r.bucket : m.c == null)) out.push(win + ' h every ' + step + ' h to ' + new Date(end * 1000).toISOString().slice(0, 16) + ': the curve says ' + m.g + ' ' + m.c + ', the report ' + (r ? r.bucket + ' ' + r.c : 'nothing'));
+    }
+    return { n, judged, out };
+  };
+  /* what names the comparison on the page, and what it should be */
+  const told = () => {
+    const C = window.IX.COMPARE.state, w = C.w, D = TIDY_DRAW, j = JSON.parse(document.getElementById('awr-findings').textContent), x = w.windows[0], d = TIDY_ROWS.scored(w).find((r) => r.dom === 'LOAD' && r.name === 'DB time'), t = document.querySelector('.when b').textContent, h = document.querySelector('h1').className, v = (document.querySelector('.sc-plot .vl.cur') || {}).textContent, iso = (s) => new Date(s * 1000).toISOString().slice(0, 16);
+    const out = [];
+    if (t !== D.when(x.win_start_ts, x.win_end_ts)) out.push('the header says ' + t);
+    if (SCOPE.end !== C.sel.end) out.push('the curve is on another window');
+    if (!JSON.stringify(j).replace(/ /g, 'T').includes(iso(x.win_end_ts))) out.push('the JSON block is about another window');
+    if (d && d.n >= 3 && (h === 'f') !== !!d.f) out.push('the headline is ' + h + ', DB time is ' + d.bucket);
+    if (x.valid && !v) out.push('no bar for this window');
+    return { out, end: C.sel.end, n: C.sel.n, used: w.windows.slice(1).filter((q) => q.valid).length, v };
+  };
+  /* global TIDY_DRAW */
+  const curve = async () => {
+    const { page, check, change, fail, ctx } = await open('curve');
+    const a = await page.evaluate(agree);
+    console.log('the marks under the curve: ' + a.n + ' windows, ' + a.judged + ' judged, ' + (a.n - a.out.length) + ' as in the report');
+    if (!a.judged || a.out.length) fail(a.out.length + ' marks are not what the report says: ' + a.out.slice(0, 3).join('; '));
+    const say = async (what) => { const t = await page.evaluate(told); for (const m of t.out) fail(what + ': ' + m); return t; }, size = () => page.evaluate(() => document.querySelectorAll('*').length);
+    const t0 = await say('at first'), s0 = await size(), has_n = await page.$$eval('[data-j]', (b) => b.length);
+    const hit = page.locator('.sc-plot .hit'), box = await hit.boundingBox(), at = (f) => [box.x + box.width * f, box.y + 60];
+    await page.mouse.move(...at(0.7));
+    if (!/sessions/.test(await page.textContent('.sc-plot .g-hover'))) fail('the pointer over the curve says nothing');
+    const drag = await change('a drag', async () => { await page.mouse.down(); await page.mouse.move(...at(0.8), { steps: 5 }); await page.mouse.up(); });
+    const t1 = await say('a drag');
+    if (t1.end === t0.end || !/end=/.test(drag.q)) fail('a drag along the curve does not move the window');
+    if (shots) await page.screenshot({ path: path.join(shots, 'dragged.png') });
+    await page.mouse.move(5, 5);
+    await change('[', () => page.keyboard.press('['));
+    const t2 = await say('[');
+    await change(']', () => page.keyboard.press(']'));
+    if (t2.end >= t1.end || (await say(']')).end !== t1.end) fail('[ and ] do not step');
+    await page.focus('.sc-range input');
+    await change('slider', () => page.keyboard.press('ArrowLeft'));
+    if ((await say('slider')).end !== t2.end) fail('the slider does not step');
+    for (let i = has_n - 1; i >= 0; i--) { await change('jump ' + i, () => page.click('[data-j="' + i + '"]')); await say('jump ' + i); if (await page.getAttribute('[data-j="' + i + '"]', 'aria-pressed') !== 'true') fail('jump ' + i + ' is not marked'); }
+    for (const i of await page.$$eval('[data-cad]:not([hidden])', (b) => b.map((x) => x.dataset.cad).reverse())) { await change('cadence ' + i, () => page.click('[data-cad="' + i + '"]')); await say('cadence ' + i); }
+    await change('back', () => page.click('[data-j="0"]'));
+    const t3 = await say('back');
+    if (t3.end !== t0.end || t3.n !== t0.n || t3.v !== t0.v) fail('the first jump does not lead back');
+    if (await size() !== s0) fail('the page grew from ' + s0 + ' to ' + (await size()) + ' elements');
+
+    /* one window in place of the mean, then left out */
+    const k = await page.evaluate(() => (window.IX.COMPARE.state.w.windows.slice(1).find((x) => x.valid) || {}).week_offset);
+    if (k) {
+      await page.click('.sc-plot .pb[data-w="' + k + '"]');
+      const v = await page.evaluate((k) => { const w = window.IX.COMPARE.state.w, r = TIDY_ROWS.scored(w).find((x) => x.name === 'DB time' && x.dom === 'LOAD'), b = document.querySelector('#moved .r:not(.h) .norm'); return [b && b.textContent, TIDY_DRAW.num(r.v[r.v.length - 1 - k]), document.querySelector('#moved .r.h').innerText]; }, k);
+      if (v[0] !== v[1] && /DB time/.test(await page.innerText('#moved'))) fail('against one window: ' + v[0] + ' in place of ' + v[1]);
+      if (/Usual/.test(v[2])) fail('against one window: the column is still named ' + v[2]);
+      await check('against one window');
+      if (shots) await page.screenshot({ path: path.join(shots, 'against.png') });
+      await page.keyboard.press('Escape');
+      if (!/Usual/.test(await page.innerText('#moved .r.h'))) fail('Escape does not go back to the mean');
+      await page.hover('.sc-plot .pb[data-w="' + k + '"]');
+      const x = page.locator('.sc-plot .dx');
+      if (await x.count()) {
+        const l = await change('leave out', () => x.click());
+        if (l.used !== t3.used - 1 || !/1 left out/.test(await page.innerText('#topbar'))) fail('leaving a window out: ' + l.used + ' of ' + t3.used);
+        await say('leave out');
+        await change('put back', async () => { await page.mouse.move(5, 5); await page.hover('.sc-plot .pb[data-w="' + k + '"]'); await x.click(); });
+        if ((await say('put back')).used !== t3.used) fail('a window does not come back');
+      }
+    }
+    /* events in the colours of the chart below */
+    if (await page.$('#ax-more:not([hidden])') && await page.isHidden('#ax-ev')) await page.click('#ax-more');
+    await page.click('[data-mode="ev"]');
+    const col = await page.evaluate(() => { const c = (s, n, i) => new Map([...document.querySelectorAll(s)].map((e) => [e.querySelector('.nm').textContent, e.querySelector('.sw').style.getPropertyValue('--c').toLowerCase()])), a = c('.sc-lg [data-c]'), b = c('#ax-ev .axc'); let n = 0; const bad = []; for (const [e, x] of a) if (b.has(e)) { n++; if (b.get(e) !== x) bad.push(e + ' ' + x + ' / ' + b.get(e)); } return [n, bad]; });
+    if (!col[0] || col[1].length) fail('event colours: ' + col[0] + ' in both charts, different: ' + col[1].join(', '));
+    await check('events on the curve');
+    await page.click('[data-mode="cls"]');
+    /* the stage follows the pointer */
+    for (const s of ['#waits', '#load']) {
+      const r = page.locator(s + ' .r[data-row]').first();
+      if (!(await r.count())) continue;
+      await r.scrollIntoViewIfNeeded(); await r.hover();
+      await page.waitForTimeout(150);
+      const g = await r.evaluate((e) => [document.querySelector('.sg-t').textContent, document.querySelector('.sg-v b').textContent, e.querySelector('.nm').textContent, e.querySelector('.now').textContent]);
+      if (!g[2].includes(g[0]) || (g[1] !== g[3] && g[3] !== '<0.0001')) fail('the stage shows ' + g[0] + ' ' + g[1] + ' for ' + g[2] + ' ' + g[3]);
+    }
+    await page.evaluate(() => window.scrollTo(0, 0));
+    if (await page.$('.sc-play')) {
+      await page.click('.sc-play');
+      const ends = new Set();
+      for (let i = 0; i < 40 && ends.size < 4; i++) { ends.add(await page.evaluate(() => window.IX.COMPARE.state.sel.end)); await page.waitForTimeout(150); }
+      await page.click('.sc-play');
+      await page.waitForTimeout(700);
+      const [e1, e2] = [await page.evaluate(() => window.IX.COMPARE.state.sel.end), await page.waitForTimeout(700).then(() => page.evaluate(() => window.IX.COMPARE.state.sel.end))];
+      if (ends.size < 4 || e1 !== e2) fail('play: ' + ends.size + ' windows, ' + (e1 === e2 ? 'paused' : 'does not pause'));
+      await say('play'); await check('play');
+    } else console.log('nothing to play in this history');
+    await ctx.close();
+  };
+  /* with motion: many changes at once end on the same page as one */
+  const moving = async () => {
+    const { page, check, fail, ctx, ready } = await open('moving', { reducedMotion: 'no-preference' });
+    /* the answer on top keeps its greatest height (--toph), so the curve stays put; places are measured from below it */
+    const state = () => page.evaluate(() => { const top = document.querySelector('#top'), y0 = top.getBoundingClientRect(); return [[(document.querySelector('.sc-plot .g-live') || {}).innerHTML, 0, 0], ...[...document.querySelectorAll('main .r, main .cl')].map((e) => { const b = e.getBoundingClientRect(); return [e.textContent, b.left, b.top - (top.contains(e) ? y0.top : y0.bottom)]; })]; });
+    const alike = (x, y) => x.length === y.length && x.every((r, i) => r[0] === y[i][0] && Math.abs(r[1] - y[i][1]) < 1.5 && Math.abs(r[2] - y[i][2]) < 1.5), rest = async () => { await ready(); await page.waitForFunction(() => !document.getAnimations().some((a) => a.playState === 'running'), null, { timeout: 8000 }); await page.waitForTimeout(900); };
+    await rest();
+    const a = await state();
+    const end = () => page.evaluate(() => window.IX.COMPARE.state.sel.end), e0 = await end(), L = await page.evaluate(() => window.IX.COMPARE.state.sel.win * 3600);
+    for (let i = 0; i < 6; i++) { await page.keyboard.press('['); await page.waitForTimeout(25); }
+    await rest();
+    if (await end() !== e0 - 6 * L) fail('six quick steps back make ' + (e0 - await end()) / L);
+    if (alike(await state(), a)) fail('six steps back change nothing');
+    for (let i = 0; i < 6; i++) { await ready(); await page.keyboard.press(']'); await page.waitForTimeout(60); }
+    await page.click('[data-open^="waits/"], #moved [data-open]');
+    await page.waitForTimeout(60);
+    await page.click('[data-open][aria-expanded="true"]');
+    await page.waitForTimeout(500);
+    await page.mouse.move(5, 5);
+    await rest();
+    if (!alike(await state(), a)) fail('six steps forward do not lead back');
+    await check('after the motion');
+    await ctx.close();
+  };
+  /* other ways in: the Timeline, many windows, no ASH samples */
+  const ways = async () => {
+    let q = await open('Timeline first', {}, '#view=timeline');
+    await q.check('timeline');
+    await q.page.click('[data-view="report"]');
+    await q.check('report');
+    if (await q.page.$('#scope:not([hidden])') && !(await q.page.$('.sc-plot .hb'))) q.fail('the curve is not drawn after the Timeline');
+    await q.ctx.close();
+    q = await open('many windows', {}, '?step=1&n=150&len=1');
+    for (const m of (await q.page.evaluate(told)).out) q.fail(m);
+    await q.check('report');
+    await q.page.evaluate(open_all);
+    await q.check('all open');
+    if (shots) await q.page.screenshot({ path: path.join(shots, 'many.png') });
+    await q.ctx.close();
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' }), page = await ctx.newPage(), errs = [];
+    page.on('pageerror', (e) => errs.push(String(e.stack || e.message).slice(0, 300)));
+    page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text().slice(0, 300)); });
+    await page.addInitScript(() => { let v; Object.defineProperty(window, 'IX', { configurable: true, get: () => v, set(x) { v = x; const l = x.PAGE.load; x.PAGE.load = async () => { await l(); const t = x.PAGE.T.ashm; t.segs = []; t.t = t.t.slice(0, 0); t.n = t.n.slice(0, 0); }; } }); });
+    await page.goto(URL_, { waitUntil: 'load' });
+    await page.waitForSelector('main .r');
+    const e = await page.evaluate(() => [window.IX.PAGE.T.ashm.t.length, getComputedStyle(document.getElementById('scope')).display, document.querySelector('main').innerText.match(/.*(NaN|undefined|could not be).*/)]), e0 = await page.evaluate(() => window.IX.COMPARE.state.sel.end);
+    await page.keyboard.press('[');
+    await page.waitForFunction(() => !document.body.classList.contains('ix-busy'));
+    if (e[0] || e[1] !== 'none' || e[2] || errs.length || await page.evaluate(() => window.IX.COMPARE.state.sel.end) >= e0) { fails.push('no ASH'); console.log('  FAIL without ASH samples: ' + JSON.stringify(e) + ' ' + errs.join('; ')); }
+    if (shots) await page.screenshot({ path: path.join(shots, 'no_ash.png') });
+    await ctx.close();
+  };
+
   /* an address that names a row or a section opens there */
   const addresses = async () => {
     const { ctx, page, ready, fail } = await open('addresses');
@@ -432,7 +618,7 @@ const classic_names = () => {
   };
 
   const T0 = Date.now(), run = (f, ...a) => f(...a).catch((e) => { fails.push(String(e.message || e)); console.log('  FAIL ' + (f.name || '') + ' ' + a.join(' ') + ': ' + String(e.stack || e).slice(0, 500)); });
-  await Promise.all([run(widths, 1280, 'light'), run(widths, 1440, 'dark'), run(widths, 1920, 'light'), run(choices), run(actions), run(compare), run(addresses)]);
+  await Promise.all([run(widths, 1280, 'light'), run(widths, 1440, 'dark'), run(widths, 1920, 'light'), run(choices), run(actions), run(compare), run(addresses), run(curve), run(moving), run(ways)]);
   await browser.close();
   console.log((fails.length ? '\nFAILURES: ' + fails.length : 'verify: OK') + ' (' + Math.round((Date.now() - T0) / 1000) + ' s)');
   process.exit(fails.length ? 1 : 0);

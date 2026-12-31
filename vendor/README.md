@@ -62,7 +62,8 @@ vendored copy stay API-compatible.
   base64 `@font-face` rules into `sql/lib/css_fonts.plsql` (generated,
   committed), which `sql/lib/design_head.sql` emits, so the report stays a
   single offline file (about 70 KB more). Lint runs `tools/fonts2plsql.sh
-  --check`; after replacing a font file run `tools/fonts2plsql.sh`.
+  --check`; after replacing a font file run `tools/fonts2plsql.sh`. The script
+  also writes the IBM Plex file below.
 
 ### Updating
 
@@ -71,4 +72,30 @@ ver=5.3.0   # bump as needed
 for p in geist geist-mono; do npm pack "@fontsource-variable/$p@$ver"; done
 # copy files/<name>-latin-wght-normal.woff2 and LICENSE from each tarball,
 # then: tools/fonts2plsql.sh
+```
+
+## fonts/ (IBM Plex Sans, IBM Plex Mono)
+
+- **What:** the typefaces of the explorer's default look (`design=tidy`):
+  IBM Plex Sans (text and numbers) and IBM Plex Mono (SQL ids, SQL text).
+  The project site uses the same family.
+- **Files:** `ibm-plex-sans-latin-wght-normal.woff2` (variable weight),
+  `ibm-plex-mono-latin-400-normal.woff2`, `ibm-plex-mono-latin-500-normal.woff2`
+  (Latin subset, upright only).
+- **Version:** 6.0.2 of the Fontsource packages
+  `@fontsource-variable/ibm-plex-sans` and `@fontsource/ibm-plex-mono`
+  (unmodified files from their `files/` directory).
+- **License:** SIL Open Font License 1.1 (`OFL-IBMPlex.txt`), copyright 2017
+  IBM Corp., Reserved Font Name "Plex". The files are embedded as they are:
+  a changed font may not keep the name.
+- **How they reach the report:** `tools/fonts2plsql.sh` writes them into
+  `sql/lib/css_fonts_plex.plsql` (generated, committed), which
+  `sql/explorer/page_tidy.sql` emits.
+
+### Updating
+
+```bash
+ver=6.0.2   # bump as needed
+npm pack "@fontsource-variable/ibm-plex-sans@$ver" "@fontsource/ibm-plex-mono@$ver"
+# copy the three files above and LICENSE from the tarballs, then: tools/fonts2plsql.sh
 ```

@@ -48,26 +48,28 @@ const TIDY_DRAW = (function () {
      same distance everywhere; block = normal range, line = the normal mean,
      dot = now, with its change written on it ---- */
   let CW = 480, TOP = 100, LOW = 0.75, FR = null;
-  const PL = 50, PR = 66;
+  const PL = 40, PR = 54;
   const dx = (q) => { const a = ln(LOW), b = ln(TOP); return PL + (CW - PL - PR) * (Math.min(b, Math.max(a, q > 0 ? ln(q) : a)) - a) / (b - a); };
   const svg = (w, h, o, c) => '<svg class="gl ' + (c || '') + '" width="' + w + '" height="' + h + '" font-size="13" aria-hidden="true">' + o + '</svg>';
   /* the width and the shared scale for a page this wide; ms = the release markers */
   function fit(w, mw, rows, ms) {
-    CW = Math.round(mw * 0.36);
+    /* a third of the row, less when the names would get under 300 px */
+    CW = Math.round(Math.max(236, Math.min(mw * 0.335, mw - 606)));
     const F = TIDY_TRACE.frame(w);
     FR = { F, w, ms: ms.filter((m) => m.t > F.t0 && m.t < F.t1).map((m) => ({ l: m.l, x: (m.t - F.t0) / (F.t1 - F.t0) })), now: Math.max(0, F.n - Math.max(1, Math.round((F.t1 - w.windows[0].win_start_ts) / F.cell))) };
     TOP = Math.min(1000, Math.max(8, ...rows.filter((r) => r.f && r.mu > 0).map((r) => r.c / r.mu)));
     LOW = rows.some((r) => (r.f || r.good) && r.mu > 0 && r.c / r.mu < 0.6) ? 0.4 : 0.75;
   }
-  const axis = () => svg(CW, 18, '<text x="' + dx(1).toFixed(1) + '" y="13" text-anchor="middle">normal</text>');
+  const axis = (t) => svg(CW, 18, '<text x="' + dx(1).toFixed(1) + '" y="13" text-anchor="middle">' + (t || 'usual') + '</text>');
   const zero = () => '--x0:' + dx(1).toFixed(1) + 'px';
   const tone = (r) => r.f ? 'f' : r.good ? 'good' : '';
-  function dist(r, h) {
+  function dist(r, h, m0) {
+    const mu = m0 === undefined ? r.mu : m0;
     if (r.c == null) return '<span class="gd"></span>';
-    const m = h / 2, z = dx(1), some = r.mu > 0, x = some ? dx(r.c / r.mu) : z, left = some && r.c < r.mu, t = chg(r.c, r.mu);
+    const m = h / 2, z = dx(1), some = mu > 0, x = some ? dx(r.c / mu) : z, left = some && r.c < mu, t = chg(r.c, mu), li = r.mu > 0 ? lim(r) : [mu, mu];
     let o = '';
-    if (some) { const [a, b] = lim(r).map((v) => dx(v / r.mu)); o = '<rect class="bn" x="' + (a - 1).toFixed(1) + '" y="' + (m - 7) + '" width="' + (b - a + 2).toFixed(1) + '" height="14" rx="3"/>' + (Math.abs(x - z) > 4 ? '<path class="st" d="M' + z.toFixed(1) + ' ' + m + 'H' + x.toFixed(1) + '"/>' : '') + '<circle class="now" cx="' + x.toFixed(1) + '" cy="' + m + '" r="' + (r.f ? 6 : 4) + '"/>'; }
-    if (t) o += '<text class="cg halo" x="' + (left ? Math.min(x, dx(lim(r)[0] / r.mu)) - 11 : (some ? Math.max(x, r.f ? x : dx(lim(r)[1] / r.mu)) : z) + 11).toFixed(1) + '" y="' + (m + 5) + '" text-anchor="' + (left ? 'end' : 'start') + '">' + t + '</text>';
+    if (some) { const [a, b] = li.map((v) => dx(v / mu)); o = '<rect class="bn" x="' + (a - 1).toFixed(1) + '" y="' + (m - 7) + '" width="' + (b - a + 2).toFixed(1) + '" height="14" rx="3"/>' + (Math.abs(x - z) > 4 ? '<path class="st" d="M' + z.toFixed(1) + ' ' + m + 'H' + x.toFixed(1) + '"/>' : '') + '<circle class="now" cx="' + x.toFixed(1) + '" cy="' + m + '" r="' + (r.f ? 6 : 4) + '"/>'; }
+    if (t) o += '<text class="cg halo" x="' + (left ? Math.min(x, dx(li[0] / mu)) - 11 : (some ? Math.max(x, r.f ? x : dx(li[1] / mu)) : z) + 11).toFixed(1) + '" y="' + (m + 5) + '" text-anchor="' + (left ? 'end' : 'start') + '">' + t + '</text>';
     return '<span class="gd">' + svg(CW, h, o, tone(r)) + '</span>';
   }
 

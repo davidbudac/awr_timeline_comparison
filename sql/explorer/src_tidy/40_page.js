@@ -1,12 +1,13 @@
 /* Tidy, the page: what is open and chosen, the sections of the Report and the
    Timeline, search, and the events.  PAGE.show() writes a document that holds
-   the styles, the markers and the footer, then calls start(w), which draws the
-   page into it; the choices in S outlive that, so a changed comparison keeps
-   what was open. */
+   the styles, the markers and the footer, then calls start(w) once, which draws
+   the page into it.  From then on (live) a changed comparison comes to
+   update(w): the page stays, its rows travel to their new places, and what was
+   open or chosen (S) stays so. */
 const TIDY_PAGE = (function () {
   const R = TIDY_ROWS, D = TIDY_DRAW, P = TIDY_PARTS, CH = TIDY_CHARTS, { esc, num, chg, dm, hm, ddm, color } = D;
   const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
-  const S = { view: 'report', q: '', open: new Set(), fold: new Set(), wait: 'ev', by: 'ela', of: 'sql', io: 'all', iob: 'rd', sg: 'obj', su: 'vol', ld: 'lm', lr: null, wh: 'c', rel: null, pin: null };
+  const S = { view: 'report', q: '', open: new Set(), fold: new Set(), wait: 'ev', by: 'ela', of: 'sql', io: 'all', iob: 'rd', sg: 'obj', su: 'vol', ld: 'lm', lr: null, wh: 'c', rel: null, pin: null, vs: null };
   let w = null, V = null, G = null, CTX = '', RISE = 1;
   const REG = new Map(), HOV = new Map();
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { /* storage off */ } return null; };
@@ -28,24 +29,26 @@ const TIDY_PAGE = (function () {
   const bar_ = (from, add, c, rise) => add > 0.005 ? '<span class="wf"><u><i style="left:' + (Math.min(1, from / rise) * 100).toFixed(2) + '%;width:' + (Math.max(0, Math.min(add, rise - from)) / rise * 100).toFixed(2) + '%;--c:' + (c || 'var(--ink)') + '"></i></u><em>' + D.plus(add) + '</em></span>' : '';
   const added = (r, from) => r.bg ? '<span class="norm">' + r.bg + '</span>' : bar_(from || 0, r.add || 0, r.cls ? color(r.cls) : null, RISE);
   const full = (x) => typeof x === 'number' ? ' title="' + +x.toPrecision(12) + '"' : '';
+  /* the figure as it fits the column; the tooltip has all of it */
+  const fig = (x) => x > 0 && x < 0.0001 ? '&lt;0.0001' : num(x);
   const absent = (i) => V.W[i].ok ? '<span class="no" title="AWR holds no value for this window">none</span>' : '<span class="no" title="Skipped: ' + esc(V.W[i].why || 'no usable snapshots') + '">skipped</span>';
   const sw = (o) => o.sw ? '<i class="sw" style="--c:' + color(o.sw) + '"></i>' : '';
   function tr(r, o = {}) {
     REG.set(r.key, r);
     const name = o.name || esc(r.label), key = o.flat || /<a /.test(name) ? null : o.key || CTX + '/' + r.key, op = key != null && is_open(key), tl = S.view === 'timeline', t = key != null ? 'button' : 'div', n = r.v.length;
     const nm = '<span class="nm" title="' + esc(o.tip || r.tip || (r.full || r.label) + (r.sub ? ', ' + r.sub : '')) + '">' + (key != null ? TW(o.main ? '' : ' hang') : '') + (o.kind != null ? '<span class="kd">' + (o.kind || '&nbsp;') + '</span>' : '') + (o.lvl ? '<span style="padding-left:' + o.lvl * 14 + 'px"></span>' : '') + sw(o) + name + (o.sub ? '<small>' + esc(o.sub) + '</small>' : '') + '</span>';
-    const change = '<span class="n chg">' + chg(r.c, r.mu) + '</span>', now = r.c == null ? absent(n - 1) : num(r.c);
+    const vs = !tl && S.vs != null ? r.v[S.vs] : undefined, change = '<span class="n chg">' + chg(r.c, r.mu) + '</span>', now = r.c == null ? absent(n - 1) : fig(r.c);
     let mid;
-    if (!tl) mid = '<span class="n norm" title="' + (r.n > 1 ? 'normal range ' + D.range(r) + '; ' : '') + (r.n ? 'mean ' + +(r.mu || 0).toPrecision(12) + ', standard deviation ' + +(r.sd || 0).toPrecision(12) + ', ' + r.n + (r.n === 1 ? ' window' : ' windows') : 'no value in any window before') + '">' + (r.n ? num(r.mu) : 'none') + '</span><span class="n now"' + full(r.c) + '>' + now + '</span>' + D.dist(r, 24) + '<span class="ad">' + (o.wf != null ? o.wf : r.f || o.ink ? (o.ink ? bar_(0, r.add || 0, null, o.rise) : added(r)) : '') + '</span>';
+    if (!tl) mid = '<span class="n norm' + (vs === undefined ? '' : ' b0') + '" title="' + (r.n > 1 ? 'normal range ' + D.range(r) + '; ' : '') + (r.n ? 'mean ' + +(r.mu || 0).toPrecision(12) + ', standard deviation ' + +(r.sd || 0).toPrecision(12) + ', ' + r.n + (r.n === 1 ? ' window' : ' windows') : 'no value in any window before') + '">' + (vs !== undefined ? (vs == null ? 'none' : fig(vs)) : r.n ? fig(r.mu) : 'none') + '</span><span class="n now"' + full(r.c) + '>' + now + '</span>' + D.dist(r, 24, vs) + '<span class="ad">' + (o.wf != null ? o.wf : r.f || o.ink ? (o.ink ? bar_(0, r.add || 0, null, o.rise) : added(r)) : '') + '</span>';
     else if (G.narrow) mid = '<span class="gx" data-r="' + esc(r.key) + '">' + D.line(r, G.lw, 34, G.x) + '</span><span class="n now"' + full(r.c) + '>' + now + '</span>' + change;
-    else mid = r.v.map((x, i) => '<span class="c' + (i === n - 1 ? ' cur' : '') + G.mk(i) + '"' + full(x) + ' style="grid-column:' + (i + 2) + '">' + (x == null ? absent(i) : num(x)) + '</span>').join('') + D.line(r, G.cw * n, 26, G.x) + change;
-    return '<' + t + ' class="r' + (r.f ? ' f' : r.good ? ' good' : '') + '"' + (key != null ? ' type="button" data-open="' + esc(key) + '" data-key="' + esc(key) + '" aria-expanded="' + op + '"' : '') + '>' + nm + mid + '</' + t + '>' + (op ? body_of(key, () => o.body ? o.body() : P.detail(w, r)) : '');
+    else mid = r.v.map((x, i) => '<span class="c' + (i === n - 1 ? ' cur' : '') + G.mk(i) + '"' + full(x) + ' style="grid-column:' + (i + 2) + '">' + (x == null ? absent(i) : fig(x)) + '</span>').join('') + D.line(r, G.cw * n, 26, G.x) + change;
+    return '<' + t + ' class="r' + (r.f ? ' f' : r.good ? ' good' : '') + '" data-row="' + esc(r.key) + '"' + (key != null ? ' type="button" data-open="' + esc(key) + '" data-key="' + esc(key) + '" aria-expanded="' + op + '"' : '') + '>' + nm + mid + '</' + t + '>' + (op ? body_of(key, () => o.body ? o.body() : P.detail(w, r)) : '');
   }
   /* a row in short, four to a line: a name and a value.  chg: with its change */
   function cell(r, o = {}, chg_) {
     REG.set(r.key, r);
     const key = o.key || CTX + '/' + r.key, op = is_open(key);
-    return '<button type="button" class="cl' + (r.f ? ' f' : r.good ? ' good' : '') + (chg_ ? ' wc' : '') + '" data-open="' + esc(key) + '" data-key="' + esc(key) + '" aria-expanded="' + op + '" title="' + esc((o.tip || r.full || r.label) + (r.sub ? ', ' + r.sub : '') + (r.unit ? ', ' + r.unit : '') + (r.n ? '; normal range ' + D.range(r) + ', ' + chg(r.c, r.mu) : '')) + '"><span class="nm">' + sw(o) + (o.name || esc(r.label)) + (o.cs || o.sub ? '<small>' + esc(o.cs || o.sub) + '</small>' : '') + '</span><span class="n now"' + full(r.c) + '>' + (r.c == null ? absent(r.v.length - 1) : r.c > 0 && r.c < 0.0001 ? '&lt;0.0001' : num(r.c)) + '</span>' + (chg_ ? '<span class="n chg">' + chg(r.c, r.mu) + '</span>' : '') + '</button>'
+    return '<button type="button" class="cl' + (r.f ? ' f' : r.good ? ' good' : '') + (chg_ ? ' wc' : '') + '" data-row="' + esc(r.key) + '" data-open="' + esc(key) + '" data-key="' + esc(key) + '" aria-expanded="' + op + '" title="' + esc((o.tip || r.full || r.label) + (r.sub ? ', ' + r.sub : '') + (r.unit ? ', ' + r.unit : '') + (r.n ? '; normal range ' + D.range(r) + ', ' + chg(r.c, r.mu) : '')) + '"><span class="nm">' + sw(o) + (o.name || esc(r.label)) + (o.cs || o.sub ? '<small>' + esc(o.cs || o.sub) + '</small>' : '') + '</span><span class="n now"' + full(r.c) + '>' + (r.c == null ? absent(r.v.length - 1) : fig(r.c)) + '</span>' + (chg_ ? '<span class="n chg">' + chg(r.c, r.mu) + '</span>' : '') + '</button>'
       + (op ? '<div class="all">' + body_of(key, () => o.body ? o.body() : P.detail(w, r)) + '</div>' : '');
   }
   function body_of(key, fn) {
@@ -53,9 +56,10 @@ const TIDY_PAGE = (function () {
     CTX = key;
     try { return fn(); } catch (e) { if (window.console) console.error(e); return '<div class="open"><p class="say">This part could not be computed: ' + esc(e.message) + '.</p></div>'; } finally { CTX = c; }
   }
-  const head = (n, add, a = 'Before', b = 'Now') => S.view === 'timeline' ? '' : '<div class="r h"><span>' + n + '</span><span class="n">' + a + '</span><span class="n">' + b + '</span><span class="gd">' + D.axis() + '</span><span>' + (add || '') + '</span></div>';
+  const vs_name = () => S.vs == null ? null : P.lab(w, V.W[S.vs].k);
+  const head = (n, add, a = vs_name() || 'Usual', b = 'Now') => S.view === 'timeline' ? '' : '<div class="r h"><span>' + n + '</span><span class="n">' + a + '</span><span class="n">' + b + '</span><span class="gd">' + D.axis(vs_name()) + '</span><span>' + (add || '') + '</span></div>';
   const cap = (t, note, ctl) => '<div class="cap"><h2>' + t + '</h2><p>' + (note || '') + '</p>' + (ctl ? '<span class="pick">' + ctl + '</span>' : '') + '</div>';
-  const pick = (k, opts, label) => '<select data-pick="' + k + '" data-key="p-' + k + '" aria-label="' + esc(label) + '">' + opts.map(([v, l]) => '<option value="' + v + '"' + (S[k] === v ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>';
+  const pick = (k, opts, label) => opts.length <= 4 && S.view === 'report' && k !== 'of' ? '<span class="segm" role="group" aria-label="' + esc(label) + '" data-ink="' + k + '">' + opts.map(([v, l]) => '<button type="button" data-pk="' + k + '" data-v="' + v + '" aria-pressed="' + (S[k] === v) + '">' + esc(l) + '</button>').join('') + '</span>' : '<select data-pick="' + k + '" data-key="p-' + k + '" aria-label="' + esc(label) + '">' + opts.map(([v, l]) => '<option value="' + v + '"' + (S[k] === v ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>';
   const hit = (s) => !S.q || s.toLowerCase().includes(S.q);
   const words_of = (r) => [r.label, r.name, r.full, r.sub, r.cls].filter(Boolean).join(' ');
 
@@ -86,11 +90,12 @@ const TIDY_PAGE = (function () {
         rows = rows.filter((r) => hit(words_of(r) + ' ' + title + (r.id ? ' ' + (w.sql_text(r.id) || '') : '')));
         return rows.length ? '<section id="' + id + '">' + cap(title, rows.length + (rows.length === 1 ? ' row' : ' rows') + (rows.length > 100 ? ', the first 100 shown' : '')) + head(first) + rows.slice(0, 100).map((r) => tr(r, Object.assign({ wf: '' }, opt(r)))).join('') + '</section>' : '';
       }
-      return '<section id="' + id + '">' + cap(title, verdict(rows.filter((r) => r.f).length, rows.length, what), ctl) + block(id, first, rows, opt, o) + '</section>';
+      return '<section id="' + id + '" data-t="' + title + '">' + cap(title, verdict(rows.filter((r) => r.f).length, rows.length, what), ctl) + block(id, first, rows, opt, o) + '</section>';
     } finally { CTX = c0; }
   }
   /* the column on the right: whether one wait or one run took longer, or there
-     were more of them; nothing where the two hardly changed */
+     were more of them, the one that changed most; nothing where the two hardly
+     changed.  The opened row has both */
   const far = (c, m) => c > 0 && m > 0 && Math.abs(Math.log(c / m)) >= Math.log(1.15) ? Math.abs(Math.log(c / m)) : 0;
   const because = (l) => sorted(l.filter((x) => far(x[1], x[2])), (x) => -far(x[1], x[2])).filter((x, i) => !i || far(x[1], x[2]) >= Math.log(2)).map((x) => '<span title="' + esc(num(x[2]) + ' before, ' + num(x[1]) + ' now' + x[3]) + '">' + x[0] + ' <b>' + chg(x[1], x[2]) + '</b></span>');
   function why_wait(r) {
@@ -99,9 +104,9 @@ const TIDY_PAGE = (function () {
       const n = r.v.length, a = r.v.map((x, i) => x != null && r.waits[i] ? x * w.windows[n - 1 - i].dur_sec * 1000 / r.waits[i] : null), b = r.waits.map((x, i) => x == null ? null : x / w.windows[n - 1 - i].dur_sec), m = (v) => D.mean(D.known(v.slice(0, -1)));
       out.push(...because([['each wait', a[n - 1], m(a), ' ms'], ['waits', b[n - 1], m(b), ' a second']]));
     }
-    return '<span class="why">' + out.slice(0, 2).join('') + '</span>';
+    return '<span class="why">' + out.slice(0, 1).join('') + '</span>';
   }
-  const why_sql = (id) => w.once('tidy why ' + id, () => { const [run, ex] = P.sql_rows(w, id).rows; return '<span class="why">' + because([['each run', run.c, run.mu, ' ms'], ['runs', ex.c, ex.mu, ' an hour']]).join('') + '</span>'; });
+  const why_sql = (id) => w.once('tidy why ' + id, () => { const [run, ex] = P.sql_rows(w, id).rows; return '<span class="why">' + because([['each run', run.c, run.mu, ' ms'], ['runs', ex.c, ex.mu, ' an hour']]).slice(0, 1).join('') + '</span>'; });
   /* what a statement is, in two or three words: its verb and the tables it names first */
   const NOT_A_TABLE = /^(select|dual|table|set|of|nowait|wait|skip|the|values|lateral|xmltable|json_table)$/i;
   const gist = (id) => w.once('tidy gist ' + id, () => {
@@ -113,7 +118,7 @@ const TIDY_PAGE = (function () {
   });
 
   /* ---- the four lists ---- */
-  const WAIT = [['ev', 'Events'], ['cls', 'Wait classes'], ['bg', 'Background events'], ['ms', 'Average wait']], LD = [['lm', 'Load and metrics'], ['tm', 'Time model'], ['us', 'Utilization']];
+  const WAIT = [['ev', 'Events'], ['cls', 'Classes'], ['bg', 'Background'], ['ms', 'Average wait']], LD = [['lm', 'Load and metrics'], ['tm', 'Time model'], ['us', 'Utilization']];
   const OFN = { all: 'Segments and files', seg: 'Segments', type: 'Segment types', file: 'Files', ft: 'File types' };
   const ratio = (r) => r.mu > 0 && r.c != null ? Math.abs(Math.log((r.c || 1e-9) / r.mu)) : r.c > 0 ? 99 : -1;
   const lists = {
@@ -267,7 +272,7 @@ const TIDY_PAGE = (function () {
     const conf = HL.conf_mod(ok - 1);
     return '<section id="method">' + cap('How this is compared', '')
       + open_('m-read', ['How to read this page', 'What normal, moved and active sessions added mean here'], () => def('Normal', 'The mean of the windows before. Its range is the mean plus and minus 2 standard deviations; a deviation under 2% of the mean counts as 2%.')
-        + def('Moved', 'Outside the normal range and large enough to matter; red, or blue when it moved in the good direction.' + (conf ? ' With ' + (ok - 1) + ' windows before, about ' + Math.round(conf) + '% of the figures that did not really change still fall outside.' : ''))
+        + def('Moved', 'Outside the normal range and large enough to matter; red, or green when it moved in the good direction.' + (conf ? ' With ' + (ok - 1) + ' windows before, about ' + Math.round(conf) + '% of the figures that did not really change still fall outside.' : ''))
         + def('As usual', 'Within the normal range, or outside it by too little to matter. These are listed by name and value; a click shows the rest.')
         + (S.view === 'timeline' ? def('Lines', 'The grey band is the normal range. A triangle means the value is off the scale.') : def('Dots', 'Every row shares one scale: the line marked normal is the mean, the grey block the normal range, the dot is now. Each doubling is the same distance.'))
         + def('Active sessions added', 'Now minus the mean before, for everything measured as time. The bars share one scale: the full width is the rise in DB time. Waits count the time of user sessions only.')
@@ -318,7 +323,7 @@ const TIDY_PAGE = (function () {
   function activity() {
     if (ACT) return '<i id="act-slot"></i>';
     const one = (id, l, label) => '<div class="axch" id="' + id + '"><h3 class="axt">' + l + '</h3><div class="axp"><svg class="axsvg" role="img" aria-label="' + label + '"></svg><div class="axbr" hidden></div></div><div class="axb"><svg data-draw="bars" font-size="13"></svg><div class="axlg" role="group" aria-label="' + l + ': point to highlight, click to show or hide"></div></div></div>';
-    return '<section id="activity"><div class="ashx" id="ashx" hidden><div class="axh"><p class="axt">Average active sessions, <span id="ax-range"></span></p><button type="button" class="lk" id="ax-reset" hidden>Reset zoom</button>'
+    return '<section id="activity">' + cap('Active sessions', 'Drag across the chart to zoom') + '<div class="ashx" id="ashx" hidden><div class="axh"><p class="axt">Average active sessions, <span id="ax-range"></span></p><button type="button" class="lk" id="ax-reset" hidden>Reset zoom</button>'
       + '<span class="axk"><span><i class="kw"></i>compared window</span><span><i class="kw cur"></i>now</span><span><i class="kw pin"></i>pinned</span></span><span class="seg axlayout" role="group" aria-label="Chart layout" hidden><button type="button" data-m="win">Windows side by side</button><button type="button" data-m="span">Full span</button></span><button type="button" class="lk" id="ax-more" aria-controls="ax-ev" hidden></button></div>'
       + '<p id="ax-empty" class="axt" hidden>AWR holds no active session samples for this span.</p>'
       + one('ax-cls', 'By wait class', 'Active sessions by wait class over the whole span. Drag to zoom.') + one('ax-ev', 'By wait event', 'Active sessions by wait event over the whole span. Drag to zoom.') + '</div></section>';
@@ -404,6 +409,88 @@ const TIDY_PAGE = (function () {
   }
 
   /* ---- the page ---- */
+  let NAV = '';
+  const INK = new Map();
+  /* the stage shows the row the pointer or the focus rests on; after a render, the same row again */
+  const kick_of = (e) => { const s = e && e.closest('section[data-t]'); return s ? s.dataset.t : ''; };
+  let AT = null;
+  function mark() {
+    let r = AT && REG.get(AT), e = r && $$('main [data-row]').find((x) => x.dataset.row === AT);
+    if (!e) { e = $('#moved [data-row]') || $('#body [data-row]'); r = e && REG.get(e.dataset.row); }
+    if (!r) return;
+    AT = r.key;
+    STAGE.show(r, kick_of(e), true);
+    hot(e);
+  }
+  const hot = (e) => { for (const x of $$('.here')) if (x !== e) x.classList.remove('here'); if (e) e.classList.add('here'); };
+  function point(e) {
+    const b = e.target.closest && e.target.closest('#body [data-row]'), r = b && REG.get(b.dataset.row);
+    if (!r || S.view !== 'report') return;
+    clearTimeout(point.t);
+    point.t = setTimeout(() => { if (!b.isConnected) return; AT = r.key; hot(b); STAGE.show(r, kick_of(b)); }, e.type === 'focusin' ? 0 : 70);
+  }
+  function pin(k) {
+    const s = MOTION.snap();
+    S.vs = k == null ? null : V.W.findIndex((x) => x.k === k);
+    if (S.vs != null && !V.W[S.vs].ok) S.vs = null;
+    render();
+    const kk = S.vs == null ? null : k;
+    STAGE.pin(kk); SCOPE.pin(kk);
+    MOTION.play(s);
+  }
+  const leave = (k) => { const x = COMPARE.state.sel.xw; COMPARE.change({ xw: x.includes(k) ? x.filter((y) => y !== k) : [...x, k].sort((a, b) => a - b) }); };
+  const judged_ = () => { const m = new Map(), t = (r) => r.f ? 'f' : r.good ? 'good' : ''; for (const r of V.S) if (r.dom === 'WAIT') m.set('cls' + r.cls, t(r)); for (const r of V.ev()) m.set('ev' + r.label, t(r)); if (V.C.cpu) { m.set('clsCPU', t(V.C.cpu)); m.set('evCPU', t(V.C.cpu)); m.set('evON CPU', t(V.C.cpu)); } return m; };
+  const bad = (g) => g === 'large' || g === 'moderate';
+  const alarm = (g) => { const f = bad(g); $('#scope').classList.toggle('f', f); $('#mini').classList.toggle('f', f); };
+  /* the curve stays under the hand: the words above it may take more room, they never give it back */
+  let TOPH = 0, TOPW = 0;
+  const keep = () => { if ($('#side [aria-expanded="true"]')) return; const t = $('#top'), h = t.offsetHeight, wd = t.offsetWidth; if (!wd) return; if (wd !== TOPW) { TOPW = wd; TOPH = 0; t.style.removeProperty('--toph'); return keep(); } if (h > TOPH) { TOPH = h; t.style.setProperty('--toph', h + 'px'); } };
+  /* while the hand is on the curve: the words follow at once */
+  function preview(q) {
+    document.body.classList.add('dragging');
+    alarm(q.g);
+    const f = bad(q.g), h = $('h1'), v = $('.hv', h);
+    h.className = f ? 'f' : 'ok';
+    if (v) v.textContent = q.g === 'insufficient history' || q.g === 'n/a' ? 'Too few windows before' : f || q.g === 'improved' ? 'DB time is ' + times({ c: q.c, mu: q.mu }) : 'DB time is as usual';
+    /* a week apart: the windows before are named by the weekday under the hand */
+    const a = SCOPE.end - COMPARE.state.sel.win * 3600;
+    $('.when > span').innerHTML = '<b>' + D.when(a, SCOPE.end) + '</b> against ' + V.words.before.replace(/\w+(?=day)/, (d) => /^(Sun|Mon|Tues|Wednes|Thurs|Fri|Satur)$/.test(d) ? RT.strftime(a, '%A').slice(0, -3) : d);
+  }
+  const steps = () => { for (const b of $$('.stp')) b.disabled = !SCOPE.can(+b.dataset.step); };
+  /* another comparison, on the page that is there */
+  function update(world) {
+    const s = MOTION.snap(), was = $('h1').textContent;
+    w = world; V = facts(); CHART = ACT = S.pin = S.vs = null;
+    document.body.classList.remove('dragging');
+    const [h, l] = sentence(), ns = notes(), e = $('h1'), u = $('#narrative-slot');
+    e.className = tone_of().replace(/^.*="|"$/g, ''); e.innerHTML = split_h(h); $('.lede').innerHTML = l; u.innerHTML = ns.map((x) => '<li>' + x + '</li>').join(''); u.hidden = !ns.length;
+    if (e.textContent !== was) for (const x of [$('.hr', e), $('.lede')]) if (x) MOTION.flip(x);
+    $('.when > span').innerHTML = when_html();
+    $('#findings').innerHTML = findings();
+    STAGE.facts(w, V);
+    render();
+    keep();
+    alarm(V.C.dbt && V.C.dbt.f ? 'large' : '');
+    SCOPE.sync(w, judged_());
+    steps();
+    MOTION.play(s);
+  }
+  /* the small curve in the header takes over when the scope has left the screen */
+  function mini() {
+    const m = $('#mini'), n = 230, H = COMPARE.hist.ash, top = H.max;
+    m.setAttribute('viewBox', '0 0 ' + n + ' 26'); m.setAttribute('preserveAspectRatio', 'none');
+    let d = 'M0 21'; for (let i = 0; i < H.n; i++) d += 'L' + (n * (i + .5) / H.n).toFixed(1) + ' ' + (21 - 19 * H.tot[i] / top).toFixed(1);
+    m.innerHTML = '<path class="ma" d="' + d + 'L' + n + ' 21Z"/><rect class="mc" y="0" height="26" width="2.4" rx="1"/>';
+    const at_ = (e) => { const b = m.getBoundingClientRect(); return H.t0 + Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)) * H.n * H.B + 1; };
+    let on = false;
+    m.addEventListener('pointerdown', (e) => { on = true; m.setPointerCapture(e.pointerId); SCOPE.stop(); SCOPE.live(SCOPE.snap(at_(e))); });
+    m.addEventListener('pointermove', (e) => { if (on) SCOPE.live(SCOPE.snap(at_(e))); });
+    for (const t of ['pointerup', 'pointercancel']) m.addEventListener(t, () => { if (on) { on = false; SCOPE.commit(); } });
+    new IntersectionObserver((es) => { m.classList.toggle('on', !es[0].isIntersecting); }, { rootMargin: '-96px 0px 0px 0px' }).observe($('#scope'));
+    /* no room beside the sentence: no curve */
+    new ResizeObserver((es) => { m.classList.toggle('slim', es[0].contentRect.width < 90); }).observe(m);
+  }
+  const mini_at = (x) => { const c = $('#mini .mc'); if (c) c.setAttribute('x', (230 * x - 1.2).toFixed(1)); };
   const NAMES = { waits: 'Waits', sql: 'Statements', seg: 'Segments and files', load: 'Load and metrics' };
   function render() {
     const M = $('main'), tl = S.view === 'timeline', q = !!S.q, L = {}, focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.key : null;
@@ -411,13 +498,16 @@ const TIDY_PAGE = (function () {
     V = facts();
     for (const k of Object.keys(lists)) L[k] = q ? lists[k].all() : lists[k].rows();
     RISE = V.C.dbt && V.C.dbt.add > 0.01 ? V.C.dbt.add : Math.max(0.01, sum(V.ev().map((r) => Math.max(0, r.add || 0))));
-    const mw = M.clientWidth, st = !tl && !q;
+    const st = !tl && !q;
+    $('#cols').className = tl ? 'one' : '';
+    $('#top').hidden = tl || q; $('#scope').hidden = tl || q || !SCOPE.on;
+    const mw = $('#body').clientWidth - 50;
     D.fit(w, mw, [].concat(...Object.values(L), st ? L.seg.map((r) => r.wr) : [], V.S.filter((r) => r.f)), V.M);
     G = geometry(mw);
-    M.className = tl ? 'tl' + (G.narrow ? ' nar' : '') + (G.n > 9 ? ' many' : '') : mw >= 1560 ? 'xl' : mw >= 1300 ? '' : 'sm';
+    M.className = tl ? 'tl' + (G.narrow ? ' nar' : '') + (G.n > 9 ? ' many' : '') : 'rep' + (S.vs != null ? ' vsd' : '');
     M.style.cssText = tl ? '--nw:' + G.nw + 'px;--cw:' + G.cw.toFixed(3) + 'px;--ch:' + G.ch + 'px;--w:' + G.n + ';--pad:' + G.pad + 'px' : D.zero() + ';--cw:' + D.CW + 'px';
     const ch = changes(), sec = (ks) => ks.map((k) => lists[k].html(L[k])).join(''), cnt = (k) => L[k].filter((r) => r.f || (r.wr && r.wr.f)).length;
-    let h, nav;
+    let h, nav, tail = '';
     if (q) {
       const o = ['waits', 'seg', 'load', 'sql'], part = o.map((k) => lists[k].html(L[k])), found = ch.html + part.join('');
       h = (tl ? ruler() : '') + (found || '<section>' + cap('No row matches', 'Try part of an event, segment, metric, module or statement') + '</section>');
@@ -428,16 +518,17 @@ const TIDY_PAGE = (function () {
       nav = [['activity', 'Active sessions'], ch.n && ['changes', 'What changed'], 0].concat(o.map((k) => [k, NAMES[k], cnt(k)]));
     } else {
       const f = moved(), o = ['waits', 'sql', 'seg', 'load'];
-      h = activity() + '<section id="moved">' + cap('What moved', f.n ? '' : V.C.st.n_usable ? 'Nothing moved outside its normal range' : 'Too few windows before to judge') + head('Finding', 'Active sessions added') + f.html + '</section>' + sec(o) + diagnosis() + method();
+      h = '<section id="moved" data-t="What moved">' + cap('What moved', f.n ? '' : V.C.st.n_usable ? 'Nothing moved outside its normal range' : 'Too few windows before to judge') + head('Finding', 'Sessions added') + f.html + '</section>' + sec(o); tail = diagnosis() + method();
       nav = [['top', 'Overview', f.n]].concat(o.map((k) => [k, NAMES[k], cnt(k)]), [['diag', 'Diagnosis'], ['method', 'How this is compared']]);
     }
-    $('#top').hidden = tl || q;
     $('#side').innerHTML = st ? ch.html : '';
-    $('#top').className = ch.n ? '' : 'one';
-    $('#body').innerHTML = h;
-    $('nav').innerHTML = nav.map((x) => x ? '<a href="#' + x[0] + '" data-go="' + x[0] + '">' + x[1] + (x[2] ? '<i>' + x[2] + '</i>' : '') + '</a>' : '').join('');
+    $('#body').innerHTML = h; $('#tail').innerHTML = tail; $('#ash').innerHTML = st ? activity() : '';
+    const nh = nav.map((x) => x ? '<a href="#' + x[0] + '" data-go="' + x[0] + '">' + x[1] + (x[2] ? '<i>' + x[2] + '</i>' : '') + '</a>' : '').join('');
+    if (NAV !== nh) { NAV = nh; for (const a of $$('nav a')) a.remove(); $('nav').insertAdjacentHTML('afterbegin', nh); }
     draw(M);
-    if (!tl && !q) show_activity();
+    if (st) { show_activity(); SCOPE.size(); }
+    for (const g of $$('.segm[data-ink]', M)) { const was = INK.get(g.dataset.ink); MOTION.ink(g); const i = $('.ink', g), x = i.style.left, y = i.style.width; if (was && was[0] !== x && !MOTION.calm()) i.animate([{ left: was[0], width: was[1] }, { left: x, width: y }], { duration: 260, easing: MOTION.EASE }); INK.set(g.dataset.ink, [x, y]); }
+    if (!tl) { mark(); if (!MOTION.calm()) MOTION.first(M, parseFloat(D.zero().split(':')[1])); }
     spy();
     if (focus) { const e = document.querySelector('[data-key="' + CSS.escape(focus) + '"]'); if (e) e.focus({ preventScroll: true }); }
   }
@@ -447,6 +538,7 @@ const TIDY_PAGE = (function () {
       try { const g = CH[el.dataset.draw](el, w, S, REG); if (g && g.at) HOV.set(el, g); } catch (e) { if (window.console) console.error(e); el.innerHTML = '<p class="axt">This chart could not be drawn: ' + esc(e.message) + '.</p>'; }
     }
   }
+  let SPY = null, SPW = 0;
   function spy() {
     const a = $$('main section[id]');
     if (!a.length) return;
@@ -455,6 +547,7 @@ const TIDY_PAGE = (function () {
     if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) c = a[a.length - 1];
     const l = $$('nav a'), on = l.find((n) => n.dataset.go === c.id) || l[0];
     for (const n of l) n.classList.toggle('on', n === on);
+    if (SPY !== on || $('nav').offsetWidth !== SPW) { SPY = on; SPW = $('nav').offsetWidth; MOTION.ink($('nav')); }
   }
   /* jump to a section, a statement or any other row by its key; a row is shown
      and opened first.  The address can name one too: page.html#d-who */
@@ -474,25 +567,32 @@ const TIDY_PAGE = (function () {
     }
     if (row_of()) { S.open.add(id); render(); show(row_of()); return; }
     e = document.getElementById(id);
-    if (e) window.scrollTo(0, id === 'top' || (id === 'changes' && S.view === 'report') ? 0 : e.getBoundingClientRect().top + window.scrollY - (S.view === 'timeline' ? 180 : 116));
+    if (e) window.scrollTo(0, id === 'top' || (id === 'changes' && S.view === 'report') ? 0 : e.getBoundingClientRect().top + window.scrollY - (S.view === 'timeline' ? 190 : 124));
   }
 
   /* ---- shell ---- */
+  const split_h = (h) => { const m = /^(DB time is [^,]*|Nothing moved|Too few windows[^,]*|This window[^,]*)(.*)$/.exec(h); return m ? '<span class="hv">' + m[1] + '</span><span class="hr">' + m[2] + '</span>' : h; };
+  const tone_of = () => { const d = V.C.dbt; return !V.C.st.n_usable || !d ? '' : d.f ? ' class="f"' : ' class="ok"'; };
+  const LOGO = '<svg width="24" height="18" viewBox="0 0 26 20" aria-hidden="true"><g fill="currentColor" opacity=".55"><rect x="0" y="10" width="3.5" height="10" rx="1"/><rect x="5.5" y="7" width="3.5" height="13" rx="1"/><rect x="11" y="11" width="3.5" height="9" rx="1"/><rect x="16.5" y="8" width="3.5" height="12" rx="1"/></g><rect x="22" width="4" height="20" rx="1" fill="var(--accent)"/></svg>';
+  const ARR = (d) => '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="' + (d < 0 ? 'M7.5 2l-4 4 4 4' : 'M4.5 2l4 4-4 4') + '"/></svg>';
+  const when_html = () => { const now = V.W[V.W.length - 1]; return '<b>' + D.when(now.t0, now.t1) + '</b> against ' + V.words.before; };
+  /* the findings as JSON, for scripts */
+  const findings = () => (/<script type="application\/json" id="awr-findings">[\s\S]*?<\/script>/.exec(P.html(w, 's07_summary')) || [''])[0];
   function shell() {
-    const now = V.W[V.W.length - 1], [h, l] = sentence(), ns = notes(), json = /<script type="application\/json" id="awr-findings">[\s\S]*?<\/script>/.exec(P.html(w, 's07_summary'));
-    return '<header id="topbar"><div><b title="' + esc(w.host_name + ', Oracle ' + w.db_version + ', DBID ' + w.dbid_list) + '">' + esc(w.db_name) + '</b><span class="when win"><span><b>' + D.when(now.t0, now.t1) + '</b> against ' + V.words.before + '</span></span>'
+    const now = V.W[V.W.length - 1], [h, l] = sentence(), ns = notes();
+    return '<header id="topbar"><div><span class="db">' + LOGO + '<b title="' + esc(w.host_name + ', Oracle ' + w.db_version + ', DBID ' + w.dbid_list) + '">' + esc(w.db_name) + '</b></span><span class="whenb"><button type="button" class="stp" data-step="-1" title="One window earlier, key [" aria-label="One window earlier">' + ARR(-1) + '</button><button type="button" class="stp" data-step="1" title="One window later, key ]" aria-label="One window later">' + ARR(1) + '</button><span class="when win"><span>' + when_html() + '</span></span></span><svg id="mini" height="26" aria-hidden="true"></svg>'
       + '<span class="views" role="group" aria-label="View"><button type="button" data-view="report">Report</button><button type="button" data-view="timeline">Timeline</button></span><input id="q" type="search" placeholder="Search rows, press /" aria-label="Search rows" autocomplete="off" spellcheck="false">'
-      + '<span class="tools"><button type="button" id="copysum" title="Copy the findings as text">Copy summary</button><button type="button" id="theme"></button></span></div><nav aria-label="Sections"></nav></header>'
-      + '<div class="body"><main><div id="top"><div><h1>' + h + '</h1><p class="lede">' + l + '</p><ul id="narrative-slot" class="notes"' + (ns.length ? '' : ' hidden') + '>' + ns.map((x) => '<li>' + x + '</li>').join('') + '</ul></div><div id="side"></div></div><div id="body"></div></main></div><div id="tip" hidden></div>' + (json ? json[0] : '');
+      + '<span class="tools"><button type="button" id="copysum" title="Copy the findings as text">Copy summary</button><button type="button" id="theme" aria-label="Switch light or dark"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 3a7 7 0 0 0 0 14z" fill="currentColor"/></svg></button></span></div><nav aria-label="Sections"></nav></header>'
+      + '<div class="body"><main><div id="top"><div><h1' + tone_of() + '>' + split_h(h) + '</h1><p class="lede">' + l + '</p><ul id="narrative-slot" class="notes"' + (ns.length ? '' : ' hidden') + '>' + ns.map((x) => '<li>' + x + '</li>').join('') + '</ul></div><div id="side"></div></div><section id="scope"></section><div id="ash"></div><div id="cols"><div id="body"></div><aside id="stage" class="stage" aria-label="The row under the pointer, window by window"></aside></div><div id="tail"></div></main></div><div id="tip" hidden></div><div id="findings" hidden>' + findings() + '</div>';
   }
   function theme(t) {
     document.documentElement.dataset.theme = t;
     document.body.classList.toggle('dark', t === 'dark');
-    $('#theme').textContent = t === 'dark' ? 'Light' : 'Dark';
   }
   function show_view(v) {
-    S.view = v;
+    S.view = v; SCOPE.stop();
     for (const b of $$('.views button')) b.setAttribute('aria-pressed', b.dataset.view === v);
+    MOTION.ink($('.views'));
     try { history.replaceState(null, '', location.pathname + location.search + (v === 'timeline' ? '#view=timeline' : '')); } catch (e) { /* not on this address */ }
   }
   const tsv = (t) => [...t.rows].map((r) => [...r.cells].map((c) => c.textContent.replace(/\s+/g, ' ').trim()).join('\t')).join('\n');
@@ -515,15 +615,19 @@ const TIDY_PAGE = (function () {
   }
 
   /* ---- events ---- */
+  const LIST = { wait: 'waits', by: 'sql', of: 'sql', io: 'seg', iob: 'seg', sg: 'seg', su: 'seg', ld: 'load' };
+  function choose(k, v) { const s = MOTION.snap(); S[k] = v; S.fold.delete(LIST[k]); render(); MOTION.play(s); }
   function click(e) {
     const a = e.target.closest('[data-go]');
     if (a) { e.preventDefault(); go(a.dataset.go); return; }
     const b = e.target.closest('main button,#topbar button');
     if (!b || b.id === 'ix-toggle') return;
     const d = b.dataset;
-    if (d.open) { if (String(window.getSelection())) return; flip(d.open); render(); }
-    else if (d.fold) { if (!S.fold.delete(d.fold)) S.fold.add(d.fold); render(); }
-    else if (d.view) { show_view(d.view); render(); window.scrollTo(0, 0); }
+    if (d.open) { if (String(window.getSelection())) return; const op = is_open(d.open), then = () => { const s = MOTION.snap(); flip(d.open); render(); if (!op) { MOTION.unroll(d.open); } if (op) s.m.clear(); }; if (op) MOTION.rollup(b, then); else then(); }
+    else if (d.step) SCOPE.step(+d.step);
+    else if (d.pk) choose(d.pk, d.v);
+    else if (d.fold) { const s = MOTION.snap(); if (!S.fold.delete(d.fold)) S.fold.add(d.fold); render(); MOTION.play(s); }
+    else if (d.view) { if (d.view === S.view) return; document.documentElement.classList.add('cut'); show_view(d.view); window.scrollTo(0, 0); render(); MOTION.enter($('main')); document.documentElement.classList.remove('cut'); }
     else if (d.set) { const v = d.v; if (d.set === 'lrx' || d.set === 'lry') { const p = S.lr == null ? P.payload(w, 's20_load_response', 'loadresp').def : S.lr; S.lr = d.set === 'lrx' ? +v + 3 * Math.floor(p / 3) : p % 3 + 3 * +v; } else S[d.set] = v; render(); }
     else if (d.leave) COMPARE.change({ xw: [...new Set(COMPARE.state.sel.xw.concat(d.leave.split(',').map(Number)))].sort((x, y) => x - y) });
     else if (d.copy) { const box = b.closest('.tt').parentElement, x = b.closest('.tt').nextElementSibling; copy(d.copy === 'pre' ? (x.matches('pre') ? x : $('pre', x)).textContent : (x.matches('table') ? [x] : $$('table', x).length ? $$('table', x) : $$('table', box)).map(tsv).join('\n'), b); }
@@ -556,6 +660,9 @@ const TIDY_PAGE = (function () {
   }
   function key(e) {
     const q = $('#q'), typing = /^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName);
+    if ((e.key === '[' || e.key === ']') && !typing) { SCOPE.step(e.key === '[' ? -1 : 1); return; }
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && document.activeElement && document.activeElement.matches('#body [data-row]')) { const a = $$('#body [data-key]'), i = a.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1); if (a[i]) { e.preventDefault(); a[i].focus(); } return; }
+    if (e.key === 'Escape' && S.vs != null) { pin(null); return; }
     if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); q.focus(); q.select(); }
     else if (e.key === 'Escape' && document.activeElement === q && q.value) { q.value = ''; S.q = ''; render(); }
     else if (e.key === 'Escape' && CHART) CHART.escape();
@@ -567,17 +674,26 @@ const TIDY_PAGE = (function () {
     const h = decodeURIComponent(location.hash.slice(1));
     show_view(h === 'view=timeline' ? 'timeline' : h.startsWith('view=') ? 'report' : S.view);
     $('#q').value = S.q;
+    const link = { leave, pin, over: (k) => { SCOPE.over(k); STAGE.over(k == null ? null : V.W.findIndex((x) => x.k === k)); } };
+    STAGE.mount($('#stage'), link); STAGE.facts(w, V);
+    mini();
+    if (SCOPE.mount($('#scope'), w, Object.assign({ live: preview, pos: mini_at }, link))) SCOPE.judged(judged_()); else $('#mini').style.visibility = 'hidden';
+    alarm(V.C.dbt && V.C.dbt.f ? 'large' : '');
     render();
+    steps();
+    TIDY_PAGE.live = true;
+    document.addEventListener('pointerover', point); document.addEventListener('focusin', point);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { MOTION.ink($('nav'), true); MOTION.ink($('.views'), true); });
     document.addEventListener('click', click);
     document.addEventListener('mousemove', move);
     document.addEventListener('keydown', key);
-    document.addEventListener('change', (e) => { const k = e.target.dataset && e.target.dataset.pick; if (k) { S[k] = e.target.value; S.fold.delete({ wait: 'waits', by: 'sql', of: 'sql', io: 'seg', iob: 'seg', ld: 'load' }[k]); render(); } });
-    $('#q').addEventListener('input', (e) => { const v = e.target.value.trim().toLowerCase(); if (v === S.q) return; S.q = v; render(); window.scrollTo(0, 0); });
+    document.addEventListener('change', (e) => { const k = e.target.dataset && e.target.dataset.pick; if (k) choose(k, e.target.value); });
+    $('#q').addEventListener('input', (e) => { const v = e.target.value.trim().toLowerCase(); if (v === S.q) return; S.q = v; SCOPE.stop(); render(); window.scrollTo(0, 0); });
     window.addEventListener('scroll', spy, { passive: true });
     let tm = 0, last = window.innerWidth;
     window.addEventListener('resize', () => { clearTimeout(tm); tm = setTimeout(() => { if (window.innerWidth !== last) { last = window.innerWidth; render(); } }, 120); });
     if (h && !h.startsWith('view=')) go(h);
   }
-  return { start, S };
+  return { start, update, S, live: false };
 })();
 window.IX.look = TIDY_PAGE;

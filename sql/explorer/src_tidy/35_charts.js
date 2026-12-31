@@ -153,5 +153,5 @@ const TIDY_CHARTS = (function () {
     if (k) k.innerHTML = s.map((x) => D.swatch(x.c, x.l)).join('');
     return D.area(el, { s, t0: w.span_start, cell, b: Math.round((w.target_end - w.span_start) / cell), h: 170, W: R.windows(w), marks: P.marks(w) });
   }
-  return { line, scatter, trend, hist, day, matrix, mon, plans, ash };
+  return { line, scatter, trend, hist, day, matrix, mon, plans, ash, event_color };
 })();
