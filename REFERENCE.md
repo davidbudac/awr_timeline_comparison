@@ -488,6 +488,17 @@ The page that opens by default (the **tidy** look) reads from the top:
   or some windows were skipped.
 - **What changed**, beside it. Plans and parameters that differ between the
   windows, with the release before the change.
+- **The curve**: the active sessions of the whole history in the file, by wait
+  class or by event, with the releases. A mark under an hour says that its DB
+  time is not normal under the comparison you picked (orange moderate, red
+  large). Drag along the curve to check another hour; the page follows when you
+  let go. The compared windows stand below it: click one to compare every row
+  with it, click it again to go back, or leave it out of the baseline. Beside
+  them each wait class before and now. The buttons above jump to places worth a
+  look (the first hour that was off after a release, the busiest hour, the
+  whole day before), change the cadence (weeks, days or hours), and *Play* goes
+  through a release hour by hour. `[` and `]` step one window back and forward,
+  as do the arrows at the top of the page.
 - **Active sessions** over the compared weeks: the Activity charts of the
   classic report, with the same colours and the same handling. Drag to zoom,
   double-click to go back; point at a name to see its class alone, click it to
@@ -495,6 +506,9 @@ The page that opens by default (the **tidy** look) reads from the top:
   event* are above the chart. Beside it two bars, before (the mean of the
   earlier windows, or the pinned window) and now, name every wait class with
   its value.
+- **The panel beside the lists** shows the row you point at: its value in every
+  window, its last 7 days, and the three questions of the scoring rule (far
+  from usual, big enough to matter, enough windows to judge).
 - **What moved.** One row per finding, ordered by the active sessions it added.
   It opens to its evidence (the statement, segment, file and waits behind it),
   what the pattern usually means, a read-only query for the next step, its last
@@ -513,12 +527,12 @@ The page that opens by default (the **tidy** look) reads from the top:
 - **How this is compared.** How to read the page, the snapshots behind each
   window and the AWR view behind each figure.
 
-**One row, one scale.** *Before* is the mean of the earlier windows, *Now* the
-current window. The line marked *normal* is that mean; each doubling is the same
-distance from it, on every row, so a longer line is a bigger change. The grey
+**One row, one scale.** *Usual* is the mean of the earlier windows, *Now* the
+current window. The line marked *usual* is that mean; each doubling is the same
+distance from it, on every row, so a longer line is a bigger change. The pale
 block is the normal range, the mean plus and minus 2 standard deviations. Red
 means moved (moderate or large, see [the policy](#per-metric-policy-direction-and-floors)),
-blue moved in the good direction, grey inside the range or too small to matter.
+green moved in the good direction, grey inside the range or too small to matter.
 The bars on the right of *What moved* share one scale too: active sessions
 added, the full width is the rise in DB time.
 
@@ -533,8 +547,9 @@ and the releases between them.
 
 **Search** (press `/`) finds any event, statement, segment, file, metric or
 parameter. **Copy summary** copies the findings as Markdown for a ticket.
-**Change** picks [another comparison](#pick-the-comparison-in-the-page). An
-address can open one row: `report.html#s-<sql_id>`, `#c-<sql_id>` for its plan,
+**Change** picks [another comparison](#pick-the-comparison-in-the-page). The page
+stays where it is and its rows move to their new places; with *reduce motion*
+set in the system nothing moves. An address can open one row: `report.html#s-<sql_id>`, `#c-<sql_id>` for its plan,
 `#d-who`, `#view=timeline`. The page needs JavaScript and a screen about
 1280 px wide or more.
 
@@ -760,7 +775,8 @@ wait-event colours never change.
 
 - **tidy** (default, `REPORT=explorer` only; the wrapper refuses it for the
   classic report): the page described at the start of
-  [Read the report](#read-the-report). Light and dark. It draws every chart
+  [Read the report](#read-the-report). Light and dark, set in IBM Plex
+  (embedded, about 100 KB, SIL OFL, `vendor/fonts/`). It draws every chart
   itself, so `ECHARTS` changes nothing.
 - **classic** (default of `REPORT=classic`): the left rail, the finding cards
   and the Summary, Timeline and All sections views described above.
@@ -1090,7 +1106,7 @@ SQL> @side/create_weekly_baselines.sql
 │   └── create_weekly_baselines.sql -- optional, AWR baselines (writes)
 ├── server/                          -- optional fleet scheduler web app (Python stdlib)
 ├── tui/                             -- optional terminal UI for the wrappers (bash only)
-├── vendor/                          -- pinned ECharts + Geist fonts (offline use) and their licenses
+├── vendor/                          -- pinned ECharts, Geist and IBM Plex fonts (offline use), their licenses
 ├── repo/                            -- optional AWR repository: history of several databases, fed over links
 ├── tools/                           -- check.sh (CI), script generators, JS unit tests, unpack_report.py
 ├── demo/                            -- synthetic demo report generator + browser smoke test (docs only)

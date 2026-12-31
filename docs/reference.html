@@ -118,7 +118,7 @@
                 <h3>Views</h3>
                 <p><b>Report</b> answers first: what changed most and its likely source, then every finding as a row that opens to its evidence, what changed around it, the full lists, and a set of diagnostic questions. <b>Timeline</b> shows the same rows with one column per window. <code>DESIGN=classic</code>, <code>quiet</code> and <code>dashboard</code> show the same numbers as cards and sections.</p>
                 <h3>Charts</h3>
-                <p>Each chart is drawn from the same data as its table, so the plotted numbers are the printed numbers. Every row shows its normal range (mean &plusmn; 2&sigma;), its value now, and the change on one scale that all rows share, each doubling the same distance. The method notes close the report.</p>
+                <p>Each chart is drawn from the same data as its table, so the plotted numbers are the printed numbers. Every row shows its usual value with the normal range (mean &plusmn; 2&sigma;), its value now, and the change on one scale that all rows share, each doubling the same distance. The method notes close the report.</p>
               </div>
               <div style="display:grid;gap:12px;align-content:start;margin-top:6px">
                 <div class="tw"><table class="dt">
@@ -135,12 +135,12 @@
               </div>
             </div>
             <figure>
-              <a class="screen" href="examples/demo_busy_db_explorer.html#moved"><img class="on-light" src="assets/shot_moved.jpg" width="1776" height="977" alt="The list of what moved. Physical I/O is open: 16.0 k requests per second against a normal 3,360 to 3,697, with the statement, segment, file, wait events and metrics behind it, each with its change on the shared scale." loading="lazy"><img class="on-dark" src="assets/shot_moved_dark.jpg" width="1776" height="977" alt="The list of what moved. Physical I/O is open: 16.0 k requests per second against a normal 3,360 to 3,697, with the statement, segment, file, wait events and metrics behind it, each with its change on the shared scale." loading="lazy"></a>
-              <figcaption>A finding opened: each row with its normal range, its value now and its change on one scale.</figcaption>
+              <a class="screen" href="examples/demo_busy_db_explorer.html#moved"><img class="on-light" src="assets/shot_moved.jpg" width="1998" height="1006" alt="The list of what moved. Physical I/O is open: 16.0 k requests per second against the usual 3,528, with the statement, segment, file, wait events and metrics behind it, each with its change on the shared scale; the panel beside it shows the figure in every window." loading="lazy"><img class="on-dark" src="assets/shot_moved_dark.jpg" width="1998" height="1006" alt="The list of what moved. Physical I/O is open: 16.0 k requests per second against the usual 3,528, with the statement, segment, file, wait events and metrics behind it, each with its change on the shared scale; the panel beside it shows the figure in every window." loading="lazy"></a>
+              <figcaption>A finding opened: each row with its usual value, its value now and its change on one scale. The panel follows the row you point at.</figcaption>
             </figure>
             <figure>
-              <a class="screen" href="examples/demo_busy_db_explorer.html"><img class="on-light" src="assets/shot_answer.jpg" width="1776" height="816" alt="The one-sentence answer, the likely source, a note on the thin baseline, and four weeks of active sessions hour by hour, stacked by wait class, with Release 4.2 marked." loading="lazy"><img class="on-dark" src="assets/shot_answer_dark.jpg" width="1776" height="816" alt="The one-sentence answer, the likely source, a note on the thin baseline, and four weeks of active sessions hour by hour, stacked by wait class, with Release 4.2 marked." loading="lazy"></a>
-              <figcaption>The answer, and active sessions over the compared weeks. Drag to zoom.</figcaption>
+              <a class="screen" href="examples/demo_busy_db_explorer.html"><img class="on-light" src="assets/shot_answer.jpg" width="2016" height="984" alt="The one-sentence answer, the likely source, a note on the thin baseline, what changed, and eight weeks of active sessions by wait class with the five compared windows pulled out of the curve." loading="lazy"><img class="on-dark" src="assets/shot_answer_dark.jpg" width="2016" height="984" alt="The one-sentence answer, the likely source, a note on the thin baseline, what changed, and eight weeks of active sessions by wait class with the five compared windows pulled out of the curve." loading="lazy"></a>
+              <figcaption>The answer, and the whole history as one curve. Drag along it to check another hour.</figcaption>
             </figure>
           </div>
         </section>

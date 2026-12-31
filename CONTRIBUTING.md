@@ -188,8 +188,13 @@ in both places. The default page, tidy, shows the same numbers as rows.
   of `js_timeline.js` and `js_wingrid.js`, so change them there; their colours
   come from `js_wait_colors.plsql`, their other styles are copied from
   `_style.sql` into `css_tidy.css`), `30_parts.js` what a
-  row opens to and the diagnosis, `35_charts.js` its charts, `40_page.js` the
-  page and its events. A new number in a section has to be reachable there
+  row opens to and the diagnosis, `35_charts.js` its charts, `36_motion.js` how
+  rows travel to a new place, `37_stage.js` the panel that shows the row under
+  the pointer, `38_scope.js` the curve of the whole history, `40_page.js` the
+  page and its events. The page is written once; a new comparison goes through
+  `COMPARE.change()` and updates it in place, so nothing may depend on a fresh
+  document. `38_scope.js` scores every hour for the marks under the curve with
+  `HL.policy_bucket`; `verify_tidy.js` compares them with the report's own. A new number in a section has to be reachable there
   too: `node tools/js_explorer_tests.js` compares the rows with the classic
   tables, `demo/verify_tidy.js` the names. Keep the page quiet: a row with a chart is
   for what moved, the rest is a name and a value (`verify_tidy.js` checks it).

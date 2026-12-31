@@ -10,6 +10,19 @@ entry here. Dates are release dates.
 Changes on `main` since 1.6.1 (the footer still says v1.6.1 until the next
 release bumps `awr_version`).
 
+- **The default report moves.** The page opens with the active sessions of the whole
+  history as one curve, a mark under every hour that is not normal, and the
+  compared windows pulled out of it. Drag along the curve to check another hour,
+  *Play* a release hour by hour, step with `[` and `]`, or jump to the first hour
+  that was off. A new comparison no longer rebuilds the page: rows travel to
+  their new places, and what was open stays open. A panel beside the lists shows
+  the row you point at in every window, its last 7 days and why it counts as
+  moved. Each section is a sheet of its own, set in IBM Plex, embedded. The
+  classic Activity charts, every number and every knob are still there, and
+  *reduce motion* is respected. `DESIGN=classic`, `quiet` and `dashboard` are
+  unchanged.
+- **Fixed:** the Compare panel of the default look drew its chart in grey
+  instead of the wait-class colours.
 - **AIX.** A run in the terminal UI is no longer taken for dead when `ps` cuts
   its command line. The fleet log shows the archive size without `du -h`.
 - **Check in the terminal UI.** `c` on a database runs `--check` for it and
