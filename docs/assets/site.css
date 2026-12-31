@@ -124,7 +124,9 @@ header.top .wrap{display:flex;align-items:center;gap:24px;height:var(--top-h)}
 
 /* ---------- home: hero ---------- */
 .hero{padding:52px 0 0}
-.hero .lead{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:24px 64px;align-items:end;margin-bottom:34px}
+.hero .lead{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:24px 64px;align-items:end;margin-bottom:20px}
+.assurances{font-size:14px;font-weight:600;margin-block-end:24px}
+.assurances span{color:var(--fg-2);font-weight:400;display:block}
 h1{font-size:40px;line-height:1.12;letter-spacing:-.022em;font-weight:600;text-wrap:balance}
 .hero h1{font-size:clamp(40px,6.4vw,78px);line-height:.98;letter-spacing:-.045em}
 .pitch{font-size:17px;line-height:1.6;color:var(--fg-2)}
