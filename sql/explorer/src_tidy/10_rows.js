@@ -211,10 +211,11 @@ const TIDY_ROWS = (function () {
   const t_of = (s) => { const x = /^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d))?/.exec(s); return x ? Date.UTC(+x[1], +x[2] - 1, +x[3], +(x[4] || 0), +(x[5] || 0)) / 1000 : NaN; };
   function windows(w) { return w.windows.slice().reverse().map((x) => ({ k: x.week_offset, t0: x.win_start_ts, t1: x.win_end_ts, ok: x.valid, why: x.skip_reason, out: x.left_out })); }
   /* k = the first window that ends after the marker */
+  const markers = () => (window.AWR_MARKERS || []).map((m) => ({ l: m.label, t: t_of(m.t) })).filter((m) => m.t).sort((a, b) => a.t - b.t);
   function marks(w, W) {
-    return (window.AWR_MARKERS || []).map((m) => ({ l: m.label, t: t_of(m.t) })).filter((m) => m.t > W[0].t0 && m.t <= W[W.length - 1].t1).sort((a, b) => a.t - b.t)
+    return markers().filter((m) => m.t > W[0].t0 && m.t <= W[W.length - 1].t1)
       .map((m) => Object.assign(m, { k: W.findIndex((x) => x.t1 > m.t) })).filter((m) => m.k >= 0);
   }
 
-  return { MOVED, RANK, OF, IO, row, series, rate, foreground, scored, usage, time_model, waits, sql, sql_row, sql_added, agg, io, io_all, background, cards, plans_of, new_plan, changes, windows, marks, t_of };
+  return { MOVED, RANK, OF, IO, row, series, rate, foreground, scored, usage, time_model, waits, sql, sql_row, sql_added, agg, io, io_all, background, cards, plans_of, new_plan, changes, windows, markers, marks, t_of };
 })();

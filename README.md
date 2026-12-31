@@ -15,7 +15,7 @@ the database and nothing is written to it.
 <a href="https://davidbudac.github.io/awr_timeline_comparison/examples/demo_busy_db_explorer.html">
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="docs/assets/shot_page_dark.jpg">
-<img src="docs/assets/shot_page.jpg" alt="The top of a report. DB time is up 56%, and all of the rise is wait. Read I/O requests are 4.5 times normal, most of them on ORDERS_APP.ORDER_LINES. Likely source: a statement that ran with a new plan after Release 4.2. Below it, four weeks of active sessions by wait class and the list of what moved.">
+<img src="docs/assets/shot_page.jpg" alt="The top of a report. DB time is up 56%, and all of the rise is wait; the likely source is a statement that ran with a new plan after Release 4.2. Beside it, what changed. Below, eight weeks of active sessions by wait class with a mark under every hour that is not normal, the five compared windows, and each wait class before and now.">
 </picture>
 </a>
 
@@ -72,34 +72,37 @@ The demo database got slower two days after a release. Its report compares
 Thursday 09:00 with the same hour on the four Thursdays before. From the top:
 
 **1. The first sentence says what happened.** DB time is up 56%, and all of the
-rise is wait. Reads are 4.5 times normal, most of them on one table, and the
-likely source is a statement that got a new plan with Release 4.2. The chart
-shows every hour of the four weeks by wait class.
+rise is wait. The load is as usual, and the likely source is a statement that
+got a new plan with Release 4.2. The curve under it is the whole history in the
+file, with a mark under every hour that is not normal. Drag along it, and the
+page answers for that hour. The compared windows stand below the curve, and
+every wait class with its value before and now.
 
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="docs/assets/shot_answer_dark.jpg">
-<img src="docs/assets/shot_answer.jpg" alt="The top of the page: DB time is up 56%, and all of the rise is wait. Read I/O requests are 4.5 times normal, most of them on ORDERS_APP.ORDER_LINES. Likely source: 7k2m9dx4qp1zb ran with a new plan, after Release 4.2. Below it, active sessions hour by hour, by wait class.">
+<img src="docs/assets/shot_answer.jpg" alt="The top of the page: DB time is up 56%, and all of the rise is wait. Likely source: 7k2m9dx4qp1zb ran with a new plan after Release 4.2. Beside it the new plan and the parameter that changed. Below, the curve of active sessions with the five compared windows pulled out of it, 13.7, 14.0, 13.5, 13.8 and now 22.4, and the wait classes before and now.">
 </picture>
 
 **2. Everything that moved is a row, and all rows share one scale.** A row has
-its normal range, its value now, and a line from one to the other: the longer
+its usual value, its value now, and a line from one to the other: the longer
 the line, the bigger the change. The bars show how many active sessions each
-one added. A row opens to its evidence: the statement, the segment, the file and
+one added. The panel beside the list shows the row you point at: every window,
+its last 7 days, and why it counts as moved. A row opens to its evidence: the statement, the segment, the file and
 the waits behind it, what the pattern usually means, and a read-only query for
 the next step.
 
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="docs/assets/shot_moved_dark.jpg">
-<img src="docs/assets/shot_moved.jpg" alt="The list of what moved. Physical I/O is open: 16.0 k requests per second against a normal 3,360 to 3,697, with the statement, segment, file, wait events and metrics behind it, each with its change on the shared scale.">
+<img src="docs/assets/shot_moved.jpg" alt="The list of what moved. Physical I/O is open: 16.0 k requests per second against the usual 3,528, with the statement, segment, file, wait events and metrics behind it, each with its change on the shared scale. The panel beside it shows the same figure in all five windows and over the last 7 days.">
 </picture>
 
-**3. What changed around it is on the same page.** The statement behind the reads
-switched plans after Release 4.2. A run takes 9 ms instead of 2, and needs 700
+**3. The cause is on the same page.** The statement behind the reads switched
+plans after Release 4.2. A run takes 9 ms instead of 2, and needs 700
 buffer gets where it used to need 38.
 
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="docs/assets/shot_changed_dark.jpg">
-<img src="docs/assets/shot_changed.jpg" alt="What changed: the plan of statement 7k2m9dx4qp1zb went from 3197245811 to 2088341150 after Release 4.2, and the parameter optimizer_adaptive_plans from FALSE to TRUE.">
+<img src="docs/assets/shot_changed.jpg" alt="Statement 7k2m9dx4qp1zb opened, marked new plan: elapsed time per run 2.06 to 9.00 ms, buffer gets per run 38 to 700, physical reads per run 0.9 to 14, executions and rows as before. Under it, where the time of a run went, and the SQL text.">
 </picture>
 
 **4. The Timeline lines every window up.** Load, waits, statements, segments and

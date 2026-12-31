@@ -1,6 +1,7 @@
 /* The Compare panel: which window is Current, what it is compared with, and
    what is left out.  It hangs under the classic top bar, closed until the
-   "Current ..." pill is clicked, and is put back after each PAGE.show().  The
+   "Current ..." pill is clicked, and is put back after each PAGE.show().  A look
+   with live = true (design tidy) stays on screen and updates itself instead.  The
    selection lives in the query part of the address, so a copied link or a
    reload opens the page on it. */
 const COMPARE = (function () {
@@ -119,25 +120,37 @@ const COMPARE = (function () {
     return s;
   }
   /* a change of the comparison itself drops the picked windows (they are
-     numbered by it); left-out days and weekdays stay */
+     numbered by it); left-out days and weekdays stay.  One that arrives while
+     another is computed runs after it, the last value of each field counts.
+     The promise: the page shows it */
+  let queued = null, waiters = [];
+  const live = () => !!(window.IX.look && window.IX.look.live);
   function change(p) {
-    if (busy) return;
+    const done = new Promise((r) => { waiters.push(r); });
+    if (busy) { queued = Object.assign(queued || {}, p); return done; }
     const core = ['end', 'win', 'step', 'n'].some((k) => k in p && p[k] !== sel[k]);
     sel = norm(Object.assign({}, sel, { req: undefined }, core && !p.xw ? { xw: [] } : {}, p));
     note = '';
     busy = true;
     document.body.classList.add('ix-busy');
     const b = $('ix-toggle');
-    if (b) b.firstChild.textContent = 'Computing';
+    if (b && !live()) b.firstChild.textContent = 'Computing';
     try { history.replaceState(null, '', location.pathname + query() + location.hash); } catch (e) { /* not on this address */ }
-    setTimeout(render, 30);
+    setTimeout(render, live() ? 0 : 30);
+    return done;
   }
   function render() {
     const f = document.activeElement && is_open && document.activeElement.id;
+    let stays = live();
     w = world(sel);
-    PAGE.show(w);
+    if (stays) try { window.IX.look.update(w); } catch (e) { if (window.console) console.error(e); stays = false; }
+    if (!stays) PAGE.show(w);
     busy = false;
-    mount();
+    document.body.classList.remove('ix-busy');
+    if (stays) sync(); else mount();
+    const q = queued, ws = waiters;
+    queued = null; waiters = [];
+    if (q) change(q).then(() => ws.forEach((r) => r())); else ws.forEach((r) => r());
     if (f && $(f)) $(f).focus({ preventScroll: true });
   }
 
@@ -174,6 +187,13 @@ const COMPARE = (function () {
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && is_open && $('ix-compare').contains(document.activeElement)) { toggle(false); $('ix-toggle').focus(); } });
     window.addEventListener('resize', () => { if (is_open) chart(); });
     new MutationObserver(() => { if (is_open) chart(); }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  }
+  /* the page stayed: only what names the comparison is new */
+  function sync() {
+    const b = $('ix-toggle'), old = document.querySelector('.ix-exn'), out = w.windows.filter((x) => x.left_out).length;
+    if (old) old.remove();
+    if (out) b.insertAdjacentHTML('beforebegin', '<span class="ix-exn">' + out + ' left out</span>');
+    if (is_open) fill();
   }
   function toggle(on, quiet) {
     const p = $('ix-compare'), b = $('ix-toggle');
@@ -213,7 +233,7 @@ const COMPARE = (function () {
   const css = (n) => getComputedStyle(document.body).getPropertyValue(n).trim();
   const WC = { 'CPU': '--wc-cpu', 'Scheduler': '--wc-sched', 'User I/O': '--wc-userio', 'System I/O': '--wc-sysio', 'Concurrency': '--wc-concurrency', 'Application': '--wc-application', 'Commit': '--wc-commit',
     'Configuration': '--wc-config', 'Administrative': '--wc-admin', 'Network': '--wc-network', 'Queueing': '--wc-queue', 'Cluster': '--wc-cluster', 'Other': '--wc-other' };
-  const color = (c) => css(WC[c] || '--wc-other') || '#888888';
+  const color = (c) => css(WC[c] || '--wc-other') || (window.AWR_WAIT_COLORS || {})[c] || '#888888';
   const PAD = { l: 44, r: 12, t: 24, b: 22 };
   const frac = (t) => (Math.max(T0, Math.min(T1, t)) - T0) / (T1 - T0 || 1);
   function legend() {
@@ -396,7 +416,7 @@ const COMPARE = (function () {
       render();
     } catch (e) { AWR_Z.fail(e); }
   }
-  return { start, change, get state() { return { sel, w, open: is_open }; } };
+  return { start, change, world, left_out, get hist() { return { T0, T1, gap, ash }; }, get state() { return { sel, w, open: is_open }; } };
 })();
 window.IX = { PAGE, COMPARE, WORLD, mods };
 if (document.readyState === 'complete') COMPARE.start(); else window.addEventListener('load', () => setTimeout(COMPARE.start, 0));
